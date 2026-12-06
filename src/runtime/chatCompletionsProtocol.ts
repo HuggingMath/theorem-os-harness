@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { isBoundedResponsesRequest } from './responsesAdmissionReference';
 
 export class ChatBridgeError extends Error {
   constructor(
@@ -14,6 +15,9 @@ const text = z.string().max(8 * 1024 * 1024);
 const name = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/u);
 const id = z.string().min(1).max(256);
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const MAX_CHAT_CONTENT_PARTS = 4096;
+const MAX_CHAT_TOOLS = 256;
+const MAX_CHAT_INCLUDE = 1;
 const empty = z.array(z.never());
 const status = z.enum(['in_progress', 'completed', 'incomplete']).optional();
 const textPart = z.union([
@@ -22,7 +26,7 @@ const textPart = z.union([
     .object({ type: z.literal('output_text'), text, annotations: empty.optional(), logprobs: empty.optional() })
     .strict(),
 ]);
-const content = z.union([text, z.array(textPart).max(4096)]);
+const content = z.union([text, z.array(textPart).max(MAX_CHAT_CONTENT_PARTS)]);
 const inputItem = z.union([
   z
     .object({
@@ -39,7 +43,7 @@ const inputItem = z.union([
       type: z.literal('reasoning'),
       id: id.optional(),
       status,
-      summary: z.array(z.object({ type: z.literal('summary_text'), text }).strict()).max(4096),
+      summary: z.array(z.object({ type: z.literal('summary_text'), text }).strict()).max(MAX_CHAT_CONTENT_PARTS),
       content: z
         .array(z.object({ type: z.literal('reasoning_text'), text }).strict())
         .nullable()
@@ -93,7 +97,7 @@ const requestSchema = z
     instructions: text.nullable().optional(),
     stream: z.literal(true),
     store: z.literal(false).optional(),
-    tools: z.array(tool).max(256).optional(),
+    tools: z.array(tool).max(MAX_CHAT_TOOLS).optional(),
     tool_choice: toolChoice.optional(),
     parallel_tool_calls: z.boolean().optional(),
     reasoning: z
@@ -116,7 +120,7 @@ const requestSchema = z
     max_output_tokens: count.positive().optional(),
     temperature: z.number().min(0).max(2).optional(),
     top_p: z.number().min(0).max(1).optional(),
-    include: z.array(z.literal('reasoning.encrypted_content')).max(1).optional(),
+    include: z.array(z.literal('reasoning.encrypted_content')).max(MAX_CHAT_INCLUDE).optional(),
     prompt_cache_key: z.string().max(512).optional(),
     service_tier: z.enum(['auto', 'default', 'flex', 'priority']).optional(),
     truncation: z.literal('disabled').optional(),
@@ -136,8 +140,32 @@ function validate<T>(schema: z.ZodType<T>, value: unknown, code: string, httpSta
   return result.data;
 }
 
+function isWithinChatArrayLimits(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return true; // Zod reports malformed shapes.
+  const request = value as RecordValue;
+  const within = (entry: unknown, max: number) => !Array.isArray(entry) || entry.length <= max;
+  if (!within(request.tools, MAX_CHAT_TOOLS) || !within(request.include, MAX_CHAT_INCLUDE)) return false;
+  if (!Array.isArray(request.input)) return true;
+  const inlineContentFits = (entry: unknown) =>
+    !Array.isArray(entry) ||
+    (entry.length <= MAX_CHAT_CONTENT_PARTS &&
+      entry.every(part => !part || (within(part.annotations, 0) && within(part.logprobs, 0))));
+  for (const item of request.input) {
+    if (!item || typeof item !== 'object') continue;
+    if (
+      !within(item.summary, MAX_CHAT_CONTENT_PARTS) ||
+      (item.type !== 'reasoning' && !inlineContentFits(item.content)) ||
+      !inlineContentFits(item.output)
+    )
+      return false;
+  }
+  return true;
+}
+
 /** Summary text carries the original Chat reasoning so a saved transcript can be replayed. */
 export function translateChatBridgeRequest(value: unknown, model: string, effort: string): BridgeRequest {
+  if (!isBoundedResponsesRequest(value) || !isWithinChatArrayLimits(value))
+    throw new ChatBridgeError('unsupported_responses_request');
   const request = validate(requestSchema, value, 'unsupported_responses_request');
   if (request.model !== model || (request.reasoning?.effort && request.reasoning.effort !== effort))
     throw new ChatBridgeError('model_binding_mismatch');

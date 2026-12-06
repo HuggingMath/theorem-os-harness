@@ -8,6 +8,7 @@ import {
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createParser } from 'eventsource-parser';
+import { z } from 'zod';
 import type { ModelRequestGate, ModelRequestReceipt } from '../src/runtime/modelRequest';
 import {
   beginRequestUsage,
@@ -17,6 +18,7 @@ import {
   type RequestUsageAccounting,
 } from '../src/solver/usageBudget';
 import { startChatCompletionsBridge } from '../src/runtime/chatCompletionsBridge';
+import { translateChatBridgeRequest } from '../src/runtime/chatCompletionsProtocol';
 
 type Bridge = Awaited<ReturnType<typeof startChatCompletionsBridge>>;
 const actualFetch = globalThis.fetch;
@@ -100,6 +102,43 @@ afterEach(async () => {
         }),
     ),
   );
+});
+
+it('rejects oversized nested tool parameters before validating or admitting a chat request', async () => {
+  const fetch = vi.fn();
+  const requestGate = vi.fn(() => ({ allowed: true as const, settle: vi.fn() }));
+  vi.stubGlobal('fetch', fetch);
+  const value = await bridge('http://127.0.0.1:1/v1', undefined, requestGate);
+  const response = await post(value, {
+    ...basic,
+    tools: [{ ...functions[0], parameters: { enum: Array(8193).fill('fixture') } }],
+  });
+  expect(response.status).toBe(400);
+  expect((await response.json()).error.code).toBe('unsupported_responses_request');
+  expect(requestGate).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['tools', { tools: Array(257).fill(functions[0]) }],
+  ['include', { include: Array(2).fill('reasoning.encrypted_content') }],
+  ['message parts', { input: [{ role: 'user', content: Array(4097).fill({ type: 'input_text', text: '' }) }] }],
+  ['summary parts', { input: [{ type: 'reasoning', summary: Array(4097).fill({ type: 'summary_text', text: '' }) }] }],
+  ['annotations', { input: [{ role: 'assistant', content: [{ type: 'output_text', text: '', annotations: [{}] }] }] }],
+  [
+    'output logprobs',
+    { input: [{ type: 'function_call_output', output: [{ type: 'output_text', text: '', logprobs: [{}] }] }] },
+  ],
+])('applies the chat %s limit before Zod visits any array', (_label, fields) => {
+  const parse = vi.spyOn(z.ZodArray.prototype, '_parse');
+  try {
+    expect(() => translateChatBridgeRequest({ ...basic, ...fields }, basic.model, basic.reasoning.effort)).toThrow(
+      'unsupported_responses_request',
+    );
+    expect(parse).not.toHaveBeenCalled();
+  } finally {
+    parse.mockRestore();
+  }
 });
 
 describe('upstream request budget across session bridges', () => {
