@@ -102,22 +102,3 @@ export function assertResearchHarnessCurrent(
   const current = bindResearchHarness(identity.id, identity.executable, identity.profile, environment);
   if (canonicalMathJson(identity) !== canonicalMathJson(current)) throw new Error('math_harness_identity_changed');
 }
-
-/** A fresh comparison attempt gets config.toml, never mutable sessions or credentials. */
-export function projectResearchHarnessProfile(
-  identity: ResearchHarnessIdentity,
-  target: string,
-): ResearchHarnessIdentity {
-  assertResearchHarnessCurrent(identity);
-  assertMathCanonicalPath(target);
-  fs.mkdirSync(target, { mode: 0o700 });
-  const file = path.join(identity.profile, 'config.toml');
-  if (fs.existsSync(file)) {
-    assertMathCanonicalPath(file);
-    fs.writeFileSync(path.join(target, 'config.toml'), fs.readFileSync(file), { mode: 0o400, flag: 'wx' });
-  }
-  assertResearchHarnessCurrent(identity);
-  const projected = bindResearchHarness('codex', identity.executable, target);
-  if (projected.configurationDigest !== identity.configurationDigest) throw new Error('math_harness_identity_changed');
-  return projected;
-}
