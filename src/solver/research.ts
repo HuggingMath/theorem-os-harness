@@ -267,7 +267,7 @@ export async function runResearchLead(input: {
     let lastCheck: ProofCheck | undefined;
     const emit = (event: string, details = {}) => input.emit(event, { workerId, ...details });
     const shimDirectory = path.join(worktree, '.scratch', 'bin');
-    const workerEnvironment = {
+    const workerEnvironment: NodeJS.ProcessEnv = {
       ...access.environment,
       DEEPSCIENTIST_MATH_WORKER_ID: workerId,
       DEEPSCIENTIST_MATH_WORKER_WORKTREE: worktree,
