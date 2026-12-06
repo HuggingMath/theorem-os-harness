@@ -134,44 +134,45 @@ describe('base instructions for isolated formalization sessions', () => {
   it.skipIf(process.platform !== 'linux' || !fs.existsSync('/usr/bin/bwrap'))(
     'tracks and confirms shutdown of the sealed namespace from its info pipe after inherited descriptors',
     async () => {
-    const launch = await host.sandbox();
-    // Slot 3 stands in for the sealed package directory descriptor.
-    const packageFd = fs.openSync(profile, 'r');
-    host.sandbox.mockResolvedValue({
-      ...launch,
-      command: '/usr/bin/bwrap',
-      args: [
-        '--die-with-parent',
-        '--unshare-pid',
-        '--new-session',
-        '--ro-bind',
-        '/',
-        '/',
-        '--bind',
-        root,
-        root,
-        '--proc',
-        '/proc',
-        '--info-fd',
-        '4',
-        '--',
-        process.execPath,
-        executable,
-      ],
-      inheritedFds: [packageFd],
-      infoDescriptor: 4,
-    });
-    try {
-      session = await createCodexMathSession(options(true, false));
-      const identity = session.processIdentity;
-      expect(identity).toMatchObject({ schema: 'theorem-os.harness-process-identity.v1' });
-      expect(confirmHarnessProcessStopped(identity!)).toMatchObject({ status: 'unconfirmed' });
-      expect(await session.stopForFreeze!()).toEqual({ status: 'stopped' });
-      expect(confirmHarnessProcessStopped(identity!)).toEqual({ status: 'stopped' });
-    } finally {
-      fs.closeSync(packageFd);
-    }
-  });
+      const launch = await host.sandbox();
+      // Slot 3 stands in for the sealed package directory descriptor.
+      const packageFd = fs.openSync(profile, 'r');
+      host.sandbox.mockResolvedValue({
+        ...launch,
+        command: '/usr/bin/bwrap',
+        args: [
+          '--die-with-parent',
+          '--unshare-pid',
+          '--new-session',
+          '--ro-bind',
+          '/',
+          '/',
+          '--bind',
+          root,
+          root,
+          '--proc',
+          '/proc',
+          '--info-fd',
+          '4',
+          '--',
+          process.execPath,
+          executable,
+        ],
+        inheritedFds: [packageFd],
+        infoDescriptor: 4,
+      });
+      try {
+        session = await createCodexMathSession(options(true, false));
+        const identity = session.processIdentity;
+        expect(identity).toMatchObject({ schema: 'theorem-os.harness-process-identity.v1' });
+        expect(confirmHarnessProcessStopped(identity!)).toMatchObject({ status: 'unconfirmed' });
+        expect(await session.stopForFreeze!()).toEqual({ status: 'stopped' });
+        expect(confirmHarnessProcessStopped(identity!)).toEqual({ status: 'stopped' });
+      } finally {
+        fs.closeSync(packageFd);
+      }
+    },
+  );
 
   it('passes the frozen library access to the read-isolated sandbox', async () => {
     const library = { file: '/opt/theoremos-library/release/catalog.json', digest: 'a'.repeat(64) };
