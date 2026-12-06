@@ -131,7 +131,9 @@ describe('base instructions for isolated formalization sessions', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('tracks and confirms shutdown of the sealed namespace from its info pipe after inherited descriptors', async () => {
+  it.skipIf(process.platform !== 'linux' || !fs.existsSync('/usr/bin/bwrap'))(
+    'tracks and confirms shutdown of the sealed namespace from its info pipe after inherited descriptors',
+    async () => {
     const launch = await host.sandbox();
     // Slot 3 stands in for the sealed package directory descriptor.
     const packageFd = fs.openSync(profile, 'r');
