@@ -225,10 +225,9 @@ export async function startChatCompletionsBridge(input: {
         if (retry && /^\d{1,8}$/u.test(retry)) response.setHeader('Retry-After', retry);
         throw new ChatBridgeError(`upstream_http_${upstreamResponse.status}`, status);
       }
-      if (
-        !upstreamResponse.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream') ||
-        !upstreamResponse.body
-      ) {
+      const contentType = upstreamResponse.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+      const streaming = contentType === 'text/event-stream';
+      if ((!streaming && contentType !== 'application/json') || !upstreamResponse.body) {
         settle(false, 'upstream-transport-error');
         await upstreamResponse.body?.cancel();
         throw new ChatBridgeError('expected_upstream_sse', 502);
@@ -238,15 +237,20 @@ export async function startChatCompletionsBridge(input: {
         'Cache-Control': 'no-store',
         Connection: 'keep-alive',
       });
-      stream = new ChatBridgeStream(input.model, translated.tools, event => {
-        if (response.destroyed || controller.signal.aborted) throw new ChatBridgeError('bridge_request_aborted', 499);
-        if (event.type === 'response.completed' || event.type === 'response.incomplete')
-          settle(
-            event.type === 'response.completed' && stream?.reportedUsage !== undefined,
-            stream?.reportedUsage === undefined ? 'provider-usage-missing' : 'response-not-terminal',
-          );
-        response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-      });
+      stream = new ChatBridgeStream(
+        input.model,
+        translated.tools,
+        event => {
+          if (response.destroyed || controller.signal.aborted) throw new ChatBridgeError('bridge_request_aborted', 499);
+          if (event.type === 'response.completed' || event.type === 'response.incomplete')
+            settle(
+              event.type === 'response.completed' && stream?.reportedUsage !== undefined,
+              stream?.reportedUsage === undefined ? 'provider-usage-missing' : 'response-not-terminal',
+            );
+          response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+        },
+        input.apiKey,
+      );
       stream.start();
       let pendingBytes = 0;
       const parser = createParser({
@@ -265,17 +269,24 @@ export async function startChatCompletionsBridge(input: {
       });
       const decoder = new TextDecoder('utf-8', { fatal: true });
       let bytes = 0;
+      const json: Uint8Array[] = [];
       reader = upstreamResponse.body.getReader();
       while (!stream.ended) {
         const chunk = await reader.read();
         timeout();
         if (chunk.done) {
-          parser.feed(decoder.decode());
-          stream.end();
+          if (streaming) {
+            parser.feed(decoder.decode());
+            stream.end();
+          } else stream.acceptJson(decoder.decode(Buffer.concat(json)));
           break;
         }
         bytes += chunk.value.byteLength;
         if (bytes > MAX_STREAM_BYTES) throw new ChatBridgeError('upstream_stream_too_large', 502);
+        if (!streaming) {
+          json.push(chunk.value);
+          continue;
+        }
         // Bound parser buffering without interpreting or splitting SSE lines ourselves.
         for (let offset = 0; offset < chunk.value.byteLength; offset += 32 * 1024) {
           const slice = chunk.value.subarray(offset, offset + 32 * 1024);

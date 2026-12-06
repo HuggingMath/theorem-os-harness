@@ -908,6 +908,83 @@ describe('session-scoped Responses to Chat Completions bridge, entirely offline'
     });
   });
 
+  it.each(['SSE', 'JSON'])('redacts reflected credentials from successful %s output', async format => {
+    const keyStart = upstreamKey.slice(0, 8),
+      keyEnd = upstreamKey.slice(8);
+    const content = `text ${upstreamKey} end`,
+      reasoning = `thought ${upstreamKey} then ${keyStart}`;
+    // The argument JSON itself uses escapes for part of the key.
+    const args = `{"cmd":"prefix \\u0066${upstreamKey.slice(1)} suffix"}`;
+    const customArgs = JSON.stringify({ input: `patch ${upstreamKey} end` });
+    const calls = [
+      { id: `call-${upstreamKey}`, type: 'function', function: { name: 'exec_command', arguments: args } },
+      { id: 'call-patch', type: 'function', function: { name: 'apply_patch', arguments: customArgs } },
+    ];
+    const usage = { prompt_tokens: 4, completion_tokens: 3, total_tokens: 7 };
+    const url = await upstream((_request, response) => {
+      if (format === 'JSON') {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content, reasoning_content: reasoning, tool_calls: calls },
+                finish_reason: 'tool_calls',
+              },
+            ],
+            usage,
+          }),
+        );
+        return;
+      }
+      sse(response, [
+        chunk({
+          content: 'text ' + keyStart,
+          reasoning_content: 'thought ' + keyStart,
+          tool_calls: calls.map((call, index) => ({
+            ...call,
+            index,
+            function: { ...call.function, arguments: call.function.arguments.slice(0, 16) },
+          })),
+        }),
+        chunk({
+          content: keyEnd + ' end',
+          reasoning_content: keyEnd + ' then ' + keyStart,
+          tool_calls: calls.map((call, index) => ({
+            index,
+            function: { arguments: call.function.arguments.slice(16) },
+          })),
+        }),
+        chunk({}, 'tool_calls'),
+        { choices: [], usage },
+      ]);
+    });
+    const traffic = await events(await post(await bridge(url), { ...basic, tools: functions }));
+    const result = completed(traffic);
+    expect(result.output).toMatchObject([
+      { type: 'reasoning', summary: [{ text: 'thought [redacted] then ' + keyStart }] },
+      { type: 'message', content: [{ text: 'text [redacted] end' }] },
+      { type: 'function_call', call_id: 'call-[redacted]', arguments: '{"cmd":"prefix [redacted] suffix"}' },
+      { type: 'custom_tool_call', input: 'patch [redacted] end' },
+    ]);
+    expect(result.usage.total_tokens).toBe(7);
+    for (const [type, expected] of [
+      ['response.reasoning_summary_text.delta', 'thought [redacted] then ' + keyStart],
+      ['response.output_text.delta', 'text [redacted] end'],
+      ['response.function_call_arguments.delta', '{"cmd":"prefix [redacted] suffix"}'],
+      ['response.custom_tool_call_input.delta', 'patch [redacted] end'],
+    ]) {
+      expect(
+        traffic
+          .filter(event => event.type === type)
+          .map(event => event.delta)
+          .join(''),
+      ).toBe(expected);
+    }
+    expect(JSON.stringify(traffic)).not.toContain(upstreamKey);
+  });
+
   it.each([
     '{invalid',
     JSON.stringify({ error: { code: 'too_large', message: 'x'.repeat(16 * 1024) } }),
