@@ -597,7 +597,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       await new Promise<void>(resolve => socket.close(() => resolve()));
       fs.rmSync(temporary, { recursive: true, force: true });
     }
-    expect(mathWorkerPermissionConfig('/tmpfs/work', [], [])['permissions.math-worker.filesystem']).toMatchObject({
+    expect(mathWorkerPermissionConfig('/tmpfs/work', [], [], [])['permissions.math-worker.filesystem']).toMatchObject({
       '/tmp': 'none',
     });
     expect(
@@ -612,6 +612,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
         '/home/user/work',
         ['/opt/app', '/opt/app/lib'],
         ['/tmp/codex-daemon/sock', '/run/user/1/bus', '/home/user/.ssh'],
+        [],
       )['permissions.math-worker.filesystem'],
     ).toEqual({
       '/': 'read',
@@ -1137,12 +1138,13 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     for (const directory of [workspace, path.join(nativeProfile, 'tmp')]) fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(path.join(profile, 'config.toml'), '');
     fs.writeFileSync(environmentFile, '{}');
+    const hasBwrap = process.platform === 'linux' && fs.existsSync('/usr/bin/bwrap');
     session = await createCodexMathSession({
       ...options,
       workspace,
       profile,
       privateRunRoot,
-      isolateProcess: true,
+      isolateProcess: hasBwrap,
       environment: { ...options.environment, DEEPSCIENTIST_MATH_ENV_FILE: environmentFile },
     });
     const calls = fs
@@ -1164,9 +1166,11 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     expect(filesystem[profile]).toBeUndefined();
     expect(filesystem[nativeProfile]).toBeUndefined();
     expect(filesystem[path.join(nativeProfile, 'tmp')]).toBeUndefined();
-    expect(session.isolationReceipt).toMatchObject({
-      privateRun: { root: privateRunRoot, workspace, profile: nativeProfile, readOnlyFiles: [environmentFile] },
-    });
+    if (hasBwrap) {
+      expect(session.isolationReceipt).toMatchObject({
+        privateRun: { root: privateRunRoot, workspace, profile: nativeProfile, readOnlyFiles: [environmentFile] },
+      });
+    }
   });
 
   it('recreates the temporary directory before a later turn after host scratch cleanup', async () => {
