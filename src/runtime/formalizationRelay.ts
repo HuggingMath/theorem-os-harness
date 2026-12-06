@@ -5,7 +5,6 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { isIP, type AddressInfo } from 'node:net';
 import { parse as parseToml } from 'smol-toml';
-import { createParser } from 'eventsource-parser';
 import { nativeProcess } from '../math/nativeProcess';
 import { assertMathCanonicalPath } from '../math/paths';
 import { mathDigest } from '../math/mathRuntimeIo';
@@ -13,6 +12,7 @@ import { isBoundedResponsesRequest, referenceResponsesAdmission } from './respon
 import { runMathProcess } from '../math/mathProcess';
 import { SUB2API_PROVIDER } from './sub2api';
 import { sub2apiHttp, type RelayFetch, type RelayRequestInit } from './sub2apiHttp';
+import { createBoundedSseParser } from './boundedSseParser';
 import {
   normalizeModelRequestUsage,
   type ModelRequestAdmission,
@@ -65,8 +65,9 @@ function nativeRequestThread(body: Record<string, unknown>, request: IncomingMes
 
 /** Observe the existing Responses wire stream without changing its bytes or accepting model claims. */
 export function responseUsageObserver(streaming: boolean, onProgress?: () => void) {
-  if (nativeProcess) {
-    const observer = new nativeProcess.ResponseUsageObserver(streaming);
+  // Use the same per-event byte limit even when a packaged process addon is enabled.
+  if (nativeProcess && !streaming) {
+    const observer = new nativeProcess.ResponseUsageObserver(false);
     return {
       accept(chunk: Uint8Array) {
         const count = observer.accept(chunk);
@@ -88,8 +89,7 @@ export function responseUsageObserver(streaming: boolean, onProgress?: () => voi
     invalid = false,
     limited = false,
     pendingBytes = 0;
-  const chunks: Uint8Array[] = [],
-    decoder = new TextDecoder('utf-8', { fatal: true });
+  const chunks: Uint8Array[] = [];
   const inspect = (value: unknown) => {
     if (!value || typeof value !== 'object') return;
     const event = value as Record<string, any>;
@@ -131,9 +131,8 @@ export function responseUsageObserver(streaming: boolean, onProgress?: () => voi
     if (!parsed || (usage && JSON.stringify(usage) !== JSON.stringify(parsed))) invalid = true;
     else usage = parsed;
   };
-  const parser = createParser({
+  const parser = createBoundedSseParser(MAX_USAGE_EVENT_BYTES, {
     onEvent: event => {
-      pendingBytes = 0;
       if (event.data === '[DONE]') return;
       try {
         inspect(JSON.parse(event.data));
@@ -158,15 +157,7 @@ export function responseUsageObserver(streaming: boolean, onProgress?: () => voi
         chunks.push(Buffer.from(chunk));
         return;
       }
-      for (let offset = 0; offset < chunk.byteLength; offset += 32 * 1024) {
-        const slice = chunk.subarray(offset, offset + 32 * 1024);
-        pendingBytes += slice.byteLength;
-        if (pendingBytes > MAX_USAGE_EVENT_BYTES) {
-          limited = true;
-          return;
-        }
-        parser.feed(decoder.decode(slice, { stream: true }));
-      }
+      limited = !parser.accept(chunk);
     } catch {
       invalid = true;
     }
@@ -174,7 +165,7 @@ export function responseUsageObserver(streaming: boolean, onProgress?: () => voi
   const finish = (failure?: ModelRequestMissingReason): ModelRequestReceipt => {
     if (!limited)
       try {
-        if (streaming) parser.feed(decoder.decode());
+        if (streaming) parser.finish();
         else inspect(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch {
         invalid = true;
@@ -250,7 +241,7 @@ export function admitResponsesRequest(
 export type FormalizationRelayReceipt = Readonly<{
   schema: 'theoremos.formalization-relay.v1';
   providerId: 'sub2api' | 'web_provider';
-  wireApi: 'responses' | 'anthropic-messages' | 'chat-completions';
+  wireApi: 'responses';
   endpoint: string;
   model: string;
   effort: string;

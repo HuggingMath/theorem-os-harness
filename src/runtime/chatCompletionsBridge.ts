@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createParser } from 'eventsource-parser';
+import { createBoundedSseParser } from './boundedSseParser';
 import { ChatBridgeError, ChatBridgeStream, translateChatBridgeRequest } from './chatCompletionsProtocol';
 import type { ModelRequestAdmission, ModelRequestGate, ModelRequestMissingReason } from './modelRequest';
 
@@ -252,12 +252,8 @@ export async function startChatCompletionsBridge(input: {
         input.apiKey,
       );
       stream.start();
-      let pendingBytes = 0;
-      const parser = createParser({
+      const parser = createBoundedSseParser(MAX_EVENT_BYTES, {
         onEvent: event => {
-          if (Buffer.byteLength(event.data) > MAX_EVENT_BYTES)
-            throw new ChatBridgeError('upstream_event_too_large', 502);
-          pendingBytes = 0;
           if (event.event === 'error') throw new ChatBridgeError('upstream_stream_error', 502);
           if (event.event && !['message', 'completion.chunk', 'chat.completion.chunk'].includes(event.event))
             throw new ChatBridgeError('unsupported_upstream_event', 502);
@@ -276,7 +272,7 @@ export async function startChatCompletionsBridge(input: {
         timeout();
         if (chunk.done) {
           if (streaming) {
-            parser.feed(decoder.decode());
+            parser.finish();
             stream.end();
           } else stream.acceptJson(decoder.decode(Buffer.concat(json)));
           break;
@@ -287,13 +283,7 @@ export async function startChatCompletionsBridge(input: {
           json.push(chunk.value);
           continue;
         }
-        // Bound parser buffering without interpreting or splitting SSE lines ourselves.
-        for (let offset = 0; offset < chunk.value.byteLength; offset += 32 * 1024) {
-          const slice = chunk.value.subarray(offset, offset + 32 * 1024);
-          pendingBytes += slice.byteLength;
-          if (pendingBytes > MAX_EVENT_BYTES) throw new ChatBridgeError('upstream_event_too_large', 502);
-          parser.feed(decoder.decode(slice, { stream: true }));
-        }
+        if (!parser.accept(chunk.value)) throw new ChatBridgeError('upstream_event_too_large', 502);
         if (response.writableNeedDrain) await once(response, 'drain', { signal: controller.signal });
       }
       response.end();

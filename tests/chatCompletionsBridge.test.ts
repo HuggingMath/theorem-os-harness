@@ -78,6 +78,17 @@ function sse(response: ServerResponse, values: unknown[], done = true) {
   if (done) response.write('data: [DONE]\r\n\r\n');
   response.end();
 }
+function fakeUpstreamStream(chunks: readonly Uint8Array[]) {
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+    }),
+    { headers: { 'Content-Type': 'text/event-stream' } },
+  );
+}
 async function events(response: Response): Promise<any[]> {
   const result: unknown[] = [];
   const parser = createParser({
@@ -1182,6 +1193,43 @@ describe('session-scoped Responses to Chat Completions bridge, entirely offline'
     vi.stubGlobal('fetch', fetch);
     expect(completed(await events(await post(value))).output[0].content[0].text).toBe('offline');
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('accepts adjacent SSE events at the byte limit despite fragmented UTF-8 and CRLF', async () => {
+    const value = await bridge('https://provider.invalid/v1');
+    const data = `data: ${JSON.stringify(chunk({ content: '🧮' }))}`;
+    const eventByteLimit = 2 * 1024 * 1024;
+    const first = Buffer.from(data + ' '.repeat(eventByteLimit - Buffer.byteLength(data)));
+    const wire = Buffer.concat([
+      first,
+      Buffer.from(`\r\n\r\ndata: ${JSON.stringify(chunk({}, 'stop'))}\r\n\r\ndata: [DONE]\r\n\r\n`),
+    ]);
+    const unicodeSplit = first.indexOf('🧮') + 1;
+    for (const parts of [
+      [wire],
+      [wire.subarray(0, 1), wire.subarray(1)],
+      [wire.subarray(0, unicodeSplit), wire.subarray(unicodeSplit, first.length + 3), wire.subarray(first.length + 3)],
+    ]) {
+      vi.stubGlobal('fetch', async () => fakeUpstreamStream(parts));
+      expect(completed(await events(await post(value))).output[0].content[0].text).toBe('🧮');
+    }
+  });
+
+  it('rejects the first byte beyond the SSE limit even beside a complete event in the same chunk', async () => {
+    const value = await bridge('https://provider.invalid/v1');
+    const first = Buffer.from(`data: ${JSON.stringify(chunk({ content: 'first' }))}\n\n`);
+    const unfinished = Buffer.from(`data: ${'x'.repeat(2 * 1024 * 1024 - 6)}`);
+    for (const [parts, code] of [
+      [[first, unfinished], 'upstream_stream_disconnected'],
+      [[Buffer.concat([first, unfinished, Buffer.from('x')])], 'upstream_event_too_large'],
+      [[first, unfinished, Buffer.from('x')], 'upstream_event_too_large'],
+    ] as const) {
+      vi.stubGlobal('fetch', async () => fakeUpstreamStream(parts));
+      const traffic = await events(await post(value));
+      expect(completed(traffic)).toBeUndefined();
+      expect(traffic.find(event => event.type === 'response.output_text.delta')?.delta).toBe('first');
+      expect(traffic.find(event => event.type === 'response.failed')?.response.error.code).toBe(code);
+    }
   });
 
   it('rejects unauthorized, browser, wrong-host and unrelated requests before contacting any upstream', async () => {
