@@ -1,10 +1,10 @@
 # 产品宣传网站与证明档案
 
-线上地址：<https://theoremos.top/>（英文 `/en/`）。官网与工作台前端源文件在 [HuggingMath/TheoremOS](https://github.com/HuggingMath/TheoremOS) 的 `frontend/` 下维护。后端仓库保留档案源数据，按 `frontend-revision` 的指定版本构建预览。公开仓库的 GitHub Pages 地址 <https://huggingmath.github.io/TheoremOS/> 保留，由仓库里的 `CNAME` 跳转到正式域名。公开仓库根目录维护现有线上页面。
+线上地址：<https://theoremos.huggingmath.com/>（英文 `/en/`）。官网与工作台前端源文件在 [HuggingMath/TheoremOS](https://github.com/HuggingMath/TheoremOS) 的 `frontend/` 下维护。后端仓库保留档案源数据，按 `frontend-revision` 的指定版本构建预览。公开仓库的 GitHub Pages 地址 <https://huggingmath.github.io/TheoremOS/> 保留，由仓库里的 `CNAME` 跳转到正式域名。公开仓库根目录维护现有线上页面。
 
 静态网站包含三个入口：
 
-- `index.html`：中文产品宣传首页，首屏提供申请内测和工作台入口（https://app.theoremos.top/），后续展示研究流程三步、研究起点与原题确认示例、证明成果、M1–M5 组件与交互式模块图谱，以及内测申请流程。首页不放产品截图。
+- `index.html`：中文产品宣传首页，首屏提供申请内测和工作台入口（https://app.huggingmath.com/），后续展示研究流程三步、研究起点与原题确认示例、证明成果、M1–M5 组件与交互式模块图谱，以及内测申请流程。首页不放产品截图。
 - `archive.html`：证明档案，支持搜索、按官方验收/本地通过/研究中筛选、源码查看、验收证据、解题过程、JSON 下载和四步验收回放。
 - `feedback.html`：问题反馈、功能建议和使用咨询，预览后前往 GitHub Issues 确认发布。工作台用 `?kind=&area=&environment=` 预填类型、位置和环境，未知值忽略，环境可在发布前修改。
 
@@ -20,7 +20,7 @@
 
 ## 内测申请
 
-首屏和导航的“申请内测”入口跳转到开始区，开始区的主按钮打开公开仓库的 Issue 表单 `.github/ISSUE_TEMPLATE/early-access.yml`（源文件在 `docs/site-repo/`）。表单是中英双语，提醒申请会公开，不收集 API Key 和联系方式。通过后在同一条 Issue 里回复，请申请人把登录邮箱私下发来，加入白名单后在 app.theoremos.top 登录。首屏另有“打开工作台”入口，开始区也为已有资格的用户提供登录链接。
+首屏和导航的“申请内测”入口跳转到开始区，开始区的主按钮打开公开仓库的 Issue 表单 `.github/ISSUE_TEMPLATE/early-access.yml`（源文件在 `docs/site-repo/`）。表单是中英双语，提醒申请会公开，不收集 API Key 和联系方式。通过后在同一条 Issue 里回复，请申请人把登录邮箱私下发来，加入白名单后在 app.huggingmath.com 登录。首屏另有“打开工作台”入口，开始区也为已有资格的用户提供登录链接。
 
 不使用 GitHub 或希望私下申请的人可以发邮件至 liuzhenhao@westlake.edu.cn。开始区提供“邮件申请”链接并预填主题，Issue 表单说明和公开仓库 README 也保留地址。
 
