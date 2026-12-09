@@ -430,6 +430,7 @@ export const app: Record<string, string> = {
   '在官网填写，确认后发布到 GitHub': 'Posted to GitHub after you confirm',
   'feedback bug report issue 反馈 问题 建议': 'feedback bug report issue problem suggestion',
   反馈问题: 'Report a problem',
+  'HuggingMath 社区': 'HuggingMath community',
   '无需 API Key': 'No API key needed',
   'sample demo example 示例': 'sample demo example',
   当前研究: 'Current research',
