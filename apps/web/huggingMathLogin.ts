@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { WebAuth, WebAuthError, type WebAccount } from './auth';
 import type { HuggingMathLoginConfig } from './config';
+import { accountLogin } from './shared';
 
 const authorizePath = '/auth/huggingmath/authorize';
 const formLifetime = 10 * 60_000;
@@ -18,7 +19,7 @@ type Form = Authorization & {
   expiresAt: number;
   step: { captchaId: string } | { email: string; workbenchTermsVersion?: string };
 };
-type Grant = { sub: string; email: string; challenge: string; expiresAt: number };
+type Grant = { sub: string; login: string; challenge: string; expiresAt: number };
 
 function loginPage(id: string, image: string | undefined, error?: string, workbenchTermsVersion?: string) {
   const field = image
@@ -33,6 +34,17 @@ function loginPage(id: string, image: string | undefined, error?: string, workbe
     '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in to HuggingMath</title>' +
     '</head><body><main><h1>Sign in to HuggingMath</h1>' +
     (error ? '<p role="alert">' + error + '</p>' : '') +
+    (image
+      ? '<form method="post" action="' +
+        authorizePath +
+        '">' +
+        '<input type="hidden" name="flow" value="' +
+        id +
+        '">' +
+        '<label>Username or email <input name="login" autocomplete="username" required></label>' +
+        '<label>Password <input name="password" type="password" autocomplete="current-password" required></label>' +
+        '<p><button type="submit">Sign in with password</button></p></form><h2>Use an email code</h2>'
+      : '') +
     '<form method="post" action="' +
     authorizePath +
     '"><input name="flow" type="hidden" value="' +
@@ -67,8 +79,8 @@ export class HuggingMathLogin {
     const state = url.searchParams.get('state') ?? '';
     const challenge = url.searchParams.get('code_challenge') ?? '';
     if (!/^[a-zA-Z0-9_-]{32,128}$/u.test(state) || !encodedToken.test(challenge)) throw invalid();
-    if (account?.email && this.auth.allowed(account.email, 'huggingmath')) {
-      return { redirect: this.redirect({ state, challenge }, { sub: account.id, email: account.email }) };
+    if (account && this.auth.allowed(accountLogin(account), 'huggingmath')) {
+      return { redirect: this.redirect({ state, challenge }, account) };
     }
     return { html: this.emailForm({ state, challenge }, ip) };
   }
@@ -93,6 +105,26 @@ export class HuggingMathLogin {
     if (!form || form.expiresAt <= Date.now()) throw invalid();
     if ('captchaId' in form.step) {
       this.forms.delete(id);
+      if (body.has('login')) {
+        try {
+          this.auth.prune();
+          const account = await this.auth.loginPassword(
+            ip,
+            {
+              login: body.get('login'),
+              password: body.get('password'),
+            },
+            undefined,
+            'huggingmath',
+          );
+          return { account, redirect: this.redirect(form, account), verifiedByEmail: false };
+        } catch (error) {
+          if (!(error instanceof WebAuthError)) throw error;
+          return {
+            html: this.emailForm(form, ip, 'Sign-in failed. Check your account and password or try again later.'),
+          };
+        }
+      }
       try {
         const { email } = await this.auth.requestCode(
           ip,
@@ -146,13 +178,18 @@ export class HuggingMathLogin {
         termsVersion: form.step.workbenchTermsVersion,
       });
     }
-    return { account, redirect: this.redirect(form, { sub: account.id, email: form.step.email }) };
+    return { account, redirect: this.redirect(form, account), verifiedByEmail: true };
   }
 
-  private redirect(authorization: Authorization, identity: Pick<Grant, 'sub' | 'email'>) {
+  private redirect(authorization: Authorization, account: WebAccount) {
     this.prune(this.grants);
     const code = opaqueToken();
-    this.grants.set(code, { ...identity, challenge: authorization.challenge, expiresAt: Date.now() + grantLifetime });
+    this.grants.set(code, {
+      sub: account.id,
+      login: accountLogin(account),
+      challenge: authorization.challenge,
+      expiresAt: Date.now() + grantLifetime,
+    });
     const callback = new URL(this.config.callback);
     callback.searchParams.set('state', authorization.state);
     callback.searchParams.set('code', code);
@@ -163,6 +200,11 @@ export class HuggingMathLogin {
     const match = /^Bearer ([!-~]{32,256})$/iu.exec(authorization ?? '');
     if (!match || !equal(sha256(match[1]!), sha256(this.config.clientSecret)))
       throw new WebAuthError(401, 'Invalid HuggingMath client credentials.');
+  }
+
+  async provision(body: { username?: unknown; password?: unknown }) {
+    const account = await this.auth.createUsernameAccount(body.username, body.password, true);
+    return { sub: account.id, username: account.username };
   }
 
   exchange(code: unknown, verifier: unknown) {
@@ -176,8 +218,8 @@ export class HuggingMathLogin {
     const grant = this.grants.get(code);
     if (!grant || grant.expiresAt <= Date.now() || !equal(grant.challenge, sha256(verifier))) throw invalid();
     this.grants.delete(code);
-    if (!this.auth.allowed(grant.email, 'huggingmath') || this.auth.getAccount(grant.email)?.id !== grant.sub)
-      throw invalid();
-    return { sub: grant.sub, email: grant.email };
+    const account = this.auth.getAccount(grant.login);
+    if (!this.auth.allowed(grant.login, 'huggingmath') || account?.id !== grant.sub) throw invalid();
+    return account.email ? { sub: account.id, email: account.email } : { sub: account.id, username: account.username };
   }
 }

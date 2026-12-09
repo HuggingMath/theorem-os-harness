@@ -1200,8 +1200,8 @@ export function createWebService(
       const ip = (typeof forwarded === 'string' && forwarded.trim().slice(0, 64)) || request.socket.remoteAddress || '';
       if (huggingMathLogin && auth && url.pathname === '/auth/huggingmath/authorize') {
         const previous = cookieSession(request);
-        const username = previous?.account && accountLogin(previous.account);
-        const account = username && username.includes('@') ? auth.getAccount(username) : undefined;
+        const login = previous?.account && accountLogin(previous.account);
+        const account = login ? auth.getAccount(login) : undefined;
         const method = request.method;
         const send = (result: { html?: string; redirect?: string }) => {
           if (result.redirect) {
@@ -1225,8 +1225,9 @@ export function createWebService(
         if (!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(request.headers['content-type'] || ''))
           throw new HttpError(415, '请求必须使用表单。');
         const result = await huggingMathLogin.submit(ip, new URLSearchParams(await readRequestText(request, 4_096)));
-        if (result.account?.email && auth.allowed(result.account.email) && !auth.needsTerms(result.account.email))
-          signInWorkbench(response, result.account, previous, true);
+        const verifiedLogin = result.account && accountLogin(result.account);
+        if (result.account && verifiedLogin && auth.allowed(verifiedLogin) && !auth.needsTerms(verifiedLogin))
+          signInWorkbench(response, result.account, previous, result.verifiedByEmail);
         send(result);
         return;
       }
@@ -1235,6 +1236,12 @@ export function createWebService(
         huggingMathLogin.authenticate(request.headers.authorization);
         const { code, code_verifier } = objectBody(await readJson(request, 4_096));
         json(response, 200, huggingMathLogin.exchange(code, code_verifier));
+        return;
+      }
+      if (huggingMathLogin && url.pathname === '/auth/huggingmath/provision') {
+        if (request.method !== 'POST') throw new HttpError(405, '请求方法不受支持。');
+        huggingMathLogin.authenticate(request.headers.authorization);
+        json(response, 201, await huggingMathLogin.provision(objectBody(await readJson(request, 4_096))));
         return;
       }
       if (url.pathname.startsWith('/api/')) {

@@ -40,6 +40,7 @@ export type WebAccount = WebAccountIdentity & {
   termsAt?: string;
   termsVersion?: string;
   suspendedAt?: string;
+  huggingMathOnly?: true;
 };
 export type WebMilestone = 'firstRunAt' | 'firstAcceptedAt';
 export type WebMailer = (message: { to: string; subject: string; text: string }) => Promise<void>;
@@ -191,7 +192,8 @@ export class WebAuth {
     if (this.isAdmin(login)) return true;
     const account = this.getAccount(login);
     if (account?.suspendedAt) return false;
-    if (!login.includes('@')) return purpose === 'workbench' && Boolean(account?.username);
+    if (!login.includes('@'))
+      return Boolean(account?.username && (purpose === 'huggingmath' || !account.huggingMathOnly));
     if (this.config.signup === 'open' || this.allowlist().has(login)) return true;
     const shared = this.config.huggingMathAllowlist;
     return (
@@ -414,8 +416,8 @@ export class WebAuth {
     this.storage.saveRecord(this.accountPath(email), account);
     return account;
   }
-  /** Local operator provisioning only; there is no HTTP username signup endpoint. */
-  async createUsernameAccount(value: unknown, password: unknown): Promise<WebAccount> {
+  /** Only an operator or the authenticated HuggingMath client can provision a username. */
+  async createUsernameAccount(value: unknown, password: unknown, huggingMathOnly = false): Promise<WebAccount> {
     const username = normalizeLogin(value);
     if (username.includes('@')) throw new WebAuthError(400, '请输入用户名，不要使用邮箱地址。');
     if (!validPassword(password)) throw new WebAuthError(400, '密码至少 12 位且不超过 256 字节。');
@@ -427,6 +429,7 @@ export class WebAuth {
       username,
       createdAt: new Date().toISOString(),
       completionEmail: false,
+      ...(huggingMathOnly ? { huggingMathOnly: true as const } : {}),
     };
     const passwordPath = this.passwordPath(username);
     if (
@@ -480,6 +483,7 @@ export class WebAuth {
       termsVersion?: unknown;
     },
     authorize?: () => void,
+    purpose: LoginPurpose = 'workbench',
   ): Promise<WebAccount> {
     const login = normalizeLogin(body.login ?? body.username ?? body.email);
     if (!this.allow('password-ip:' + ip, 20, 60 * 60_000) || !this.allow('password-email:' + login, 5, 60 * 60_000))
@@ -498,11 +502,11 @@ export class WebAuth {
       !matches ||
       !account ||
       account.id !== initialAccount?.id ||
-      !this.allowed(login) ||
+      !this.allowed(login, purpose) ||
       !samePasswordRecord(record, this.passwordRecord(login))
     )
       throw new WebAuthError(401, login.includes('@') ? '邮箱或密码不正确。' : '账号或密码不正确。');
-    const version = this.checkTerms(body, account);
+    const version = purpose === 'workbench' ? this.checkTerms(body, account) : undefined;
     const admitted = this.recordTerms(account, version);
     if (admitted.username && !admitted.firstLoginAt) {
       const signedIn = { ...admitted, firstLoginAt: new Date().toISOString() };
