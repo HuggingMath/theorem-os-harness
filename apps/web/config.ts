@@ -59,8 +59,6 @@ export type WebConfig = {
 export type HuggingMathLoginConfig = {
   callback: string;
   clientSecret: string;
-  allowlist: string[];
-  allowlistFile?: string;
 };
 
 function integer(
@@ -204,8 +202,10 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     huggingMathLogin = {
       callback: callback.href,
       clientSecret: sharedSecret,
-      allowlist: emailList(env.THEOREMOS_WEB_HUGGINGMATH_ALLOWLIST),
-      ...(sharedAllowlistFile ? { allowlistFile: path.resolve(sharedAllowlistFile) } : {}),
+    };
+    auth.huggingMathAllowlist = {
+      emails: emailList(env.THEOREMOS_WEB_HUGGINGMATH_ALLOWLIST),
+      ...(sharedAllowlistFile ? { file: path.resolve(sharedAllowlistFile) } : {}),
     };
   }
   const clientIpHeader = env.THEOREMOS_WEB_CLIENT_IP_HEADER?.trim().toLowerCase();

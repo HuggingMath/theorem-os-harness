@@ -526,24 +526,7 @@ export function createWebService(
   const touchSession = (session: Session) => {
     session.touchedAt = Date.now();
   };
-  const auth = config.auth
-    ? new WebAuth(
-        {
-          ...config.auth,
-          ...(config.huggingMathLogin
-            ? {
-                huggingMathAllowlist: {
-                  emails: config.huggingMathLogin.allowlist,
-                  file: config.huggingMathLogin.allowlistFile,
-                },
-              }
-            : {}),
-        },
-        storage,
-        options.mailer,
-        options.captchaAnswer,
-      )
-    : undefined;
+  const auth = config.auth ? new WebAuth(config.auth, storage, options.mailer, options.captchaAnswer) : undefined;
   const huggingMathLogin =
     auth && config.huggingMathLogin ? new HuggingMathLogin(config.huggingMathLogin, auth) : undefined;
   const quota = auth && config.quota ? new WebQuota(storage, config.quota) : undefined;
