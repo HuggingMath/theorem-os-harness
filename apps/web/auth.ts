@@ -18,8 +18,10 @@ export type WebAuthConfig = {
   admins?: string[];
   signup?: WebSignupMode;
   termsVersion?: string;
+  huggingMathAllowlist?: { emails: string[]; file?: string };
 };
 export type WebSignupMode = 'allowlist' | 'open';
+type LoginPurpose = 'workbench' | 'huggingmath';
 /** Where an address is admitted from: only `file` entries can be removed in the workbench. */
 export type WebAllowlistEntry = { email: string; source: 'admin' | 'config' | 'file' };
 /**
@@ -38,6 +40,7 @@ export type WebAccount = WebAccountIdentity & {
   termsAt?: string;
   termsVersion?: string;
   suspendedAt?: string;
+  huggingMathOnly?: true;
 };
 export type WebMilestone = 'firstRunAt' | 'firstAcceptedAt';
 export type WebMailer = (message: { to: string; subject: string; text: string }) => Promise<void>;
@@ -135,9 +138,18 @@ export function smtpMailer(config: WebAuthConfig): WebMailer {
 type Limit = { times: number[] };
 export class WebAuth {
   private readonly secret = crypto.randomBytes(32);
-  private readonly captchas = new Map<string, { answer: string; expiresAt: number }>();
-  private readonly sending = new Set<{ email: string }>();
-  private readonly codes = new Map<string, { digest: Buffer; expiresAt: number; attempts: number; sentAt: number }>();
+  private readonly captchas = new Map<string, { answer: string; expiresAt: number; purpose: LoginPurpose }>();
+  private readonly sending = new Map<string, { purpose: LoginPurpose }>();
+  private readonly codes = new Map<
+    string,
+    {
+      digest: Buffer;
+      expiresAt: number;
+      attempts: number;
+      sentAt: number;
+      purpose: LoginPurpose;
+    }
+  >();
   private readonly limits = new Map<string, Limit>();
 
   constructor(
@@ -173,15 +185,21 @@ export class WebAuth {
 
   /** Allowlisted addresses from the environment and the allowlist file, which is read on every call. */
   allowlist(): Set<string> {
-    return new Set([...this.admins(), ...this.config.allowlist, ...this.fileEntries()]);
+    return new Set([...this.admins(), ...this.config.allowlist, ...this.fileEntries(this.config.allowlistFile)]);
   }
-  /** True when this address may sign in: an open signup takes any address, otherwise only the allowlist does. */
-  allowed(login: string): boolean {
+  /** Workbench admission applies by default. HuggingMath can independently admit an email for identity proof. */
+  allowed(login: string, purpose: LoginPurpose = 'workbench'): boolean {
     if (this.isAdmin(login)) return true;
     const account = this.getAccount(login);
     if (account?.suspendedAt) return false;
-    if (!login.includes('@')) return Boolean(account?.username);
-    return this.config.signup === 'open' || this.allowlist().has(login);
+    if (!login.includes('@'))
+      return Boolean(account?.username && (purpose === 'huggingmath' || !account.huggingMathOnly));
+    if (this.config.signup === 'open' || this.allowlist().has(login)) return true;
+    const shared = this.config.huggingMathAllowlist;
+    return (
+      purpose === 'huggingmath' &&
+      Boolean(shared && (shared.emails.includes(login) || this.fileEntries(shared.file).includes(login)))
+    );
   }
   admins(): Set<string> {
     return new Set(this.config.admins ?? []);
@@ -214,9 +232,9 @@ export class WebAuth {
     const version = this.checkTerms(body, account);
     return this.recordTerms(account, version);
   }
-  private invalidateLoginCode(login: string) {
-    this.codes.delete(login);
-    for (const delivery of this.sending) if (delivery.email === login) this.sending.delete(delivery);
+  private invalidateLoginCode(login: string, purpose?: LoginPurpose) {
+    if (!purpose || this.codes.get(login)?.purpose === purpose) this.codes.delete(login);
+    if (!purpose || this.sending.get(login)?.purpose === purpose) this.sending.delete(login);
   }
   /** Suspension keeps records for restoration, blocks both login methods and invalidates admission on the next request. */
   setSuspended(value: unknown, suspended: boolean): WebAccount {
@@ -230,21 +248,20 @@ export class WebAuth {
     if (suspended) this.invalidateLoginCode(login);
     return updated;
   }
-  private fileLines(): string[] {
-    const file = this.config.allowlistFile;
+  private fileLines(file?: string): string[] {
     const lines = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n') : [];
     while (lines.length && !lines.at(-1)!.trim()) lines.pop();
     return lines;
   }
-  private fileEntries(): string[] {
-    return this.fileLines()
+  private fileEntries(file?: string): string[] {
+    return this.fileLines(file)
       .map(line => line.replace(/#.*/u, '').trim().toLowerCase())
       .filter(Boolean);
   }
   /** Each admitted address once, with the most fixed source: an admin, then the environment, then the file. */
   allowlistEntries(): WebAllowlistEntry[] {
     const entries = new Map<string, WebAllowlistEntry['source']>();
-    for (const email of this.fileEntries()) entries.set(email, 'file');
+    for (const email of this.fileEntries(this.config.allowlistFile)) entries.set(email, 'file');
     for (const email of this.config.allowlist) entries.set(email, 'config');
     for (const email of this.admins()) entries.set(email, 'admin');
     return [...entries].map(([email, source]) => ({ email, source })).sort((a, b) => a.email.localeCompare(b.email));
@@ -255,7 +272,7 @@ export class WebAuth {
       file = this.writableFile();
     const existing = this.allowlistEntries().find(entry => entry.email === email);
     if (existing) return existing;
-    this.writeFile(file, [...this.fileLines(), email]);
+    this.writeFile(file, [...this.fileLines(file), email]);
     return { email, source: 'file' };
   }
   /** Removes every file line for the address; an admin or environment entry cannot be removed here. */
@@ -267,9 +284,9 @@ export class WebAuth {
     if (source !== 'file') throw new WebAuthError(409, '这个邮箱由服务配置加入，需要在部署配置中移除。');
     this.writeFile(
       file,
-      this.fileLines().filter(line => line.replace(/#.*/u, '').trim().toLowerCase() !== email),
+      this.fileLines(file).filter(line => line.replace(/#.*/u, '').trim().toLowerCase() !== email),
     );
-    this.invalidateLoginCode(email);
+    this.invalidateLoginCode(email, 'workbench');
   }
   allowlistWritable(): boolean {
     return Boolean(this.config.allowlistFile);
@@ -286,23 +303,32 @@ export class WebAuth {
     fs.renameSync(temporary, file);
   }
 
-  captcha(ip: string): { id: string; image: string } {
+  captcha(ip: string, purpose: LoginPurpose = 'workbench'): { id: string; image: string } {
     if (!this.allow(`captcha:${ip}`, 30, 10 * 60_000) || this.captchas.size >= 5_000)
       throw new WebAuthError(429, '请求过于频繁，请稍后重试。');
     const id = crypto.randomUUID(),
       answer = this.answer();
-    this.captchas.set(id, { answer, expiresAt: Date.now() + captchaTtlMs });
+    this.captchas.set(id, { answer, expiresAt: Date.now() + captchaTtlMs, purpose });
     return { id, image: `data:image/svg+xml;base64,${Buffer.from(captchaImage(answer)).toString('base64')}` };
   }
 
-  async requestCode(ip: string, body: { email?: unknown; captchaId?: unknown; captcha?: unknown }) {
+  async requestCode(
+    ip: string,
+    body: { email?: unknown; captchaId?: unknown; captcha?: unknown },
+    purpose: LoginPurpose = 'workbench',
+  ) {
     if (!this.allow(`code-ip:${ip}`, 10, 10 * 60_000)) throw new WebAuthError(429, '请求过于频繁，请稍后重试。');
-    const captcha = typeof body.captchaId === 'string' ? this.captchas.get(body.captchaId) : undefined;
-    if (captcha && typeof body.captchaId === 'string') this.captchas.delete(body.captchaId);
-    if (!captcha || captcha.expiresAt <= Date.now() || String(body.captcha ?? '').trim() !== captcha.answer)
+    const captchaId = typeof body.captchaId === 'string' ? body.captchaId : '';
+    const captcha = this.captchas.get(captchaId);
+    if (captcha?.purpose === purpose) this.captchas.delete(captchaId);
+    if (
+      captcha?.purpose !== purpose ||
+      captcha.expiresAt <= Date.now() ||
+      String(body.captcha ?? '').trim() !== captcha.answer
+    )
       throw new WebAuthError(400, '图形验证码不正确或已过期，请换一张重试。');
     const email = normalizeEmail(body.email);
-    if (!this.allowed(email))
+    if (!this.allowed(email, purpose))
       throw new WebAuthError(
         403,
         this.getAccount(email)?.suspendedAt
@@ -310,25 +336,27 @@ export class WebAuth {
           : '这个邮箱还没有内测资格。请先申请内测，通过后再登录。',
       );
     const previous = this.codes.get(email);
-    if (previous && Date.now() - previous.sentAt < resendAfterMs)
+    if (this.sending.has(email) || (previous && Date.now() - previous.sentAt < resendAfterMs))
       throw new WebAuthError(429, '验证码刚刚发送过，请稍后再试。');
     if (!this.allow(`code-email:${email}`, 5, 60 * 60_000))
       throw new WebAuthError(429, '这个邮箱的验证码请求过多，请一小时后再试。');
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-    const delivery = { email };
-    this.sending.add(delivery);
+    const delivery = { purpose };
+    this.sending.set(email, delivery);
     try {
       await this.sendLoginCode(email, code);
     } catch {
-      this.sending.delete(delivery);
+      if (this.sending.get(email) === delivery) this.sending.delete(email);
       throw new WebAuthError(502, '验证码邮件发送失败，请稍后重试。');
     }
-    if (!this.sending.delete(delivery)) throw new WebAuthError(403, '这个账号目前无法使用，请联系支持。');
+    if (this.sending.get(email) !== delivery) throw new WebAuthError(403, '这个账号目前无法使用，请联系支持。');
+    this.sending.delete(email);
     this.codes.set(email, {
       digest: this.digest(email, code),
       expiresAt: Date.now() + codeTtlMs,
       attempts: 0,
       sentAt: Date.now(),
+      purpose,
     });
     return { email, expiresInSeconds: codeTtlMs / 1000, resendAfterSeconds: resendAfterMs / 1000 };
   }
@@ -342,10 +370,14 @@ export class WebAuth {
   }
 
   /** `terms` is the signup form's checkbox; an open signup requires it before the account exists. */
-  verifyCode(body: { email?: unknown; code?: unknown; terms?: unknown; termsVersion?: unknown }): WebAccount {
+  verifyCode(
+    body: { email?: unknown; code?: unknown; terms?: unknown; termsVersion?: unknown },
+    purpose: LoginPurpose = 'workbench',
+  ): WebAccount {
     const email = normalizeEmail(body.email),
       pending = this.codes.get(email);
-    if (!pending || pending.expiresAt <= Date.now()) throw new WebAuthError(400, '验证码已过期，请重新获取。');
+    if (!pending || pending.purpose !== purpose || pending.expiresAt <= Date.now())
+      throw new WebAuthError(400, '验证码已过期，请重新获取。');
     const code = String(body.code ?? '').trim();
     if (!/^\d{6}$/u.test(code) || !crypto.timingSafeEqual(pending.digest, this.digest(email, code))) {
       if (++pending.attempts >= 5) {
@@ -356,9 +388,10 @@ export class WebAuth {
     }
     this.codes.delete(email);
     // Removing an address from the allowlist also blocks its next login.
-    if (!this.allowed(email)) throw new WebAuthError(403, '这个邮箱还没有内测资格。请先申请内测，通过后再登录。');
-    // The terms are accepted before the account is created, so no account exists without a record of consent.
-    return this.account(email, this.checkTerms(body, this.getAccount(email)));
+    if (!this.allowed(email, purpose))
+      throw new WebAuthError(403, '这个邮箱还没有内测资格。请先申请内测，通过后再登录。');
+    // Workbench sign-in checks its terms before providing workbench access.
+    return this.account(email, purpose === 'workbench' ? this.checkTerms(body, this.getAccount(email)) : undefined);
   }
 
   private accountPath(login: string) {
@@ -383,8 +416,8 @@ export class WebAuth {
     this.storage.saveRecord(this.accountPath(email), account);
     return account;
   }
-  /** Local operator provisioning only; there is no HTTP username signup endpoint. */
-  async createUsernameAccount(value: unknown, password: unknown): Promise<WebAccount> {
+  /** Only an operator or the authenticated HuggingMath client can provision a username. */
+  async createUsernameAccount(value: unknown, password: unknown, huggingMathOnly = false): Promise<WebAccount> {
     const username = normalizeLogin(value);
     if (username.includes('@')) throw new WebAuthError(400, '请输入用户名，不要使用邮箱地址。');
     if (!validPassword(password)) throw new WebAuthError(400, '密码至少 12 位且不超过 256 字节。');
@@ -396,6 +429,7 @@ export class WebAuth {
       username,
       createdAt: new Date().toISOString(),
       completionEmail: false,
+      ...(huggingMathOnly ? { huggingMathOnly: true as const } : {}),
     };
     const passwordPath = this.passwordPath(username);
     if (
@@ -449,6 +483,7 @@ export class WebAuth {
       termsVersion?: unknown;
     },
     authorize?: () => void,
+    purpose: LoginPurpose = 'workbench',
   ): Promise<WebAccount> {
     const login = normalizeLogin(body.login ?? body.username ?? body.email);
     if (!this.allow('password-ip:' + ip, 20, 60 * 60_000) || !this.allow('password-email:' + login, 5, 60 * 60_000))
@@ -467,11 +502,11 @@ export class WebAuth {
       !matches ||
       !account ||
       account.id !== initialAccount?.id ||
-      !this.allowed(login) ||
+      !this.allowed(login, purpose) ||
       !samePasswordRecord(record, this.passwordRecord(login))
     )
       throw new WebAuthError(401, login.includes('@') ? '邮箱或密码不正确。' : '账号或密码不正确。');
-    const version = this.checkTerms(body, account);
+    const version = purpose === 'workbench' ? this.checkTerms(body, account) : undefined;
     const admitted = this.recordTerms(account, version);
     if (admitted.username && !admitted.firstLoginAt) {
       const signedIn = { ...admitted, firstLoginAt: new Date().toISOString() };
@@ -545,7 +580,7 @@ export class WebAuth {
     // Keep the account retryable if credential deletion fails; a recreated account must never inherit its password.
     this.storage.deleteRecord(this.passwordPath(login));
     this.storage.deleteRecord(this.accountPath(login));
-    this.codes.delete(login);
+    this.invalidateLoginCode(login);
   }
 }
 

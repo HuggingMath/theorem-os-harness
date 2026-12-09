@@ -4,10 +4,10 @@ export const legal: Record<string, string> = {
     'Private maintenance backups are kept for at most 7 days, removed by operators, and used only for recovery. Deleting live data does not immediately rewrite existing backups. Recovery first uses an isolated directory; completed deletion requests must be checked again before service is reopened.',
   '使用条款 · TheoremOS': 'Terms of Use · TheoremOS',
   '隐私说明 · TheoremOS': 'Privacy Notice · TheoremOS',
-  '版本 2026-11-07 · 适用于在线工作台 app.theoremos.top':
-    'Version 2026-11-07 · applies to the workbench at app.theoremos.top',
-  '更新于 2026-11-09 · 适用于在线工作台 app.theoremos.top':
-    'Updated 2026-11-09 · applies to the workbench at app.theoremos.top',
+  '版本 2026-11-07 · 适用于在线工作台 app.huggingmath.com':
+    'Version 2026-11-07 · applies to the workbench at app.huggingmath.com',
+  '更新于 2026-11-09 · 适用于在线工作台 app.huggingmath.com':
+    'Updated 2026-11-09 · applies to the workbench at app.huggingmath.com',
   '这份条款约定你使用 TheoremOS 在线工作台时双方的关系。登录或使用工作台即表示你同意这份条款；不同意请不要登录。':
     'These terms set out the relationship between you and us when you use the TheoremOS workbench. By signing in or using the workbench you agree to them; if you do not agree, please do not sign in.',
   '这份说明讲工作台保存哪些数据、为什么保存、谁能看到，以及你怎样删除它们。':

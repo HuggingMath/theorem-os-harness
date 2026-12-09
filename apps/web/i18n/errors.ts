@@ -216,6 +216,8 @@ export const errors: Record<string, string> = {
   '形式化任务不存在或不属于当前会话。': 'This formalization does not exist or belongs to another session.',
   '形式化任务不存在。': 'This formalization does not exist.',
   '请求必须使用 JSON。': 'The request must be JSON.',
+  '请求必须使用表单。': 'The request must use a form.',
+  '请求内容无效。': 'The request is invalid.',
   '请求内容过大。': 'The request is too large.',
   'JSON 内容无效。': 'The JSON is invalid.',
   '请求已中断。': 'The request was interrupted.',

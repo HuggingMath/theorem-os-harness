@@ -53,7 +53,8 @@ import { WebStorage, WebStorageError } from './storage';
 import { WebKnowledgeService, type WebKnowledgeDetailOptions } from './knowledgeService';
 import { WebModuleRegistry } from './moduleRegistry';
 import { webPlanApprovalSchema } from './collaborationValidation';
-import { WebAuth, WebAuthError, type WebMailer, type WebMilestone } from './auth';
+import { WebAuth, WebAuthError, type WebAccount, type WebMailer, type WebMilestone } from './auth';
+import { HuggingMathLogin } from './huggingMathLogin';
 import { WebSessionAdmission, WebAdmissionError } from './admission';
 import { WebOperations } from './operations';
 import { checkWebProvider, WebProviderCheckError } from './providerCheck';
@@ -413,9 +414,7 @@ function json(response: ServerResponse, status: number, body: unknown, revalidat
   });
   response.end(compressed);
 }
-function readJson(request: IncomingMessage, maxBytes = 160 * 1024): Promise<unknown> {
-  if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || ''))
-    throw new HttpError(415, '请求必须使用 JSON。');
+function readRequestText(request: IncomingMessage, maxBytes: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let bytes = 0,
@@ -434,13 +433,23 @@ function readJson(request: IncomingMessage, maxBytes = 160 * 1024): Promise<unkn
     request.on('end', () => {
       if (rejected) return;
       try {
-        resolve(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))));
+        resolve(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
       } catch {
-        reject(new HttpError(400, 'JSON 内容无效。'));
+        reject(new HttpError(400, '请求内容无效。'));
       }
     });
     request.on('error', () => reject(new HttpError(400, '请求已中断。')));
   });
+}
+async function readJson(request: IncomingMessage, maxBytes = 160 * 1024): Promise<unknown> {
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || ''))
+    throw new HttpError(415, '请求必须使用 JSON。');
+  const text = await readRequestText(request, maxBytes);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpError(400, 'JSON 内容无效。');
+  }
 }
 
 /** Addresses, accounts, milestones and this window's usage for the admin dialog; never a run, a key or anything written. */
@@ -518,6 +527,8 @@ export function createWebService(
     session.touchedAt = Date.now();
   };
   const auth = config.auth ? new WebAuth(config.auth, storage, options.mailer, options.captchaAnswer) : undefined;
+  const huggingMathLogin =
+    auth && config.huggingMathLogin ? new HuggingMathLogin(config.huggingMathLogin, auth) : undefined;
   const quota = auth && config.quota ? new WebQuota(storage, config.quota) : undefined;
   const providersFor = (session: Session) => webProvidersForAccount(config, session.account?.id);
   // With login enabled, records belong to the account; otherwise to the anonymous browser session.
@@ -890,6 +901,19 @@ export function createWebService(
     return bootstrap && !bootstrap.account ? bootstrap : session;
   };
   const cookieSession = (request: IncomingMessage) => fromCookies(request.headers.cookie);
+  const signInWorkbench = (
+    response: ServerResponse,
+    account: WebAccount,
+    previous?: Session,
+    verifiedByEmail = false,
+  ) => {
+    quota?.restore(account.id, accountLogin(account));
+    if (previous) endSession(previous.id);
+    const next = startSession({ id: account.id, ...accountIdentity(account) }, verifiedByEmail);
+    persistSession(next);
+    setSessionCookie(response, next);
+    return next;
+  };
   const checkWork = (session: Session) => {
     if (auth && session.account && auth.needsTerms(accountLogin(session.account)))
       throw new HttpError(428, '使用条款已更新，请先确认后继续。');
@@ -1155,12 +1179,57 @@ export function createWebService(
       } catch {
         throw new HttpError(400, '访问地址无效。');
       }
+      const forwarded = config.clientIpHeader ? request.headers[config.clientIpHeader] : undefined;
+      const ip = (typeof forwarded === 'string' && forwarded.trim().slice(0, 64)) || request.socket.remoteAddress || '';
+      if (huggingMathLogin && auth && url.pathname === '/auth/huggingmath/authorize') {
+        const previous = cookieSession(request);
+        const login = previous?.account && accountLogin(previous.account);
+        const account = login ? auth.getAccount(login) : undefined;
+        const method = request.method;
+        const send = (result: { html?: string; redirect?: string }) => {
+          if (result.redirect) {
+            response.writeHead(303, { Location: result.redirect });
+            response.end();
+            return;
+          }
+          // The form posts here, then redirects to the configured relying party.
+          const csp = String(response.getHeader('Content-Security-Policy'));
+          response.setHeader('Content-Security-Policy', csp + ' ' + new URL(config.huggingMathLogin!.callback).origin);
+          response.setHeader('Referrer-Policy', 'same-origin');
+          response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          response.end(result.html);
+        };
+        if (method === 'GET') {
+          send(huggingMathLogin.begin(url, ip, account));
+          return;
+        }
+        if (method !== 'POST') throw new HttpError(405, '请求方法不受支持。');
+        if (request.headers.origin !== origin.origin) throw new HttpError(403, '跨站请求已拒绝。');
+        if (!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(request.headers['content-type'] || ''))
+          throw new HttpError(415, '请求必须使用表单。');
+        const result = await huggingMathLogin.submit(ip, new URLSearchParams(await readRequestText(request, 4_096)));
+        const verifiedLogin = result.account && accountLogin(result.account);
+        if (result.account && verifiedLogin && auth.allowed(verifiedLogin) && !auth.needsTerms(verifiedLogin))
+          signInWorkbench(response, result.account, previous, result.verifiedByEmail);
+        send(result);
+        return;
+      }
+      if (huggingMathLogin && url.pathname === '/auth/huggingmath/token') {
+        if (request.method !== 'POST') throw new HttpError(405, '请求方法不受支持。');
+        huggingMathLogin.authenticate(request.headers.authorization);
+        const { code, code_verifier } = objectBody(await readJson(request, 4_096));
+        json(response, 200, huggingMathLogin.exchange(code, code_verifier));
+        return;
+      }
+      if (huggingMathLogin && url.pathname === '/auth/huggingmath/provision') {
+        if (request.method !== 'POST') throw new HttpError(405, '请求方法不受支持。');
+        huggingMathLogin.authenticate(request.headers.authorization);
+        json(response, 201, await huggingMathLogin.provision(objectBody(await readJson(request, 4_096))));
+        return;
+      }
       if (url.pathname.startsWith('/api/')) {
         prune();
         // Behind a tunnel every request comes from the proxy, so the configured proxy header names the visitor.
-        const forwarded = config.clientIpHeader ? request.headers[config.clientIpHeader] : undefined;
-        const ip =
-          (typeof forwarded === 'string' && forwarded.trim().slice(0, 64)) || request.socket.remoteAddress || '';
         let rate = rates.get(ip);
         if (!rate) {
           if (rates.size >= 2_000) throw new HttpError(429, '请求较多，请稍后重试。');
@@ -1342,22 +1411,14 @@ export function createWebService(
           }
           if (url.pathname === '/api/auth/verify' && request.method === 'POST') {
             const account = auth.verifyCode(objectBody(await readBody()));
-            quota?.restore(account.id, accountLogin(account));
             // A fresh identifier and CSRF token after login; the pre-login cookie stops working.
-            endSession(session.id);
-            const next = startSession({ id: account.id, ...accountIdentity(account) }, true);
-            persistSession(next);
-            setSessionCookie(response, next);
+            const next = signInWorkbench(response, account, session, true);
             json(response, 200, { account: accountIdentity(account), csrfToken: next.csrf });
             return;
           }
           if (url.pathname === '/api/auth/password/login' && request.method === 'POST') {
             const account = await auth.loginPassword(ip, objectBody(await readBody()), requireSession);
-            quota?.restore(account.id, accountLogin(account));
-            endSession(session.id);
-            const next = startSession({ id: account.id, ...accountIdentity(account) });
-            persistSession(next);
-            setSessionCookie(response, next);
+            const next = signInWorkbench(response, account, session);
             json(response, 200, { account: accountIdentity(account), csrfToken: next.csrf });
             return;
           }
