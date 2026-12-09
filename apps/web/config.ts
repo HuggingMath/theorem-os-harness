@@ -45,6 +45,7 @@ export type WebConfig = {
   accountProviderUrls?: Record<string, Record<string, string>>;
   /** Present when every workbench request needs an email login; see `auth.signup` for who may register. */
   auth?: WebAuthConfig;
+  huggingMathLogin?: HuggingMathLoginConfig;
   /** What one account may start per window; absent when accounts do not exist (loopback preview). */
   quota?: WebQuotaLimits;
   /** A header set by the reverse proxy in front (e.g. cf-connecting-ip) that names the visitor for rate limits. */
@@ -53,6 +54,13 @@ export type WebConfig = {
   adminKeys?: Record<string, string>;
   /** 32 bytes that seal the API keys accounts choose to save (THEOREMOS_WEB_KEY_SECRET, 64 hex digits); absent turns saving off. */
   keySecret?: Buffer;
+};
+
+export type HuggingMathLoginConfig = {
+  callback: string;
+  clientSecret: string;
+  allowlist: string[];
+  allowlistFile?: string;
 };
 
 function integer(
@@ -145,6 +153,12 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
   if (termsVersion && !/^[0-9A-Za-z._-]{1,32}$/u.test(termsVersion))
     throw new Error('THEOREMOS_WEB_TERMS_VERSION must be 1-32 letters, digits, dots, dashes or underscores.');
   let auth: WebAuthConfig | undefined;
+  const emailList = (value?: string) =>
+    (value || '')
+      .split(',')
+      .map(item => item.trim())
+      .filter(Boolean)
+      .map(normalizeEmail);
   if (env.THEOREMOS_WEB_ADMINS && authMode !== 'email')
     throw new Error('THEOREMOS_WEB_ADMINS needs email login (THEOREMOS_WEB_AUTH=email).');
   if (authMode === 'email') {
@@ -156,22 +170,42 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     const from = env.THEOREMOS_WEB_MAIL_FROM || (smtpUrl === 'log:' ? 'TheoremOS <login@localhost>' : '');
     if (!from) throw new Error('Email login needs THEOREMOS_WEB_MAIL_FROM.');
     const dataRoot = env.THEOREMOS_WEB_DATA_ROOT ? path.resolve(env.THEOREMOS_WEB_DATA_ROOT) : undefined;
-    const list = (value?: string) =>
-      (value || '')
-        .split(',')
-        .map(item => item.trim())
-        .filter(Boolean)
-        .map(normalizeEmail);
     auth = {
       smtpUrl,
       from,
-      allowlist: list(env.THEOREMOS_WEB_ALLOWLIST),
-      admins: list(env.THEOREMOS_WEB_ADMINS),
+      allowlist: emailList(env.THEOREMOS_WEB_ALLOWLIST),
+      admins: emailList(env.THEOREMOS_WEB_ADMINS),
       signup,
       ...(termsVersion ? { termsVersion } : {}),
       ...(env.THEOREMOS_WEB_ALLOWLIST_FILE || dataRoot
         ? { allowlistFile: path.resolve(env.THEOREMOS_WEB_ALLOWLIST_FILE || allowlistFile(dataRoot)!) }
         : {}),
+    };
+  }
+  const sharedCallback = env.THEOREMOS_WEB_HUGGINGMATH_CALLBACK_URL;
+  const sharedSecret = env.THEOREMOS_WEB_HUGGINGMATH_CLIENT_SECRET;
+  const sharedAllowlistFile = env.THEOREMOS_WEB_HUGGINGMATH_ALLOWLIST_FILE;
+  let huggingMathLogin: HuggingMathLoginConfig | undefined;
+  if (sharedCallback || sharedSecret || sharedAllowlistFile || env.THEOREMOS_WEB_HUGGINGMATH_ALLOWLIST) {
+    if (!auth || !sharedCallback || !sharedSecret || !/^[\x21-\x7e]{32,256}$/u.test(sharedSecret))
+      throw new Error('HuggingMath sign-in needs email auth, a callback URL and a 32–256 character client secret.');
+    const callback = new URL(sharedCallback);
+    const httpLoopback =
+      loopback && callback.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(callback.hostname);
+    if (
+      (callback.protocol !== 'https:' && !httpLoopback) ||
+      callback.pathname !== '/accounts/shared/callback/' ||
+      callback.search ||
+      callback.hash ||
+      callback.username ||
+      callback.password
+    )
+      throw new Error('Use an HTTPS HuggingMath /accounts/shared/callback/ URL.');
+    huggingMathLogin = {
+      callback: callback.href,
+      clientSecret: sharedSecret,
+      allowlist: emailList(env.THEOREMOS_WEB_HUGGINGMATH_ALLOWLIST),
+      ...(sharedAllowlistFile ? { allowlistFile: path.resolve(sharedAllowlistFile) } : {}),
     };
   }
   const clientIpHeader = env.THEOREMOS_WEB_CLIENT_IP_HEADER?.trim().toLowerCase();
@@ -253,6 +287,7 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     providers,
     ...(accountProviderUrls ? { accountProviderUrls } : {}),
     ...(auth ? { auth } : {}),
+    ...(huggingMathLogin ? { huggingMathLogin } : {}),
     ...(quota ? { quota } : {}),
     ...(clientIpHeader ? { clientIpHeader } : {}),
     ...(adminKeys ? { adminKeys } : {}),
