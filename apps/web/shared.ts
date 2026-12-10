@@ -3,6 +3,7 @@ import type { WebObservation, WebArchive, WebLibraryRestart, WebPlanApproval } f
 import type { WebFormalizationBackgroundReview } from './formalizationTypes';
 import type { ResearchLibraryProposalOrigin } from './researchLibraryProposalOrigin';
 import { webTaskEnvironment } from './environment';
+import { readHuggingMathProblem } from './huggingMathProblem';
 
 export type WebEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type WebCoordination = 'cooperative' | 'independent';
@@ -1025,6 +1026,12 @@ export function workbenchReturn(search: string): string {
     if (/^[A-Za-z0-9_-]{1,128}$/u.test(proposal) && /^[A-Za-z0-9_-]{1,128}$/u.test(project)) {
       kept.set('libraryProposal', proposal);
       kept.set('project', project);
+    }
+  } else if (params.has('communityProblem') || params.has('communityVersion')) {
+    const problem = readHuggingMathProblem(params);
+    if (problem) {
+      kept.set('communityProblem', problem.id);
+      kept.set('communityVersion', String(problem.version));
     }
   } else if (params.get('entry') === 'statement' || params.get('entry') === 'lean') {
     const entry = params.get('entry')!,
