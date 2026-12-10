@@ -55,6 +55,7 @@ import { WebModuleRegistry } from './moduleRegistry';
 import { webPlanApprovalSchema } from './collaborationValidation';
 import { WebAuth, WebAuthError, type WebAccount, type WebMailer, type WebMilestone } from './auth';
 import { HuggingMathLogin } from './huggingMathLogin';
+import { huggingMathOrigin } from './huggingMathProblem';
 import { WebSessionAdmission, WebAdmissionError } from './admission';
 import { WebOperations } from './operations';
 import { checkWebProvider, WebProviderCheckError } from './providerCheck';
@@ -1147,7 +1148,7 @@ export function createWebService(
     response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     response.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${huggingMathOrigin}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
     );
     if (secure) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
     try {
