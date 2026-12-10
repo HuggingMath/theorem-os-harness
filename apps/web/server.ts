@@ -55,7 +55,14 @@ import { WebModuleRegistry } from './moduleRegistry';
 import { webPlanApprovalSchema } from './collaborationValidation';
 import { WebAuth, WebAuthError, type WebAccount, type WebMailer, type WebMilestone } from './auth';
 import { HuggingMathLogin } from './huggingMathLogin';
-import { huggingMathOrigin, huggingMathProblemSourceSchema } from './huggingMathProblem';
+import {
+  huggingMathLeanSourceSchema,
+  huggingMathOrigin,
+  huggingMathProblemSourceSchema,
+  huggingMathStatementUrl,
+  type HuggingMathLeanOrigin,
+  type HuggingMathLeanSource,
+} from './huggingMathProblem';
 import { WebSessionAdmission, WebAdmissionError } from './admission';
 import { WebOperations } from './operations';
 import { checkWebProvider, WebProviderCheckError } from './providerCheck';
@@ -170,6 +177,7 @@ const inputSchema = z
       .nullable()
       .optional(),
     formalizationId: z.string().uuid().optional(),
+    communityLean: huggingMathLeanSourceSchema.optional(),
     // Names a version of one of the account's runs; its saved file is looked up here, never taken from the request.
     continueFrom: z
       .object({
@@ -951,7 +959,7 @@ export function createWebService(
       throw new HttpError(400, '提交请求标识无效或不一致。');
     const requestId = bodyRequestId ?? (typeof headerId === 'string' ? headerId : undefined);
     // Confirmed statements retain their exact artifact bytes; ordinary Lean drafts keep the existing normalization.
-    if (!submitted.formalizationId) submitted.source = submitted.source.trim();
+    if (!submitted.formalizationId && !submitted.communityLean) submitted.source = submitted.source.trim();
     if (submitted.researchMode === 'skill') submitted.skillLoading ??= 'native';
     if (!submitted.planApproval) delete submitted.planApproval;
     // Retry the exact submitted identity before considering migration defaults or runtime capabilities.
@@ -985,6 +993,38 @@ export function createWebService(
     // A typed key wins; an empty one uses the account's saved key, then the server's key for admins.
     const apiKey = typed || heldKey(session, provider);
     if (!apiKey) throw new HttpError(400, '请填写 API Key。');
+    let communityLean: HuggingMathLeanOrigin | undefined;
+    if (submitted.communityLean) {
+      const pin = submitted.communityLean as HuggingMathLeanSource;
+      if (submitted.formalizationId || mathDigest(submitted.source) !== pin.leanSha256)
+        throw new HttpError(409, 'Lean 源码与 HuggingMath 版本不一致，请从社区重新打开。');
+      let revision: Record<string, unknown>;
+      try {
+        const response = await fetch(huggingMathStatementUrl(pin), {
+          redirect: 'error',
+          signal: AbortSignal.timeout(4000),
+        });
+        if (response.status === 404) throw new HttpError(409, '这个 HuggingMath Lean 版本已不可用。');
+        if (!response.ok) throw new Error('HuggingMath request failed');
+        revision = objectBody(await response.json());
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(503, '暂时无法读取 HuggingMath Lean 版本，请稍后重试。');
+      }
+      if (
+        revision.schema !== 'huggingmath-problem-statement/1' ||
+        revision.problem_id !== pin.id ||
+        revision.version !== pin.version ||
+        revision.content_sha256 !== pin.contentSha256 ||
+        revision.lean_version !== pin.leanVersion ||
+        revision.lean_sha256 !== pin.leanSha256 ||
+        revision.lean_statement !== submitted.source ||
+        typeof revision.statement !== 'string' ||
+        !revision.statement.trim()
+      )
+        throw new HttpError(409, 'Lean 源码与 HuggingMath 版本不一致，请从社区重新打开。');
+      communityLean = { ...pin, original: revision.statement };
+    }
     const readiness = await runner.readiness();
     const raced = jobs.replay(owner, creationInput, provider, requestId, legacyEnvironmentOmitted);
     if (raced) {
@@ -1117,6 +1157,7 @@ export function createWebService(
           : undefined,
         frozenResearch,
         creationInput,
+        communityLean,
       );
     } catch (error) {
       // A submit that never became a run gives the allowance back.

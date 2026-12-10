@@ -29,6 +29,7 @@ export function shareSnapshot(
     createdAt: run.createdAt,
     ...(run.finishedAt ? { finishedAt: run.finishedAt } : {}),
     sharedAt,
+    ...(run.communityLean ? { communityLean: run.communityLean } : {}),
     reading: shareReading(
       run,
       review?.evidenceSha256 === run.formalization?.evidenceSha256 ? review : undefined,
