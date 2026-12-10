@@ -432,6 +432,7 @@ export class WebFormalizations {
       digest: mathDigest(
         canonicalMathJson({
           original: request.original,
+          ...(request.communitySource ? { communitySource: request.communitySource } : {}),
           environment: request.environment,
           effort: request.effort,
           model,
@@ -492,6 +493,7 @@ export class WebFormalizations {
     const formalization: WebFormalization = {
       id,
       original: request.original,
+      ...(request.communitySource ? { communitySource: request.communitySource } : {}),
       environment: request.environment,
       model,
       providerId: provider.id,

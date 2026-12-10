@@ -1,3 +1,4 @@
+import { huggingMathProblemSourceSchema } from './huggingMathProblem';
 import { z } from 'zod';
 import { canonicalMathJson, mathDigest } from '../../src/math/mathRuntimeIo';
 import { WebStorage, WebStorageError } from './storage';
@@ -115,6 +116,7 @@ const values = {
     z
       .object({
         mode: z.literal('natural'),
+        communitySource: huggingMathProblemSourceSchema.optional(),
         text: text(32768),
         settings: z
           .object({

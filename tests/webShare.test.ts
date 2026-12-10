@@ -178,6 +178,21 @@ describe('web share snapshots', () => {
     expect(snapshot.formalization).toBeUndefined();
   });
 
+  it('keeps the exact community statement in an independently accepted snapshot', () => {
+    const communitySource = {
+      id: 'res_0123456789abcdef01234567',
+      version: 2,
+      contentSha256: 'a'.repeat(64),
+    };
+    const snapshot = shareSnapshot(
+      run({
+        formalization: { ...formalization, confirmation: 'manual', communitySource },
+      }),
+    );
+    expect(snapshot?.formalization?.communitySource).toEqual(communitySource);
+    expect(snapshot?.formalization?.original).toBe(formalization.original);
+  });
+
   it.each(['automatic', 'manual', undefined] as const)(
     'preserves %s confirmation without upgrading legacy formalizations',
     confirmation => {

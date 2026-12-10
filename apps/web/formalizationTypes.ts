@@ -7,6 +7,7 @@ import {
   type WebProvider,
   type WebWorkerProvider,
 } from './shared';
+import type { HuggingMathProblemSource } from './huggingMathProblem';
 import type { LeanStatementContextProtocol } from '../../src/math/leanStatementSemantic';
 import type { FormalizationAuditResult } from '../../src/math/formalizationAuditProtocol';
 
@@ -59,6 +60,7 @@ export type WebFormalizationBackgroundReview = {
 export type WebFormalization = {
   id: string;
   original: string;
+  communitySource?: HuggingMathProblemSource;
   environment: WebEnvironment;
   model: string;
   effort: 'low' | 'high' | 'max';
@@ -113,6 +115,7 @@ export type WebFormalizationCapabilities = {
 };
 export type WebFormalizationRequest = {
   original: string;
+  communitySource?: HuggingMathProblemSource;
   environment: WebEnvironment;
   apiKey: string;
   effort: 'low' | 'high' | 'max';
@@ -130,6 +133,7 @@ export type WebFormalizationRequest = {
 };
 export type WorkerFormalizationInput = Omit<
   WebFormalizationRequest,
+  | 'communitySource'
   | 'solve'
   | 'humanReview'
   | 'requestId'

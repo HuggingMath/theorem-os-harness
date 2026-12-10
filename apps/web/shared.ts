@@ -3,7 +3,7 @@ import type { WebObservation, WebArchive, WebLibraryRestart, WebPlanApproval } f
 import type { WebFormalizationBackgroundReview } from './formalizationTypes';
 import type { ResearchLibraryProposalOrigin } from './researchLibraryProposalOrigin';
 import { webTaskEnvironment } from './environment';
-import { readHuggingMathProblem } from './huggingMathProblem';
+import { readHuggingMathProblem, type HuggingMathProblemSource } from './huggingMathProblem';
 
 export type WebEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type WebCoordination = 'cooperative' | 'independent';
@@ -244,6 +244,7 @@ export type WebRun = {
     id: string;
     evidenceSha256?: string;
     original: string;
+    communitySource?: HuggingMathProblemSource;
     confirmedAt?: string;
     candidateDigest?: string;
     confirmation?: 'automatic' | 'manual' | 'pending' | 'rejected' | 'interrupted' | 'superseded';

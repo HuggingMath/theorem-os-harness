@@ -19,6 +19,7 @@ export type WebShareSnapshot = {
   reading?: WebShareReading;
   formalization?: {
     original: string;
+    communitySource?: NonNullable<WebRun['formalization']>['communitySource'];
     confirmation?: NonNullable<WebRun['formalization']>['confirmation'];
     evidenceSha256?: string;
     reviewMode?: 'direct';
