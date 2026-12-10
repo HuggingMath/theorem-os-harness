@@ -180,6 +180,9 @@ describe('HuggingMath email login', () => {
     const workbench = await workbenchOtp(true);
     expect(workbench.status).toBe(200);
     const cookie = workbench.headers.getSetCookie()[0].split(';')[0];
+    const switchAccount = await go(authRoute + '&prompt=login', { headers: { Cookie: cookie } });
+    expect(switchAccount.status).toBe(200);
+    expect(await switchAccount.text()).toContain('name="password"');
     const identity = await (await exchange(granted(await go(authRoute, { headers: { Cookie: cookie } })))).json();
     const freshShared = await login(workbenchEmail);
     const sharedCookie = freshShared.headers.getSetCookie()[0].split(';')[0];

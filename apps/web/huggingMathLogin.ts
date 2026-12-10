@@ -69,7 +69,7 @@ export class HuggingMathLogin {
     const state = url.searchParams.get('state') ?? '';
     const challenge = url.searchParams.get('code_challenge') ?? '';
     if (!/^[a-zA-Z0-9_-]{32,128}$/u.test(state) || !encodedToken.test(challenge)) throw invalid();
-    if (account && this.auth.allowed(accountLogin(account), 'huggingmath')) {
+    if (url.searchParams.get('prompt') !== 'login' && account && this.auth.allowed(accountLogin(account), 'huggingmath')) {
       return { redirect: this.redirect({ state, challenge }, account) };
     }
     return { html: this.emailForm({ state, challenge }, ip) };
