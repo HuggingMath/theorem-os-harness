@@ -148,6 +148,34 @@ describe('HuggingMath email login', () => {
     expect((await exchange(sharedCode)).status).toBe(400);
   });
 
+  it('authenticates imported community credentials without granting workbench admission', async () => {
+    const username = 'previous-user',
+      id = crypto.randomUUID(),
+      password = 'fixture password';
+    const key = crypto.createHash('sha256').update(username).digest('hex') + '.json';
+    service.storage.createRecord(['accounts', key], {
+      id,
+      username,
+      createdAt: new Date().toISOString(),
+      huggingMathOnly: true,
+    });
+    const salt = 'fixtureSalt',
+      iterations = 100000;
+    service.storage.createRecord(['passwords', key], {
+      algorithm: 'pbkdf2_sha256',
+      iterations,
+      salt,
+      digest: crypto.pbkdf2Sync(password, salt, iterations, 32, 'sha256').toString('base64'),
+    });
+    const sign = async (value: string) =>
+      postForm({ flow: formId(await (await go(authRoute)).text()), login: username, password: value });
+    expect((await sign('incorrect')).headers.get('location')).toBeNull();
+    const result = await sign(password);
+    expect(result.headers.get('set-cookie')).toBeNull();
+    expect(await (await exchange(granted(result))).json()).toEqual({ sub: id, username });
+    expect(service.auth!.allowed(username)).toBe(false);
+  });
+
   it('reuses the existing verified account in both directions', async () => {
     const workbench = await workbenchOtp(true);
     expect(workbench.status).toBe(200);

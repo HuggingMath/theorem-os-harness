@@ -56,8 +56,14 @@ export class WebAuthError extends Error {
 const codeTtlMs = 10 * 60_000,
   captchaTtlMs = 5 * 60_000,
   resendAfterMs = 60_000;
-type PasswordRecord = { algorithm: 'scrypt'; salt: string; digest: string };
-const samePasswordRecord = (a?: PasswordRecord, b?: PasswordRecord) => a?.salt === b?.salt && a?.digest === b?.digest;
+type PasswordRecord =
+  | { algorithm: 'scrypt'; salt: string; digest: string }
+  | { algorithm: 'pbkdf2_sha256'; iterations: number; salt: string; digest: string };
+const samePasswordRecord = (a?: PasswordRecord, b?: PasswordRecord) =>
+  a?.algorithm === b?.algorithm &&
+  a?.salt === b?.salt &&
+  a?.digest === b?.digest &&
+  (a?.algorithm !== 'pbkdf2_sha256' || (b?.algorithm === a.algorithm && a.iterations === b.iterations));
 const derivePassword = (password: string, salt: Buffer) =>
   new Promise<Buffer>((resolve, reject) =>
     crypto.scrypt(password, salt, 64, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (error, key) =>
@@ -457,6 +463,15 @@ export class WebAuth {
   }
   private passwordRecord(login: string): PasswordRecord | undefined {
     const record = this.storage.getRecord<PasswordRecord>(this.passwordPath(login));
+    if (
+      record?.algorithm === 'pbkdf2_sha256' &&
+      Number.isInteger(record.iterations) &&
+      record.iterations >= 100_000 &&
+      record.iterations <= 2_000_000 &&
+      /^[a-zA-Z0-9]{1,64}$/.test(record.salt) &&
+      /^[a-zA-Z0-9+/]{43}=$/.test(record.digest)
+    )
+      return record;
     return record?.algorithm === 'scrypt' &&
       /^[a-f0-9]{32}$/u.test(record.salt) &&
       /^[a-f0-9]{128}$/u.test(record.digest)
@@ -467,6 +482,14 @@ export class WebAuth {
     return Boolean(this.passwordRecord(login));
   }
   private async matchesPassword(value: string, record?: PasswordRecord): Promise<boolean> {
+    if (record?.algorithm === 'pbkdf2_sha256') {
+      const actual = await new Promise<Buffer>((resolve, reject) =>
+        crypto.pbkdf2(value, record.salt, record.iterations, 32, 'sha256', (error, key) =>
+          error ? reject(error) : resolve(key),
+        ),
+      );
+      return crypto.timingSafeEqual(actual, Buffer.from(record.digest, 'base64'));
+    }
     const salt = record ? Buffer.from(record.salt, 'hex') : Buffer.alloc(16);
     const expected = record ? Buffer.from(record.digest, 'hex') : Buffer.alloc(64);
     const actual = await derivePassword(value, salt);
