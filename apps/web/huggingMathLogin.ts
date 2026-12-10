@@ -21,44 +21,34 @@ type Form = Authorization & {
 };
 type Grant = { sub: string; login: string; challenge: string; expiresAt: number };
 
-function loginPage(id: string, image: string | undefined, error?: string, workbenchTermsVersion?: string) {
-  const field = image
-    ? '<label>Email <input name="email" type="email" autocomplete="email" required></label><p>' +
-      '<img src="' +
-      image +
-      '" width="160" height="60" alt="Five-digit verification image"></p>' +
-      '<label>Digits in the image <input name="captcha" inputmode="numeric" pattern="[0-9]{5}" required></label>'
-    : '<label>Email verification code <input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required></label>';
-  return (
-    '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in to HuggingMath</title>' +
-    '</head><body><main><h1>Sign in to HuggingMath</h1>' +
-    (error ? '<p role="alert">' + error + '</p>' : '') +
-    (image
-      ? '<form method="post" action="' +
-        authorizePath +
-        '">' +
-        '<input type="hidden" name="flow" value="' +
-        id +
-        '">' +
-        '<label>Username or email <input name="login" autocomplete="username" required></label>' +
-        '<label>Password <input name="password" type="password" autocomplete="current-password" required></label>' +
-        '<p><button type="submit">Sign in with password</button></p></form><h2>Use an email code</h2>'
-      : '') +
-    '<form method="post" action="' +
-    authorizePath +
-    '"><input name="flow" type="hidden" value="' +
-    id +
-    '">' +
-    field +
-    (workbenchTermsVersion
-      ? '<p><label><input name="workbench_terms" value="accepted" type="checkbox"> Also sign in to TheoremOS. I agree to the workbench <a href="/terms.html" target="_blank" rel="noopener">terms</a> and <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a>.</label></p>'
-      : '') +
-    '<p><button type="submit">' +
-    (image ? 'Send email code' : 'Sign in') +
-    '</button></p></form>' +
-    '</main></body></html>'
-  );
+function loginPage(id: string, image: string | undefined, error?: string, workbenchTermsVersion?: string, emailOpen = false) {
+  const form = `<form class="login-form" method="post" action="${authorizePath}"><input name="flow" type="hidden" value="${id}">`;
+  const submit = (text: string) => `<button class="button button-primary login-submit" type="submit">${text}</button></form>`;
+  const password = `${form}<label for="login">Username or email</label>
+    <input id="login" name="login" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>
+    ${submit('Sign in with password')}`;
+  const email = `${form}<label for="email">Email</label>
+    <input id="email" type="email" name="email" autocomplete="email" required>
+    <label for="captcha">Digits in the image</label><div class="login-captcha-row">
+    <input id="captcha" name="captcha" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" required>
+    <img src="${image}" alt="Five-digit verification image" width="150" height="45"></div>
+    ${submit('Send email code')}`;
+  const verify = `${form}<label for="code">Email verification code</label>
+    <input class="login-code mono" id="code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+    ${workbenchTermsVersion ? '<label class="checkbox-option login-terms"><input name="workbench_terms" value="accepted" type="checkbox"><span>Also sign in to TheoremOS. I agree to the workbench <a href="/terms.html" target="_blank" rel="noopener">terms</a> and <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a>.</span></label>' : ''}
+    ${submit('Sign in')}`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Sign in to HuggingMath · TheoremOS</title><link rel="icon" href="/assets/favicon.svg">
+    <script src="/theme.js"></script><link rel="stylesheet" href="/app.css"></head><body class="login-page">
+    <main class="login-shell"><a class="brand" href="https://theoremos.huggingmath.com/en/" aria-label="TheoremOS home">
+    <img src="/assets/mark.svg" alt="" width="26" height="26"><span>Theorem<span class="brand-os">OS</span></span></a>
+    <section class="login-card" aria-labelledby="login-heading"><h1 id="login-heading">${image ? 'Sign in to HuggingMath' : 'Check your email'}</h1>
+    <p class="login-lead">${image ? 'Use your TheoremOS account to continue to the community.' : 'Enter the six-digit code sent to your email address.'}</p>
+    ${error ? '<div class="inline-error" role="alert">' + error + '</div>' : ''}
+    ${image ? (emailOpen ? email : password) + '<details><summary class="text-button">' + (emailOpen ? 'Use a password' : 'Use an email code') + '</summary>' + (emailOpen ? password : email) + '</details>' : verify}
+    </section><p class="login-footer"><a href="https://huggingmath.com/">HuggingMath community</a> · <a href="/guide.html">Guide</a> · <a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a></p>
+    </main></body></html>`;
 }
 
 export class HuggingMathLogin {
@@ -85,7 +75,7 @@ export class HuggingMathLogin {
     return { html: this.emailForm({ state, challenge }, ip) };
   }
 
-  private emailForm(authorization: Authorization, ip: string, error?: string) {
+  private emailForm(authorization: Authorization, ip: string, error?: string, emailOpen = false) {
     this.prune(this.forms);
     this.auth.prune();
     const captcha = this.auth.captcha(ip, 'huggingmath');
@@ -96,7 +86,7 @@ export class HuggingMathLogin {
       expiresAt: Date.now() + formLifetime,
       step: { captchaId: captcha.id },
     });
-    return loginPage(id, captcha.image, error);
+    return loginPage(id, captcha.image, error, undefined, emailOpen);
   }
 
   async submit(ip: string, body: URLSearchParams) {
@@ -148,6 +138,7 @@ export class HuggingMathLogin {
             form,
             ip,
             'The code could not be sent. Check your invitation and verification image, then try again.',
+            true,
           ),
         };
       }
