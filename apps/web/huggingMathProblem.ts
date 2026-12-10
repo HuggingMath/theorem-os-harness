@@ -14,6 +14,10 @@ export const huggingMathProblemSourceSchema = z
   .strict();
 export type HuggingMathProblemSource = z.infer<typeof huggingMathProblemSourceSchema>;
 
+export function huggingMathDiscussionUrl(problem: HuggingMathProblemRef): string {
+  return `${huggingMathOrigin}/problems/${problem.id}/community?version=${problem.version}`;
+}
+
 /** The workbench address names a public revision, never an arbitrary URL or text. */
 export function readHuggingMathProblem(params: URLSearchParams): HuggingMathProblemRef | undefined {
   const id = params.get('communityProblem'),
