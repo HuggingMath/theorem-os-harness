@@ -126,6 +126,7 @@ export const pages: Record<string, string> = {
   复制链接: 'Copy link',
   停止分享: 'Stop sharing',
   打开分享页: 'Open share page',
+  '分享到 HuggingMath': 'Share to HuggingMath',
   创建分享链接: 'Create share link',
   术语说明: 'Glossary',
   '还有不清楚的地方？': 'Still unclear?',

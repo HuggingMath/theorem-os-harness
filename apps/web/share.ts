@@ -38,6 +38,7 @@ export function shareSnapshot(
       ? {
           formalization: {
             original: run.formalization.original,
+            ...(run.formalization.communitySource ? { communitySource: run.formalization.communitySource } : {}),
             confirmation: run.formalization.confirmation,
             ...(run.formalization.reviewMode ? { reviewMode: run.formalization.reviewMode } : {}),
             evidenceSha256: run.formalization.evidenceSha256,

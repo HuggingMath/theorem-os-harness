@@ -1,13 +1,25 @@
+import { z } from 'zod';
+
 export const huggingMathOrigin = 'https://huggingmath.com';
 
+const problemId = /^res_[a-f0-9]{24}$/u;
+const maxVersion = 2_147_483_647;
 export type HuggingMathProblemRef = { id: string; version: number };
+export const huggingMathProblemSourceSchema = z
+  .object({
+    id: z.string().regex(problemId),
+    version: z.number().int().min(1).max(maxVersion),
+    contentSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+  })
+  .strict();
+export type HuggingMathProblemSource = z.infer<typeof huggingMathProblemSourceSchema>;
 
 /** The workbench address names a public revision, never an arbitrary URL or text. */
 export function readHuggingMathProblem(params: URLSearchParams): HuggingMathProblemRef | undefined {
   const id = params.get('communityProblem'),
     version = params.get('communityVersion');
-  if (!id || !/^res_[a-f0-9]{24}$/u.test(id) || !version || !/^[1-9]\d{0,9}$/u.test(version)) return;
+  if (!id || !problemId.test(id) || !version || !/^[1-9]\d{0,9}$/u.test(version)) return;
   const number = Number(version);
-  if (number > 2_147_483_647) return;
+  if (number > maxVersion) return;
   return { id, version: number };
 }

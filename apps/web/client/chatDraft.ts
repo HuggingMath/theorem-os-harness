@@ -3,6 +3,7 @@ import type { WebRun } from '../shared';
 import type { WebGuidanceInput } from '../collaboration';
 import { webConversationLimits } from '../conversationTypes';
 import { decodeLibraryReferences, type ChatLibraryReference } from './chatReference';
+import { huggingMathProblemSourceSchema, type HuggingMathProblemSource } from '../huggingMathProblem';
 import { webTaskEnvironment } from '../environment';
 
 const schema = 'theorem-os.chat-draft.v1';
@@ -31,10 +32,15 @@ export type ChatPendingGuidance = {
   input: WebGuidanceInput;
   draft: { text: string; locale: 'zh' | 'en' };
 };
-export type ChatOriginalBackup = { text: string; settings?: ChatDraftSettings };
+export type ChatOriginalBackup = {
+  text: string;
+  settings?: ChatDraftSettings;
+  communitySource?: HuggingMathProblemSource;
+};
 export type ChatDraft = {
   text: string;
   settings?: ChatDraftSettings;
+  communitySource?: HuggingMathProblemSource;
   guidanceDraft?: ChatGuidanceDraft;
   pendingGuidance?: ChatPendingGuidance;
   pendingMessage?: ChatPendingMessage;
@@ -238,6 +244,7 @@ export function encodeChatDraft(draft: ChatDraft): string {
   return JSON.stringify({
     schema,
     text: draft.text,
+    ...(draft.communitySource ? { communitySource: draft.communitySource } : {}),
     ...(draft.settings ? { settings: settings(draft.settings) } : {}),
     ...(draft.guidanceDraft ? { guidanceDraft: guidance(draft.guidanceDraft) } : {}),
     ...(draft.pendingGuidance ? { pendingGuidance: pendingGuidance(draft.pendingGuidance) } : {}),
@@ -247,6 +254,7 @@ export function encodeChatDraft(draft: ChatDraft): string {
       ? {
           originalBackup: {
             text: draft.originalBackup.text,
+            ...(draft.originalBackup.communitySource ? { communitySource: draft.originalBackup.communitySource } : {}),
             ...(draft.originalBackup.settings ? { settings: settings(draft.originalBackup.settings) } : {}),
           },
         }
@@ -267,8 +275,13 @@ export function decodeChatDraft(raw: string, onLegacyGuidance?: () => void): Cha
       const guidanceDraft = splitGuidance ?? legacy,
         pending = pendingMessage(value.pendingMessage),
         guidanceAttempt = pendingGuidance(value.pendingGuidance);
+      const source = huggingMathProblemSourceSchema.safeParse(value.communitySource);
+      const backupSource = huggingMathProblemSourceSchema.safeParse(
+        record(value.originalBackup) ? value.originalBackup.communitySource : undefined,
+      );
       return {
         text: legacy ? '' : value.text,
+        ...(!legacy && source.success ? { communitySource: source.data } : {}),
         ...(restored ? { settings: restored } : {}),
         ...(guidanceDraft ? { guidanceDraft } : {}),
         ...(pending ? { pendingMessage: pending } : {}),
@@ -278,6 +291,7 @@ export function decodeChatDraft(raw: string, onLegacyGuidance?: () => void): Cha
           ? {
               originalBackup: {
                 text: value.originalBackup.text,
+                ...(backupSource.success ? { communitySource: backupSource.data } : {}),
                 ...(settings(value.originalBackup.settings)
                   ? { settings: settings(value.originalBackup.settings) }
                   : {}),

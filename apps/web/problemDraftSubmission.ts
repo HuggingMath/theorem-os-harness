@@ -15,6 +15,7 @@ export function matchesProblemFormalization(value: ProblemDraftValue, item: WebF
   const { settings } = value;
   return (
     item.original === value.text &&
+    equal(item.communitySource ?? null, value.communitySource ?? null) &&
     item.workflow === 'solve' &&
     item.environment === settings.environment &&
     item.providerId === settings.providerId &&

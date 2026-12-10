@@ -211,9 +211,22 @@ describe('online formalization ownership and evidence handoff', () => {
     expect(runner.runs[0].formalization).toBeUndefined();
   });
 
-  it('keeps a completed Lean proof usable while meaning is pending and withholds sharing and completion until approval', async () => {
+  it('preserves the pinned community statement and shares the completed proof only after approval', async () => {
     const alice = await client();
-    await create(alice, true);
+    const communitySource = {
+      id: 'res_0123456789abcdef01234567',
+      version: 3,
+      contentSha256: 'b'.repeat(64),
+    };
+    const input = { ...body, solve: true, communitySource, requestId: 'community-result' };
+    const created = await request(alice, '/api/formalizations', input);
+    expect(created.status).toBe(201);
+    expect((await created.json()).formalization.communitySource).toEqual(communitySource);
+    expect(
+      (await request(alice, '/api/formalizations', { ...input, communitySource: { ...communitySource, version: 4 } }))
+        .status,
+    ).toBe(409);
+    await settle();
     const pending = runner.pending.at(-1)!;
     const evidence = webFormalizationEvidence(pending.input),
       candidate = formalizationCompiledCandidate(evidence);
@@ -249,6 +262,21 @@ describe('online formalization ownership and evidence handoff', () => {
     expect(approved.result).toEqual(run.result);
     expect(mailsCompletion(approved)).toBe(true);
     expect(runner.runs).toHaveLength(1);
+    expect(approved.formalization?.communitySource).toEqual(communitySource);
+    expect(pending.input).not.toHaveProperty('communitySource');
+    expect(proof.input.input).not.toHaveProperty('communitySource');
+
+    const share = await request(alice, `/api/runs/${proof.input.id}/share`, {});
+    expect(share.status).toBe(201);
+    const {
+      share: { token },
+    } = await share.json();
+    const publicShare = await fetch(base + '/api/share/' + token);
+    expect(publicShare.status).toBe(200);
+    expect((await publicShare.json()).share.formalization).toMatchObject({
+      original: fixtureStatement,
+      communitySource,
+    });
   });
 
   it.each([false, true])(

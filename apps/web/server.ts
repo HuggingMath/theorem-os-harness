@@ -55,7 +55,7 @@ import { WebModuleRegistry } from './moduleRegistry';
 import { webPlanApprovalSchema } from './collaborationValidation';
 import { WebAuth, WebAuthError, type WebAccount, type WebMailer, type WebMilestone } from './auth';
 import { HuggingMathLogin } from './huggingMathLogin';
-import { huggingMathOrigin } from './huggingMathProblem';
+import { huggingMathOrigin, huggingMathProblemSourceSchema } from './huggingMathProblem';
 import { WebSessionAdmission, WebAdmissionError } from './admission';
 import { WebOperations } from './operations';
 import { checkWebProvider, WebProviderCheckError } from './providerCheck';
@@ -260,6 +260,7 @@ const explanationSchema = z
 const formalizationSchema = z
   .object({
     requestId: inputSchema.shape.requestId,
+    communitySource: huggingMathProblemSourceSchema.optional(),
     original: z
       .string()
       .min(1)
@@ -697,7 +698,12 @@ export function createWebService(
             (!previousDigest || previousDigest === digest);
     });
     if (existing) return existing.id;
-    const provenance = { id: formalization.id, original: formalization.original, candidateDigest: digest };
+    const provenance = {
+      id: formalization.id,
+      original: formalization.original,
+      candidateDigest: digest,
+      ...(formalization.communitySource ? { communitySource: formalization.communitySource } : {}),
+    };
     const proof = jobs.create(
       owner,
       {
@@ -1101,6 +1107,9 @@ export function createWebService(
                 id: approved.formalization.id,
                 evidenceSha256: approved.formalization.report!.evidenceSha256,
                 original: approved.formalization.original,
+                ...(approved.formalization.communitySource
+                  ? { communitySource: approved.formalization.communitySource }
+                  : {}),
                 confirmedAt: approved.formalization.confirmedAt!,
                 confirmation: approved.formalization.confirmation ?? 'manual',
               },
