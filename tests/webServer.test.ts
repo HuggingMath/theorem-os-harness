@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWebService } from '../apps/web/server';
 import { readWebConfig, type WebConfig } from '../apps/web/config';
 import { getLeanTaskEnvironment } from '../src/math/leanTaskEnvironment';
+import { mathDigest } from '../src/math/mathRuntimeIo';
 import { loadWebSample } from '../apps/web/sample';
 import { decodeTaskDraft } from '../apps/web/client/draft';
 import { readWebArchiveObservations, type StoredWebArchiveV2 } from '../apps/web/storage';
@@ -1357,6 +1358,75 @@ describe('web HTTP boundary with disposable local servers and no model calls', (
     } finally {
       clock.mockRestore();
       failure.mockRestore();
+    }
+  });
+
+  it('submits and shares only the exact public HuggingMath Lean revision', async () => {
+    const client = await session();
+    const source = 'theorem example : True := by sorry\n';
+    const original = 'Prove the claim.';
+    const pin = {
+      id: 'res_0123456789abcdef01234567',
+      version: 3,
+      contentSha256: 'a'.repeat(64),
+      leanVersion: 4,
+      leanSha256: mathDigest(source),
+    };
+    const communityUrl = `https://huggingmath.com/api/v1/problems/${pin.id}/versions/3?lean=4`;
+    const realFetch = globalThis.fetch;
+    let withdrawn = false;
+    const read = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+      if (String(url) !== communityUrl) return realFetch(url, options);
+      expect(options?.redirect).toBe('error');
+      return withdrawn
+        ? new Response(null, { status: 404 })
+        : Response.json({
+            schema: 'huggingmath-problem-statement/1',
+            problem_id: pin.id,
+            version: pin.version,
+            content_sha256: pin.contentSha256,
+            lean_version: pin.leanVersion,
+            lean_sha256: pin.leanSha256,
+            lean_statement: source,
+            statement: original,
+          });
+    });
+    try {
+      const body = { ...input(), source, communityLean: pin };
+      expect((await request('/api/runs', client, { body: { ...body, source: source.trim() } })).status).toBe(409);
+      expect(
+        (
+          await request('/api/runs', client, {
+            body: { ...body, communityLean: { ...pin, contentSha256: 'b'.repeat(64) } },
+          })
+        ).status,
+      ).toBe(409);
+      withdrawn = true;
+      expect((await request('/api/runs', client, { body })).status).toBe(409);
+      expect(runner.calls).toHaveLength(0);
+      withdrawn = false;
+
+      const created = await request('/api/runs', client, { body });
+      expect(created.status).toBe(201);
+      const { run } = await created.json();
+      expect(run.communityLean).toEqual({ ...pin, original });
+      expect(run.formalization).toBeUndefined();
+      expect(run.source).toBe(source);
+      await tick();
+      expect(runner.calls[0].value.input.source).toBe(source);
+      runner.calls[0].finish({
+        status: 'evaluated_passed',
+        proof: 'theorem example : True := trivial\n',
+        report: { evaluator: { status: 'passed' } },
+      });
+      await tick();
+      const createdShare = await request(`/api/runs/${run.id}/share`, client, { method: 'POST' });
+      expect(createdShare.status, await createdShare.clone().text()).toBe(201);
+      const { share } = await createdShare.json();
+      const view = await request(`/api/share/${share.token}`);
+      expect((await view.json()).share).toMatchObject({ source, communityLean: { ...pin, original } });
+    } finally {
+      read.mockRestore();
     }
   });
 

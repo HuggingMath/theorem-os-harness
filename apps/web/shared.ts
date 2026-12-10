@@ -3,7 +3,12 @@ import type { WebObservation, WebArchive, WebLibraryRestart, WebPlanApproval } f
 import type { WebFormalizationBackgroundReview } from './formalizationTypes';
 import type { ResearchLibraryProposalOrigin } from './researchLibraryProposalOrigin';
 import { webTaskEnvironment } from './environment';
-import { readHuggingMathProblem, type HuggingMathProblemSource } from './huggingMathProblem';
+import {
+  readHuggingMathProblem,
+  type HuggingMathLeanOrigin,
+  type HuggingMathLeanSource,
+  type HuggingMathProblemSource,
+} from './huggingMathProblem';
 
 export type WebEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type WebCoordination = 'cooperative' | 'independent';
@@ -141,6 +146,7 @@ export type WebRunInput = {
   continueFrom?: WebContinuation;
   /** Owned verified evidence, accepted manually or through an explicitly requested automatic solve workflow. */
   formalizationId?: string;
+  communityLean?: HuggingMathLeanSource;
   /** References only. The server resolves and freezes all contents before starting work. */
   researchSelection?: import('./researchAssetTypes').ResearchConfigurationSelection;
   budgetOrigin?: WebProjectBudgetOrigin;
@@ -240,6 +246,7 @@ export type WebRun = {
   knowledgeDigest?: string | null;
   continueFrom?: WebContinuation;
   formalizationId?: string;
+  communityLean?: HuggingMathLeanOrigin;
   formalization?: {
     id: string;
     evidenceSha256?: string;
@@ -1033,6 +1040,7 @@ export function workbenchReturn(search: string): string {
     if (problem) {
       kept.set('communityProblem', problem.id);
       kept.set('communityVersion', String(problem.version));
+      if (problem.leanVersion !== undefined) kept.set('communityLean', String(problem.leanVersion));
     }
   } else if (params.get('entry') === 'statement' || params.get('entry') === 'lean') {
     const entry = params.get('entry')!,

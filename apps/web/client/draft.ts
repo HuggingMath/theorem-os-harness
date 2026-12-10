@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import type { ClassicOrigin } from './classicPreparation';
 import type { ResearchLibraryProposalOrigin } from '../researchLibraryProposalOrigin';
 import { webTaskEnvironment } from '../environment';
+import { huggingMathLeanSourceSchema, type HuggingMathLeanSource } from '../huggingMathProblem';
 
 export const taskDraftSchema = 'theorem-os.web-draft.v1';
 export const taskDraftStorageKey = 'theorem-os.web-draft.v1';
@@ -37,6 +38,7 @@ export type TaskDraft = {
   /** A version of one of this account's runs to start from; archives never carry one, it names a run of their owner. */
   continueFrom?: WebContinuation;
   formalization?: { id: string; evidenceSha256: string };
+  communityLean?: HuggingMathLeanSource;
   problemBudget?: { runId: string; projectId?: string };
   /** Recipient-owned reading reference, never the author's private run or the share capability. */
   sharedProofOrigin?: { readingId: string; title: string; digest: string };
@@ -49,6 +51,7 @@ export function editableTaskDraft(draft: TaskDraft, unresolved = false, fixedEnv
   const environment = fixedEnvironment ?? webTaskEnvironment;
   return unresolved ||
     draft.formalization ||
+    draft.communityLean ||
     draft.continueFrom ||
     draft.problemBudget ||
     draft.sharedProofOrigin ||
@@ -165,6 +168,8 @@ function validatedDraft(value: unknown): TaskDraft {
   let sharedProofOrigin: TaskDraft['sharedProofOrigin'];
   let classicOrigin: TaskDraft['classicOrigin'];
   let libraryProposalOrigin: TaskDraft['libraryProposalOrigin'];
+  const communityLean = huggingMathLeanSourceSchema.optional().safeParse(draft.communityLean);
+  if (!communityLean.success) invalid();
   if (Object.hasOwn(draft, 'libraryProposalOrigin')) {
     const origin = object(draft.libraryProposalOrigin),
       projectId = text(origin, 'projectId', 128),
@@ -263,6 +268,7 @@ function validatedDraft(value: unknown): TaskDraft {
       : {}),
     ...(Object.hasOwn(draft, 'continueFrom') ? { continueFrom: continuation(draft.continueFrom) } : {}),
     ...(formalization ? { formalization } : {}),
+    ...(communityLean.data ? { communityLean: communityLean.data as HuggingMathLeanSource } : {}),
     ...(problemBudget ? { problemBudget } : {}),
     ...(sharedProofOrigin ? { sharedProofOrigin } : {}),
     ...(classicOrigin ? { classicOrigin } : {}),

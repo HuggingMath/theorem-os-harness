@@ -208,6 +208,7 @@ export class WebJobs {
     formalization?: { evidence?: unknown; compiled?: unknown; provenance: NonNullable<WebRun['formalization']> },
     researchConfiguration?: WorkerInput['researchConfiguration'],
     creationInput: WebRunInput = input,
+    communityLean?: WebRun['communityLean'],
   ): WebRun {
     input = normalizeWebTeamPreferences(input);
     if (input.nativeTeamCapacity !== undefined && input.researchMode === undefined)
@@ -252,12 +253,18 @@ export class WebJobs {
     if (input.researchMode === 'skill') pinnedInput.skillLoading ??= 'native';
     if (knowledgeDigest) pinnedInput.knowledgeDigest = knowledgeDigest;
     else delete pinnedInput.knowledgeDigest;
-    const { apiKey, knowledgeDigest: _selectedKnowledgeDigest, ...visible } = pinnedInput;
+    const {
+      apiKey,
+      knowledgeDigest: _selectedKnowledgeDigest,
+      communityLean: _communityLean,
+      ...visible
+    } = pinnedInput;
     const environment = input.environment ?? 'standard';
     const fields = {
       ...clean(visible, apiKey),
       ...(knowledgeDigest !== undefined ? { knowledgeDigest } : {}),
       ...(formalization ? { formalization: formalization.provenance } : {}),
+      ...(communityLean ? { communityLean } : {}),
       environment,
     };
     const run: WebRun = {

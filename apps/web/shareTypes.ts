@@ -17,6 +17,7 @@ export type WebShareSnapshot = {
   finishedAt?: string;
   sharedAt: string;
   reading?: WebShareReading;
+  communityLean?: WebRun['communityLean'];
   formalization?: {
     original: string;
     communitySource?: NonNullable<WebRun['formalization']>['communitySource'];

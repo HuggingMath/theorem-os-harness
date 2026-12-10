@@ -196,6 +196,10 @@ export const errors: Record<string, string> = {
   '自动证明运行环境尚未就绪。': 'The automatic proof service is not ready yet.',
   'Lean 原题或环境已改变，请重新形式化确认，或作为普通 Lean 题目创建。':
     'The Lean problem or environment has changed. Formalize and confirm it again, or create a regular Lean problem.',
+  'Lean 源码与 HuggingMath 版本不一致，请从社区重新打开。':
+    'The Lean source differs from the HuggingMath revision. Reopen it from the community.',
+  '这个 HuggingMath Lean 版本已不可用。': 'This HuggingMath Lean revision is no longer available.',
+  '暂时无法读取 HuggingMath Lean 版本，请稍后重试。': 'Could not load the HuggingMath Lean revision. Try again later.',
   '这份形式化来自旧版 Lean 环境，可以查看，但不能用于新的证明，请重新形式化。':
     'This formalization comes from an older Lean environment. You can view it, but it cannot be used for a new proof. Formalize it again.',
   '继续研究必须保留原运行的形式化来源。': "Continuing research must keep the original run's formalization source.",
