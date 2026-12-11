@@ -31,6 +31,7 @@ describe('HuggingMath email login', () => {
   let sentTo: string;
 
   beforeEach(async () => {
+    sentTo = '';
     const reservation = net.createServer();
     await new Promise<void>(resolve => reservation.listen(0, '127.0.0.1', resolve));
     const port = (reservation.address() as net.AddressInfo).port;
@@ -139,6 +140,30 @@ describe('HuggingMath email login', () => {
     expect(Object.fromEntries(destination.searchParams)).toEqual({ state, error: 'access_denied' });
     expect(response.headers.get('set-cookie')).toBeNull();
     expect((await postForm(cancel)).status).toBe(400);
+  });
+
+  it('keeps the email address when retrying the image verification', async () => {
+    const initial = await (await go(authRoute)).text();
+    const failed = await postForm({ flow: formId(initial), email: hugEmail, captcha: '00000' });
+    expect(failed.status).toBe(200);
+    expect(sentTo).toBe('');
+    const retry = await failed.text();
+    expect(retry).toContain('The code could not be sent.');
+    const email = /name="email" value="([^"]*)"/u.exec(retry)?.[1];
+    expect(email).toBe(hugEmail);
+    expect(formId(retry)).not.toBe(formId(initial));
+    const sent = await postForm({ flow: formId(retry), email: email!, captcha: '12345' });
+    const verification = await sent.text();
+    expect(verification).toContain('Check your email');
+    expect(sentTo).toBe(hugEmail);
+    expect(verification).not.toContain('autofocus');
+    const wrongCode = code === '000000' ? '111111' : '000000';
+    const rejected = await postForm({ flow: formId(verification), code: wrongCode });
+    const retryCodePage = await rejected.text();
+    expect(retryCodePage).toMatch(/<input[^>]*id="code"[^>]*autofocus[^>]*aria-describedby="login-error"/u);
+    expect(retryCodePage).toContain('id="login-error"');
+    const result = await postForm({ flow: formId(retryCodePage), code });
+    expect((await (await exchange(granted(result))).json()).email).toBe(hugEmail);
   });
 
   it('shares the resend limit and checks that the email code was issued for this sign-in flow', async () => {

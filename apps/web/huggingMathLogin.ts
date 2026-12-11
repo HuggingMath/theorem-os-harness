@@ -21,25 +21,28 @@ type Form = Authorization & {
 };
 type Grant = { sub: string; login: string; challenge: string; expiresAt: number };
 
-type LoginPageOptions = { error?: string; workbenchTermsVersion?: string; emailOpen?: boolean; login?: string };
+type LoginPageOptions = { error?: string; workbenchTermsVersion?: string; emailOpen?: boolean; login?: string; email?: string };
+
+function inputValue(value = '') {
+  return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
 
 function loginPage(id: string, image: string | undefined, options: LoginPageOptions = {}) {
-  const { error, workbenchTermsVersion, emailOpen, login = '' } = options;
-  const loginValue = login.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const { error, workbenchTermsVersion, emailOpen } = options;
   const form = `<form class="login-form" method="post" action="${authorizePath}"><input name="flow" type="hidden" value="${id}">`;
   const submit = (text: string) => `<button class="button button-primary login-submit" type="submit">${text}</button></form>`;
   const password = `${form}<label for="login">Username or email</label>
-    <input id="login" name="login" type="text" value="${loginValue}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <input id="login" name="login" type="text" value="${inputValue(options.login)}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
     <label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>
     ${submit('Sign in with password')}`;
   const email = `${form}<label for="email">Email</label>
-    <input id="email" type="email" name="email" autocomplete="email" required>
+    <input id="email" type="email" name="email" value="${inputValue(options.email)}" autocomplete="email" required>
     <label for="captcha">Digits in the image</label><div class="login-captcha-row">
     <input id="captcha" name="captcha" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" required>
     <img src="${image}" alt="Five-digit verification image" width="150" height="45"></div>
     ${submit('Send email code')}`;
   const verify = `${form}<label for="code">Email verification code</label>
-    <input class="login-code mono" id="code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+    <input class="login-code mono" id="code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required${error ? ' autofocus aria-invalid="true" aria-describedby="login-error"' : ''}>
     ${workbenchTermsVersion ? '<label class="checkbox-option login-terms"><input name="workbench_terms" value="accepted" type="checkbox"><span>Also sign in to TheoremOS. I agree to the workbench <a href="/terms.html" target="_blank" rel="noopener">terms</a> and <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a>.</span></label>' : ''}
     ${submit('Sign in')}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -49,7 +52,7 @@ function loginPage(id: string, image: string | undefined, options: LoginPageOpti
     <img src="/assets/mark.svg" alt="" width="26" height="26"><span>Theorem<span class="brand-os">OS</span></span></a>
     <section class="login-card" aria-labelledby="login-heading"><h1 id="login-heading">${image ? 'Sign in to HuggingMath' : 'Check your email'}</h1>
     <p class="login-lead">${image ? 'Use your TheoremOS account to continue to the community.' : 'Enter the six-digit code sent to your email address.'}</p>
-    ${error ? '<div class="inline-error" role="alert">' + error + '</div>' : ''}
+    ${error ? '<div id="login-error" class="inline-error" role="alert">' + error + '</div>' : ''}
     ${image ? (emailOpen ? email : password) + '<details><summary class="text-button">' + (emailOpen ? 'Use a password' : 'Use an email code') + '</summary>' + (emailOpen ? password : email) + '</details>' : verify}
     ${form}<button class="text-button" type="submit" name="cancel" value="1">Cancel sign-in</button></form>
     </section><p class="login-footer"><a href="https://huggingmath.com/">HuggingMath community</a> · <a href="/guide.html">Guide</a> · <a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a></p>
@@ -152,6 +155,7 @@ export class HuggingMathLogin {
           html: this.emailForm(form, ip, {
             error: 'The code could not be sent. Check your invitation and verification image, then try again.',
             emailOpen: true,
+            email: body.get('email') ?? '',
           }),
         };
       }
