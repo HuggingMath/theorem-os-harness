@@ -124,6 +124,23 @@ describe('HuggingMath email login', () => {
     return post('/api/auth/verify', { email: workbenchEmail, code, terms, termsVersion: 'v1' });
   }
 
+  it.each(['password', 'code'])('cancels at the %s step and returns to the community', async step => {
+    let html = await (await go(authRoute)).text();
+    if (step === 'code') {
+      html = await (await postForm({ flow: formId(html), email: hugEmail, captcha: '12345' })).text();
+      expect(html).toContain('Check your email');
+    }
+    expect(html).toContain('name="cancel" value="1">Cancel sign-in');
+    const cancel = { flow: formId(html), cancel: '1' };
+    const response = await postForm(cancel);
+    expect(response.status).toBe(303);
+    const destination = new URL(response.headers.get('location')!);
+    expect(destination.origin + destination.pathname).toBe(callback);
+    expect(Object.fromEntries(destination.searchParams)).toEqual({ state, error: 'access_denied' });
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect((await postForm(cancel)).status).toBe(400);
+  });
+
   it('shares the resend limit and checks that the email code was issued for this sign-in flow', async () => {
     const flow = await sendSharedCode(workbenchEmail, true);
     const post = await workbenchPost();

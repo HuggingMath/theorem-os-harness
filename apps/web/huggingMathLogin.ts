@@ -47,6 +47,7 @@ function loginPage(id: string, image: string | undefined, error?: string, workbe
     <p class="login-lead">${image ? 'Use your TheoremOS account to continue to the community.' : 'Enter the six-digit code sent to your email address.'}</p>
     ${error ? '<div class="inline-error" role="alert">' + error + '</div>' : ''}
     ${image ? (emailOpen ? email : password) + '<details><summary class="text-button">' + (emailOpen ? 'Use a password' : 'Use an email code') + '</summary>' + (emailOpen ? password : email) + '</details>' : verify}
+    ${form}<button class="text-button" type="submit" name="cancel" value="1">Cancel sign-in</button></form>
     </section><p class="login-footer"><a href="https://huggingmath.com/">HuggingMath community</a> · <a href="/guide.html">Guide</a> · <a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a></p>
     </main></body></html>`;
 }
@@ -93,6 +94,13 @@ export class HuggingMathLogin {
     const id = body.get('flow') ?? '';
     const form = this.forms.get(id);
     if (!form || form.expiresAt <= Date.now()) throw invalid();
+    if (body.get('cancel') === '1') {
+      this.forms.delete(id);
+      const callback = new URL(this.config.callback);
+      callback.searchParams.set('state', form.state);
+      callback.searchParams.set('error', 'access_denied');
+      return { redirect: callback.href };
+    }
     if ('captchaId' in form.step) {
       this.forms.delete(id);
       if (body.has('login')) {
