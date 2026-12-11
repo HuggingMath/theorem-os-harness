@@ -166,6 +166,24 @@ describe('HuggingMath email login', () => {
     expect((await (await exchange(granted(result))).json()).email).toBe(hugEmail);
   });
 
+  it('lets readers correct the recipient before completing the same community sign-in', async () => {
+    const firstPage = await (await go(authRoute)).text();
+    const firstSend = await postForm({ flow: formId(firstPage), email: workbenchEmail, captcha: '12345' });
+    const firstVerification = await firstSend.text();
+    expect(firstVerification).toContain(`six-digit code sent to ${workbenchEmail}`);
+    expect(firstVerification).toContain('name="change_email"');
+    const edit = await postForm({ flow: formId(firstVerification), change_email: '1' });
+    expect(edit.status).toBe(200);
+    const editPage = await edit.text();
+    expect(editPage).toContain(`name="email" value="${workbenchEmail}"`);
+    const corrected = await postForm({ flow: formId(editPage), email: hugEmail, captcha: '12345' });
+    const verification = await corrected.text();
+    expect(sentTo).toBe(hugEmail);
+    expect(verification).toContain(`six-digit code sent to ${hugEmail}`);
+    const result = await postForm({ flow: formId(verification), code });
+    expect((await (await exchange(granted(result))).json()).email).toBe(hugEmail);
+  });
+
   it('shares the resend limit and checks that the email code was issued for this sign-in flow', async () => {
     const flow = await sendSharedCode(workbenchEmail, true);
     const post = await workbenchPost();

@@ -51,7 +51,8 @@ function loginPage(id: string, image: string | undefined, options: LoginPageOpti
     <main class="login-shell"><a class="brand" href="https://theoremos.huggingmath.com/en/" aria-label="TheoremOS home">
     <img src="/assets/mark.svg" alt="" width="26" height="26"><span>Theorem<span class="brand-os">OS</span></span></a>
     <section class="login-card" aria-labelledby="login-heading"><h1 id="login-heading">${image ? 'Sign in to HuggingMath' : 'Check your email'}</h1>
-    <p class="login-lead">${image ? 'Use your TheoremOS account to continue to the community.' : 'Enter the six-digit code sent to your email address.'}</p>
+    <p class="login-lead">${image ? 'Use your TheoremOS account to continue to the community.' : `Enter the six-digit code sent to ${inputValue(options.email)}.`}</p>
+    ${image ? '' : `${form}<button class="text-button" type="submit" name="change_email" value="1">Change email address</button></form>`}
     ${error ? '<div id="login-error" class="inline-error" role="alert">' + error + '</div>' : ''}
     ${image ? (emailOpen ? email : password) + '<details><summary class="text-button">' + (emailOpen ? 'Use a password' : 'Use an email code') + '</summary>' + (emailOpen ? password : email) + '</details>' : verify}
     ${form}<button class="text-button" type="submit" name="cancel" value="1">Cancel sign-in</button></form>
@@ -108,6 +109,11 @@ export class HuggingMathLogin {
       callback.searchParams.set('error', 'access_denied');
       return { redirect: callback.href };
     }
+    if ('email' in form.step && body.get('change_email') === '1') {
+      const html = this.emailForm(form, ip, { emailOpen: true, email: form.step.email });
+      this.forms.delete(id);
+      return { html };
+    }
     if ('captchaId' in form.step) {
       this.forms.delete(id);
       if (body.has('login')) {
@@ -148,7 +154,7 @@ export class HuggingMathLogin {
           expiresAt: Date.now() + formLifetime,
           step: { email, workbenchTermsVersion },
         });
-        return { html: loginPage(codeForm, undefined, { workbenchTermsVersion }) };
+        return { html: loginPage(codeForm, undefined, { email, workbenchTermsVersion }) };
       } catch (error) {
         if (!(error instanceof WebAuthError)) throw error;
         return {
@@ -167,7 +173,8 @@ export class HuggingMathLogin {
       if (!(error instanceof WebAuthError)) throw error;
       return {
         html: loginPage(id, undefined, {
-          error: 'The code is incorrect or expired. To request another code, start sign-in again from HuggingMath.',
+          error: 'The code is incorrect or expired. To request a new code, choose Change email address.',
+          email: form.step.email,
           workbenchTermsVersion: form.step.workbenchTermsVersion,
         }),
       };
