@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { paperDraftActive } from '../apps/web/paperTypes';
+import { readWorkerOwner, workerOwnerLabel, workerOwnerPattern } from '../apps/web/workerOwner';
 
 const GiB = 1024 ** 3;
 type Entry = { path: string; bytes: number; sha256: string };
@@ -30,6 +31,20 @@ const docker = (args: string[]) =>
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 const inside = (parent: string, candidate: string) => candidate === parent || candidate.startsWith(parent + path.sep);
+
+function runningWorkerNames(dataRoot?: string): string[] {
+  const owner = dataRoot && readWorkerOwner(dataRoot);
+  const format = owner ? `{{.Names}}\t{{.Label "${workerOwnerLabel}"}}` : '{{.Names}}';
+  const names: string[] = [];
+  for (const line of docker(['ps', '--format', format]).split('\n')) {
+    const [name, label] = line.trim().split('\t');
+    if (!name || !/^theoremos-(web|formalize|explain|check)-/.test(name)) continue;
+    // Unlabelled and unrecognised workers still block draining on upgraded installations.
+    if (owner && label && workerOwnerPattern.test(label) && label !== owner) continue;
+    names.push(name);
+  }
+  return names;
+}
 
 function files(directory: string, prefix = ''): string[] {
   return fs
@@ -452,7 +467,7 @@ export async function main(argv: string[]) {
     }
     if (values.container) {
       // Prechecks are not persistent. Counting actual containers also finds workers left after a crash.
-      const names = docker(['ps', '--format', '{{.Names}}']).trim().split('\n');
+      const names = runningWorkerNames(required('data-root'));
       result.queues.precheck = { running: names.filter(name => /^theoremos-check-/.test(name)).length, queued: 0 };
       const active = names.filter(name => /^theoremos-(web|formalize|explain)-/.test(name)).length;
       const recorded = ['research', 'formalization', 'explanation'].reduce(
@@ -500,12 +515,7 @@ export async function main(argv: string[]) {
       const usedMemoryBytes = os.totalmem() - (Number.isFinite(available) ? available : os.freemem());
       peakUsedMemoryBytes = Math.max(peakUsedMemoryBytes, usedMemoryBytes);
       if ((usedMemoryBytes / os.totalmem()) * 100 >= maxMemoryPercent) warnings.push('host_memory_pressure');
-      const workerNames = values.container
-        ? docker(['ps', '--format', '{{.Names}}'])
-            .trim()
-            .split('\n')
-            .filter(name => /^theoremos-(web|formalize|explain|check)-/.test(name))
-        : [];
+      const workerNames = values.container ? runningWorkerNames(values['data-root']) : [];
       const workers = workerNames.length
         ? docker(['stats', '--no-stream', '--format', '{{json .}}', ...workerNames])
             .trim()

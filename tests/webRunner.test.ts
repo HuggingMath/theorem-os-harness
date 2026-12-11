@@ -6,6 +6,7 @@ import { Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { readWebConfig, webDefaults } from '../apps/web/config';
 import { DockerWebRunner, parseWorkerMessage, webPrivateImagePaths } from '../apps/web/runner';
+import { readWorkerOwner, workerOwnerLabel } from '../apps/web/workerOwner';
 import { webProofMessageSink } from '../apps/web/proofJournal';
 import { standaloneObservationFrame } from '../apps/web/observationSources';
 import { loadWebSample } from '../apps/web/sample';
@@ -748,7 +749,8 @@ main().catch(() => process.exit(1));
     // Only this executable can resolve as docker; the fixture uses an absolute Node shebang.
     vi.stubEnv('PATH', root);
     try {
-      const config = readWebConfig({});
+      const dataRoot = path.join(root, 'web-data');
+      const config = readWebConfig({ THEOREMOS_WEB_DATA_ROOT: dataRoot });
       const request: WorkerInput = {
         id: 'sub2api-fixture',
         provider: config.providers[0],
@@ -770,6 +772,11 @@ main().catch(() => process.exit(1));
         .map(line => JSON.parse(line) as string[]);
       expect(calls.map(args => args[0])).toEqual(['create', 'start', 'rm']);
       expect(calls[0]).toContain('--add-host=host.docker.internal:host-gateway');
+      const owner = readWorkerOwner(dataRoot);
+      expect(owner).toBeDefined();
+      const labelIndex = calls[0].indexOf('--label');
+      expect(labelIndex).toBeGreaterThan(-1);
+      expect(calls[0][labelIndex + 1]).toBe(`${workerOwnerLabel}=${owner}`);
       const name = `theoremos-web-${request.id}`;
       expect(calls[1]).toEqual(['start', '--attach', '--interactive', name]);
       expect(calls[2]).toEqual(['rm', '--force', '--volumes', name]);

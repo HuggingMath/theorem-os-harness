@@ -9,6 +9,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import type { WebConfig } from './config';
+import { ensureWorkerOwner, workerOwnerLabel } from './workerOwner';
 import type { WorkerExplanationInput, WorkerExplanationMessage, WorkerInput, WorkerMessage } from './shared';
 import {
   retiredResearchCoordinationCode,
@@ -532,7 +533,10 @@ export class DockerWebRunner implements WebRunner {
     imageId?: string;
   };
   private active = new Set<string>();
-  constructor(private readonly config: Pick<WebConfig, 'workerImage'> & Partial<Pick<WebConfig, 'texImage'>>) {}
+  private readonly ownerArgs: string[];
+  constructor(private readonly config: Pick<WebConfig, 'workerImage'> & Partial<Pick<WebConfig, 'texImage' | 'dataRoot'>>) {
+    this.ownerArgs = config.dataRoot ? ['--label', `${workerOwnerLabel}=${ensureWorkerOwner(config.dataRoot)}`] : [];
+  }
 
   /**
    * Compile only the saved template and body. The TeX image is separate from the Lean worker and the container has no
@@ -567,6 +571,7 @@ export class DockerWebRunner implements WebRunner {
           'create',
           '--interactive',
           '--pull=never',
+          ...this.ownerArgs,
           '--name',
           name,
           '--network=none',
@@ -795,6 +800,7 @@ export class DockerWebRunner implements WebRunner {
           'create',
           '--interactive',
           '--pull=never',
+          ...this.ownerArgs,
           '--name',
           name,
           '--network=none',
@@ -930,6 +936,7 @@ export class DockerWebRunner implements WebRunner {
       'create',
       '--interactive',
       '--pull=never',
+      ...this.ownerArgs,
       '--name',
       name,
       '--add-host=host.docker.internal:host-gateway',
@@ -1153,6 +1160,7 @@ export class DockerWebRunner implements WebRunner {
           'create',
           '--interactive',
           '--pull=never',
+          ...this.ownerArgs,
           '--name',
           name,
           '--add-host=host.docker.internal:host-gateway',
