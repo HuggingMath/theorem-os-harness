@@ -21,11 +21,15 @@ type Form = Authorization & {
 };
 type Grant = { sub: string; login: string; challenge: string; expiresAt: number };
 
-function loginPage(id: string, image: string | undefined, error?: string, workbenchTermsVersion?: string, emailOpen = false) {
+type LoginPageOptions = { error?: string; workbenchTermsVersion?: string; emailOpen?: boolean; login?: string };
+
+function loginPage(id: string, image: string | undefined, options: LoginPageOptions = {}) {
+  const { error, workbenchTermsVersion, emailOpen, login = '' } = options;
+  const loginValue = login.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const form = `<form class="login-form" method="post" action="${authorizePath}"><input name="flow" type="hidden" value="${id}">`;
   const submit = (text: string) => `<button class="button button-primary login-submit" type="submit">${text}</button></form>`;
   const password = `${form}<label for="login">Username or email</label>
-    <input id="login" name="login" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <input id="login" name="login" type="text" value="${loginValue}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
     <label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>
     ${submit('Sign in with password')}`;
   const email = `${form}<label for="email">Email</label>
@@ -76,7 +80,7 @@ export class HuggingMathLogin {
     return { html: this.emailForm({ state, challenge }, ip) };
   }
 
-  private emailForm(authorization: Authorization, ip: string, error?: string, emailOpen = false) {
+  private emailForm(authorization: Authorization, ip: string, options: LoginPageOptions = {}) {
     this.prune(this.forms);
     this.auth.prune();
     const captcha = this.auth.captcha(ip, 'huggingmath');
@@ -87,7 +91,7 @@ export class HuggingMathLogin {
       expiresAt: Date.now() + formLifetime,
       step: { captchaId: captcha.id },
     });
-    return loginPage(id, captcha.image, error, undefined, emailOpen);
+    return loginPage(id, captcha.image, options);
   }
 
   async submit(ip: string, body: URLSearchParams) {
@@ -119,7 +123,10 @@ export class HuggingMathLogin {
         } catch (error) {
           if (!(error instanceof WebAuthError)) throw error;
           return {
-            html: this.emailForm(form, ip, 'Sign-in failed. Check your account and password or try again later.'),
+            html: this.emailForm(form, ip, {
+              error: 'Sign-in failed. Check your account and password or try again later.',
+              login: body.get('login') ?? '',
+            }),
           };
         }
       }
@@ -138,16 +145,14 @@ export class HuggingMathLogin {
           expiresAt: Date.now() + formLifetime,
           step: { email, workbenchTermsVersion },
         });
-        return { html: loginPage(codeForm, undefined, undefined, workbenchTermsVersion) };
+        return { html: loginPage(codeForm, undefined, { workbenchTermsVersion }) };
       } catch (error) {
         if (!(error instanceof WebAuthError)) throw error;
         return {
-          html: this.emailForm(
-            form,
-            ip,
-            'The code could not be sent. Check your invitation and verification image, then try again.',
-            true,
-          ),
+          html: this.emailForm(form, ip, {
+            error: 'The code could not be sent. Check your invitation and verification image, then try again.',
+            emailOpen: true,
+          }),
         };
       }
     }
@@ -157,12 +162,10 @@ export class HuggingMathLogin {
     } catch (error) {
       if (!(error instanceof WebAuthError)) throw error;
       return {
-        html: loginPage(
-          id,
-          undefined,
-          'The code is incorrect or expired. To request another code, start sign-in again from HuggingMath.',
-          form.step.workbenchTermsVersion,
-        ),
+        html: loginPage(id, undefined, {
+          error: 'The code is incorrect or expired. To request another code, start sign-in again from HuggingMath.',
+          workbenchTermsVersion: form.step.workbenchTermsVersion,
+        }),
       };
     }
     this.forms.delete(id);

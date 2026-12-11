@@ -184,10 +184,13 @@ describe('HuggingMath email login', () => {
       salt,
       digest: crypto.pbkdf2Sync(password, salt, iterations, 32, 'sha256').toString('base64'),
     });
-    const sign = async (value: string) =>
-      postForm({ flow: formId(await (await go(authRoute)).text()), login: username, password: value });
-    expect((await sign('incorrect')).headers.get('location')).toBeNull();
-    const result = await sign(password);
+    const firstPage = await (await go(authRoute)).text();
+    const failed = await postForm({ flow: formId(firstPage), login: username, password: 'wrong-fixture-password' });
+    expect(failed.status).toBe(200);
+    const retryPage = await failed.text();
+    expect(retryPage).toContain(`name="login" type="text" value="${username}"`);
+    expect(retryPage).not.toContain('wrong-fixture-password');
+    const result = await postForm({ flow: formId(retryPage), login: username, password });
     expect(result.headers.get('set-cookie')).toBeNull();
     expect(await (await exchange(granted(result))).json()).toEqual({ sub: id, username });
     expect(service.auth!.allowed(username)).toBe(false);
