@@ -17,7 +17,7 @@ const invalid = () => new WebAuthError(400, 'The HuggingMath sign-in request is 
 type Authorization = { state: string; challenge: string };
 type Form = Authorization & {
   expiresAt: number;
-  step: { captchaId: string } | { email: string; workbenchTermsVersion?: string };
+  step: { captchaId: string } | { email: string; workbenchTermsVersion?: string; rejected?: boolean };
 };
 type Grant = { sub: string; login: string; challenge: string; expiresAt: number };
 
@@ -82,6 +82,29 @@ export class HuggingMathLogin {
       return { redirect: this.redirect({ state, challenge }, account) };
     }
     return { html: this.emailForm({ state, challenge }, ip) };
+  }
+
+  verificationPage(state: string, cookieHeader = '') {
+    const name = this.verificationCookie(state) + '=';
+    const id = cookieHeader.split(';').map(cookie => cookie.trim()).find(cookie => cookie.startsWith(name))?.slice(name.length);
+    const form = id && this.forms.get(id);
+    if (!id || !form || form.state !== state || form.expiresAt <= Date.now() || !('email' in form.step)) throw invalid();
+    const { email, workbenchTermsVersion, rejected } = form.step;
+    return { html: loginPage(id, undefined, {
+      email, workbenchTermsVersion,
+      error: rejected ? 'The code is incorrect or expired. To request a new code, choose Change email address.' : undefined,
+    }) };
+  }
+
+  private verificationCookie(state: string) {
+    return `hm_verify_${state}`;
+  }
+
+  private verificationRedirect(state: string, id: string) {
+    return {
+      redirect: `${authorizePath}?verify=${encodeURIComponent(state)}`,
+      verificationCookie: { name: this.verificationCookie(state), value: id, maxAge: formLifetime / 1000 },
+    };
   }
 
   private emailForm(authorization: Authorization, ip: string, options: LoginPageOptions = {}) {
@@ -154,7 +177,7 @@ export class HuggingMathLogin {
           expiresAt: Date.now() + formLifetime,
           step: { email, workbenchTermsVersion },
         });
-        return { html: loginPage(codeForm, undefined, { email, workbenchTermsVersion }) };
+        return this.verificationRedirect(form.state, codeForm);
       } catch (error) {
         if (!(error instanceof WebAuthError)) throw error;
         return {
@@ -171,13 +194,8 @@ export class HuggingMathLogin {
       account = this.auth.verifyCode({ email: form.step.email, code: body.get('code') }, 'huggingmath');
     } catch (error) {
       if (!(error instanceof WebAuthError)) throw error;
-      return {
-        html: loginPage(id, undefined, {
-          error: 'The code is incorrect or expired. To request a new code, choose Change email address.',
-          email: form.step.email,
-          workbenchTermsVersion: form.step.workbenchTermsVersion,
-        }),
-      };
+      form.step.rejected = true;
+      return this.verificationRedirect(form.state, id);
     }
     this.forms.delete(id);
     if (

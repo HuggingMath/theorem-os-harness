@@ -1237,7 +1237,11 @@ export function createWebService(
         const login = previous?.account && accountLogin(previous.account);
         const account = login ? auth.getAccount(login) : undefined;
         const method = request.method;
-        const send = (result: { html?: string; redirect?: string }) => {
+        const send = (result: { html?: string; redirect?: string; verificationCookie?: { name: string; value: string; maxAge: number } }) => {
+          if (result.verificationCookie) {
+            const { name, value, maxAge } = result.verificationCookie;
+            response.setHeader('Set-Cookie', `${name}=${value}; Path=/auth/huggingmath/authorize; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`);
+          }
           if (result.redirect) {
             response.writeHead(303, { Location: result.redirect });
             response.end();
@@ -1251,7 +1255,9 @@ export function createWebService(
           response.end(result.html);
         };
         if (method === 'GET') {
-          send(huggingMathLogin.begin(url, ip, account));
+          send(url.searchParams.has('verify')
+            ? huggingMathLogin.verificationPage(url.searchParams.get('verify')!, request.headers.cookie)
+            : huggingMathLogin.begin(url, ip, account));
           return;
         }
         if (method !== 'POST') throw new HttpError(405, '请求方法不受支持。');
@@ -1259,8 +1265,8 @@ export function createWebService(
         if (!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(request.headers['content-type'] || ''))
           throw new HttpError(415, '请求必须使用表单。');
         const result = await huggingMathLogin.submit(ip, new URLSearchParams(await readRequestText(request, 4_096)));
-        const verifiedLogin = result.account && accountLogin(result.account);
-        if (result.account && verifiedLogin && auth.allowed(verifiedLogin) && !auth.needsTerms(verifiedLogin))
+        const verifiedLogin = 'account' in result && result.account && accountLogin(result.account);
+        if ('account' in result && result.account && verifiedLogin && auth.allowed(verifiedLogin) && !auth.needsTerms(verifiedLogin))
           signInWorkbench(response, result.account, previous, result.verifiedByEmail);
         send(result);
         return;
