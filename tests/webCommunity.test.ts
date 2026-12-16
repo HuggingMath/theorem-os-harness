@@ -3,7 +3,9 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { practiceProofs } from './communityPracticeProofs';
 import {
+  handleCommunityRequest,
   communityLeanGuard,
   communitySubmissionReason,
   communityTaskModule,
@@ -20,6 +22,18 @@ const good = (id = 'T1') =>
   `import TheoremOSCommunity.${id}\n\ntheorem solution : TheoremOSCommunity.${id}.Goal := by\n  trivial\n`;
 const bad = (id = 'T1') =>
   `import TheoremOSCommunity.${id}\n\ntheorem solution : TheoremOSCommunity.${id}.Goal := by\n  simp\n`;
+const contribution = {
+  title: 'Warm-up',
+  description: 'Show True.',
+  topic: 'Logic',
+  difficulty: 800,
+  environment: 'standard',
+  source: 'Original',
+  statement: 'True',
+  prelude: '',
+  hint: 'Use a constructor.',
+  proof: 'trivial -- private reference',
+};
 /** Stands in for the sandbox: a proof "passes" the host query when it ends with `trivial`. */
 function fakeRunner() {
   const calls: Parameters<WebPrecheckRunner>[0][] = [];
@@ -93,6 +107,2583 @@ describe('community service', () => {
   };
   const publish = (community: WebCommunity, statement = 'True') =>
     community.createTask(admin, { title: 'A warm-up', environment: 'standard', statement, basePoints: 5 });
+
+  async function contribute(service: WebCommunity, author = alice) {
+    const { draft } = service.saveDraft(author, contribution);
+    service.checkDraft(author, draft.id, { revision: draft.revision });
+    await service.settled();
+    service.publishDraft(author, draft.id, { revision: draft.revision, acknowledged: true });
+    const problem = service.practice().problems.find(item => item.id === draft.id)!;
+    return { taskId: draft.id, digest: problem.digest, proof: 'trivial' };
+  }
+
+  async function round(service: WebCommunity, start: number) {
+    service.setProfile(admin, { handle: 'organizer' });
+    const { draft } = service.saveDraft(admin, { ...contribution, title: 'Secret lemma', statement: 'True ∧ True' });
+    const problems = [{ id: draft.id, revision: draft.revision }];
+    const input = {
+      title: 'Weekly 1',
+      startsAt: new Date(start).toISOString(),
+      minutes: 60,
+      problems,
+      acknowledged: true,
+    };
+    expect(() => service.scheduleContest(admin, input)).toThrow(/校验/u);
+    service.checkDraft(admin, draft.id, { revision: draft.revision });
+    await service.settled();
+    expect(() => service.scheduleContest(alice, input)).toThrow(/管理员/u);
+    expect(() => service.scheduleContest(admin, { ...input, problems: [...problems, ...problems] })).toThrow(/重复/u);
+    const { id } = service.scheduleContest(admin, input);
+    return { id, draft, input };
+  }
+
+  async function ratedRound(service: WebCommunity, start: number, number: number) {
+    const { draft } = service.saveDraft(admin, { ...contribution, statement: `${number} = ${number}` });
+    service.checkDraft(admin, draft.id, { revision: 1 });
+    await service.settled();
+    const { id } = service.scheduleContest(admin, {
+      title: `Rated ${number}`,
+      startsAt: new Date(start).toISOString(),
+      minutes: 15,
+      rated: true,
+      acknowledged: true,
+      problems: [{ id: draft.id, revision: 1 }],
+    });
+    return {
+      id,
+      send: (actor: typeof alice, proof = 'trivial') => {
+        const problem = service.contest(id).problems[0]!;
+        return service.submitContest(actor, id, { taskId: problem.id, digest: problem.digest, proof });
+      },
+    };
+  }
+
+  it('requires an accepted invitation to open group data and keeps invites private across restarts', async () => {
+    const { community, storage, runner } = setup();
+    const root = '/api/community/groups';
+    const create = {
+      path: root,
+      method: 'POST',
+      actor: alice,
+      writable: true,
+      body: async () => ({ name: 'Lean Club' }),
+    };
+    for (const [override, status] of [
+      [{ actor: undefined }, 401],
+      [{ viaToken: true }, 403],
+      [{ writable: false }, 503],
+    ] as const)
+      await expect(handleCommunityRequest(community, { ...create, ...override })).rejects.toMatchObject({ status });
+    const { id } = (await handleCommunityRequest(community, create)).body as { id: string };
+    const view = { ...create, method: 'GET', path: `${root}/${id}`, actor: bob };
+    await expect(handleCommunityRequest(community, { ...view, viaToken: true })).rejects.toMatchObject({ status: 403 });
+    community.changeGroup(alice, id, { action: 'invite', handle: 'Bob' });
+    expect(community.studyGroups(admin).groups).toEqual([]);
+    expect(community.studyGroups(bob).groups).toEqual([{ id, name: 'Lean Club', role: 'invited', host: 'alice' }]);
+    await expect(handleCommunityRequest(community, view)).rejects.toMatchObject({ status: 404 });
+    const invite = community.notifications(bob).items[0]!;
+    expect(invite).toMatchObject({ kind: 'group', groupId: id, read: false });
+    community.notifications(bob, [invite.id]);
+    community.setProfile(bob, { handle: 'new_bob' });
+    const service = new WebCommunity(storage, runner, { now: () => clock });
+    expect(service.notifications(bob).unread).toBe(0);
+    service.changeGroup(bob, id, { action: 'respond', accept: true });
+    expect(service.notifications(bob).items).toEqual([]);
+    const detail = service.studyGroup(bob, id);
+    expect(detail.members.map(member => member.name)).toEqual(['alice', 'new_bob']);
+    expect(detail).not.toHaveProperty('invitations');
+    expect(JSON.stringify(detail)).not.toMatch(/[a-f0-9]{64}/u);
+    expect(() => service.changeGroup(bob, id, { action: 'invite', handle: 'alice' })).toThrow(/组长/u);
+    service.changeGroup(alice, id, { action: 'remove', member: detail.members[1]!.id });
+    expect(() => service.studyGroup(bob, id)).toThrow(/未找到/u);
+    service.changeGroup(alice, id, { action: 'invite', handle: 'new_bob' });
+    service.changeGroup(bob, id, { action: 'respond', accept: false });
+    expect(service.studyGroups(bob).groups).toEqual([]);
+  });
+
+  it('requests a public handle for the first research group only when the profile is missing', () => {
+    const { community } = setup();
+    const group = { name: 'Fluid dynamics', research: true };
+    expect(community.studyGroups(admin).handle).toBeUndefined();
+    expect(() => community.createGroup(admin, group)).toThrow(/公开名称/u);
+    community.setProfile(admin, { handle: 'analyst' });
+    expect(community.studyGroups(admin).handle).toBe('analyst');
+    const { id } = community.createGroup(admin, group);
+    expect(community.studyGroups(admin).groups).toMatchObject([{ id, research: true }]);
+  });
+
+  it('shares research claims, credits only the verified lemma and keeps research out of bounty rankings', async () => {
+    const { community, storage } = setup();
+    const desk = () => community.researchDesk('goldbach', alice);
+    const goal = desk().tasks.find(task => task.id === 'L104')!;
+    expect(goal.research.dependsOn).toEqual(['L101', 'L102', 'L103']);
+    community.claim(alice, goal.id);
+    community.claim(bob, goal.id);
+    expect(
+      desk()
+        .tasks.find(task => task.id === goal.id)
+        ?.workers.filter(worker => worker.mine),
+    ).toHaveLength(1);
+    const publicView = community.researchDesk('goldbach');
+    expect(publicView.tasks.find(task => task.id === goal.id)?.workers).toHaveLength(2);
+    expect(JSON.stringify(publicView)).not.toContain(alice.key);
+    const note = { action: 'approach', taskId: goal.id, title: 'A reduction', body: 'Split by size.' };
+    expect(() => community.changeProof(alice, 'twin-primes', note)).toThrow();
+    const root = community.changeProof(alice, 'goldbach', note).steps[0]!;
+    const reply = community.changeProof(bob, 'goldbach', {
+      action: 'reply',
+      kind: 'gap',
+      parentId: root.id,
+      body: 'Check the endpoint.',
+    });
+    expect(reply.steps[1]?.taskId).toBe(goal.id);
+    community.submit(alice, { taskId: goal.id, source: good(goal.id) });
+    await community.settled();
+    expect(
+      desk()
+        .tasks.filter(task => task.status === 'solved')
+        .map(task => task.id),
+    ).toEqual([goal.id]);
+    expect(desk().tasks.find(task => task.id === goal.id)).toMatchObject({
+      workers: [],
+      currentPoints: 0,
+      solver: 'alice',
+    });
+    expect(desk().activity[0]).toMatchObject({ kind: 'accepted', taskId: goal.id });
+    expect(community.overview()).toMatchObject({ tasks: [], activity: [], people: [] });
+    expect(community.researchDesk('twin-primes').tasks).toEqual([]);
+    const replay = new WebCommunity(storage);
+    expect(replay.researchDesk('goldbach').tasks.filter(task => task.id === goal.id)).toHaveLength(1);
+    expect(replay.task(goal.id).solution?.source).toBe(good(goal.id));
+    await replay.close();
+  });
+
+  it('requires reviewed, same-problem predecessors for researcher-published lemmas', async () => {
+    const { community } = setup();
+    const research = { problemId: 'goldbach', route: 'Reduction', dependsOn: ['L101'] };
+    const task = { title: 'Reduction', statement: 'True', environment: 'standard', research };
+    await expect(community.createTask(alice, task)).rejects.toMatchObject({ status: 403 });
+    await expect(
+      community.createTask(admin, { ...task, research: { ...research, problemId: 'lehmer' } }),
+    ).rejects.toMatchObject({ status: 400 });
+    const result = await community.createTask(admin, task);
+    expect(community.researchDesk('goldbach').tasks.some(item => item.id === result.task.id)).toBe(true);
+    expect(() => community.withdrawTask(admin, 'L101')).toThrow();
+    community.withdrawTask(admin, result.task.id);
+    await expect(
+      community.createTask(admin, { ...task, research: { ...research, dependsOn: [result.task.id] } }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('persists public proof branches by problem and keeps replies when an intermediate step is withdrawn', async () => {
+    const { community, storage } = setup();
+    const id = 'goldbach';
+    const root = community.changeProof(alice, id, { action: 'approach', title: 'Circle method', body: 'First bound' })
+      .steps[0]!;
+    const reply = { action: 'reply', parentId: root.id, kind: 'gap', body: 'Uniformity?', reference: 'Lemma 2' };
+    expect(() => community.changeProof(bob, 'twin-primes', reply)).toThrow(/不存在/u);
+    expect(() => community.changeProof(bob, id, { ...reply, verified: true })).toThrow(/无效/u);
+    expect(() => community.changeProof(bob, id, { ...reply, kind: 'solved' })).toThrow(/无效/u);
+    const gap = community.changeProof(bob, id, reply).steps[1]!;
+    community.changeProof(alice, id, { ...reply, kind: 'lemma', parentId: gap.id, body: 'A reduction' });
+    community.changeProof(bob, id, { ...reply, kind: 'step', body: 'Alternative bound' });
+    const vote = { action: 'helpful', id: gap.id, enabled: true };
+    community.changeProof(alice, id, vote);
+    community.changeProof(alice, id, vote);
+    expect(() => community.changeProof(bob, id, vote)).toThrow(/自己/u);
+    const replay = new WebCommunity(storage);
+    expect(replay.publicProof(id, alice).steps[1]).toMatchObject({ helpful: 1, endorsed: true, canWithdraw: false });
+    const guest = replay.publicProof(id);
+    expect(guest.steps.map(step => step.parentId)).toEqual([undefined, root.id, gap.id, root.id]);
+    expect(guest.steps[1]).toMatchObject({ author: { name: 'bob' }, helpful: 1, endorsed: false, mine: false });
+    expect(JSON.stringify(guest)).not.toMatch(new RegExp(`supporters|${alice.key}|${bob.key}`, 'u'));
+    expect(replay.publicProof('twin-primes').steps).toEqual([]);
+    const withdraw = { action: 'withdraw', id: gap.id };
+    expect(() => replay.changeProof(alice, id, withdraw)).toThrow(/无权/u);
+    const result = replay.changeProof(bob, id, withdraw);
+    expect(JSON.stringify(result.steps[1])).not.toMatch(/Uniformity|Lemma 2|bob/u);
+    expect(result.steps[2]).toMatchObject({ body: 'A reduction', parentId: gap.id });
+    expect(() => replay.changeProof(alice, id, { ...reply, parentId: gap.id })).toThrow(/撤回/u);
+    await replay.close();
+  });
+
+  it('allows guest reading but restricts public proof writing to browser accounts with a public name', async () => {
+    const { community } = setup();
+    const request = {
+      path: '/api/community/research/goldbach/proof',
+      method: 'POST',
+      writable: true,
+      body: async () => ({ action: 'approach', title: 'Sieve', body: 'A bound' }),
+    };
+    const send = (options: Partial<Parameters<typeof handleCommunityRequest>[1]>) =>
+      handleCommunityRequest(community, { ...request, ...options });
+    await expect(send({})).rejects.toMatchObject({ status: 401 });
+    await expect(send({ actor: alice, viaToken: true })).rejects.toMatchObject({ status: 403 });
+    await expect(send({ actor: admin })).rejects.toMatchObject({ status: 409 });
+    await expect(send({ actor: alice, writable: false })).rejects.toMatchObject({ status: 503 });
+    await expect(send({ actor: alice })).resolves.toMatchObject({ body: { handle: 'alice' } });
+    await expect(send({ method: 'GET' })).resolves.toMatchObject({
+      body: { steps: [{ title: 'Sieve', mine: false }] },
+    });
+  });
+
+  it('keeps research questions in their group and preserves signed contributions without a reference proof', async () => {
+    const { community, storage, runner, calls } = setup();
+    const { id } = community.createGroup(alice, { name: 'Number theory', research: true });
+    const question = {
+      action: 'question',
+      title: 'Private conjecture',
+      body: 'For $p$ prime, ...',
+      reference: 'Draft 1',
+    };
+    const saved = community.changeGroup(alice, id, question);
+    if (!('questionId' in saved) || !saved.questionId) throw new Error('Missing question');
+    const thread = saved.questionId;
+    const route = {
+      method: 'GET',
+      path: `/api/community/groups/${id}/questions/${thread}`,
+      actor: bob,
+      writable: false,
+      body: async () => ({}),
+    };
+    const note = { action: 'note', questionId: thread, kind: 'lemma', body: 'Private lemma' };
+    community.changeGroup(alice, id, { action: 'invite', handle: 'bob' });
+    expect(community.notifications(bob).items[0]).toMatchObject({ kind: 'group', research: true });
+    await expect(handleCommunityRequest(community, route)).rejects.toMatchObject({ status: 404 });
+    expect(() => community.changeGroup(bob, id, note)).toThrow(/未找到/u);
+    community.changeGroup(bob, id, { action: 'respond', accept: true });
+    await expect(handleCommunityRequest(community, { ...route, viaToken: true })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(handleCommunityRequest(community, { ...route, actor: admin })).rejects.toMatchObject({ status: 404 });
+    community.changeGroup(bob, id, note);
+    community.changeGroup(alice, id, { ...note, kind: 'gap', body: 'This covers only odd primes.' });
+    community.setProfile(bob, { handle: 'robert' });
+    const resumed = new WebCommunity(storage, runner, { now: () => clock });
+    const detail = (await handleCommunityRequest(resumed, route)).body;
+    expect(detail).toMatchObject({
+      question: {
+        title: question.title,
+        body: question.body,
+        reference: 'Draft 1',
+        author: { name: 'alice' },
+        notes: [
+          { kind: 'lemma', author: { name: 'bob' }, body: note.body },
+          { kind: 'gap', author: { name: 'alice' } },
+        ],
+      },
+    });
+    expect(JSON.stringify(detail)).not.toContain(bob.key);
+    expect(resumed.studyGroup(alice, id).questions).toMatchObject([{ id: thread, count: 2 }]);
+    expect(
+      JSON.stringify([resumed.home(), resumed.practice(), resumed.notifications(bob), resumed.studyGroups(bob)]),
+    ).not.toMatch(/Private conjecture|Private lemma/u);
+    resumed.changeGroup(bob, id, { action: 'leave' });
+    await expect(handleCommunityRequest(resumed, route)).rejects.toMatchObject({ status: 404 });
+    expect(() => resumed.changeGroup(bob, id, note)).toThrow(/未找到/u);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('separates research records from practice groups and rejects unreviewed verification labels', () => {
+    const { community } = setup();
+    const research = community.createGroup(alice, { name: 'First', research: true });
+    const other = community.createGroup(alice, { name: 'Second', research: true });
+    const practice = community.createGroup(alice, { name: 'Practice' });
+    const input = { action: 'question', title: 'Test', body: 'Hypothesis' };
+    for (const extra of [{ body: ' ' }, { verified: true }, { author: 'bob' }, { reference: 'a'.repeat(1001) }])
+      expect(() => community.changeGroup(alice, research.id, { ...input, ...extra })).toThrow(/无效/u);
+    expect(() => community.changeGroup(alice, practice.id, input)).toThrow(/未找到/u);
+    expect(() => community.changeGroup(alice, research.id, { action: 'sharing', enabled: true })).toThrow(/无效/u);
+    community.changeGroup(alice, research.id, input);
+    const thread = community.studyGroup(alice, research.id).questions![0]!.id;
+    const note = { action: 'note', questionId: thread, kind: 'approach', body: 'Construction' };
+    expect(() => community.studyGroup(alice, other.id, thread)).toThrow(/未找到/u);
+    expect(() => community.changeGroup(alice, other.id, note)).toThrow(/未找到/u);
+    expect(() => community.changeGroup(alice, research.id, { ...note, kind: 'verified' })).toThrow(/无效/u);
+    expect(community.studyGroup(alice, research.id, thread).question?.notes).toEqual([]);
+  });
+
+  it('counts distinct current list solves only after opt-in and removes a withdrawn problem', async () => {
+    const { community } = setup();
+    const { id } = community.createGroup(alice, { name: 'Study' });
+    community.changeGroup(alice, id, { action: 'invite', handle: 'bob' });
+    community.changeGroup(bob, id, { action: 'respond', accept: true });
+    const task = await contribute(community);
+    const sheet = { action: 'sheet', title: 'Warm-up', problems: [{ id: task.taskId, digest: task.digest }] };
+    expect(() =>
+      community.changeGroup(alice, id, { ...sheet, problems: [...sheet.problems, ...sheet.problems] }),
+    ).toThrow(/重复/u);
+    community.changeGroup(alice, id, sheet);
+    community.changeGroup(alice, id, { ...sheet, title: 'Review' });
+    community.submitPractice(bob, task);
+    await community.settled();
+    expect(community.studyGroup(alice, id)).toMatchObject({ total: 1, board: [] });
+    community.changeGroup(bob, id, { action: 'sharing', enabled: true });
+    expect(community.studyGroup(alice, id).board).toMatchObject([{ rank: 1, solved: 1, name: 'bob' }]);
+    community.moderate(alice, task.taskId, 'withdraw', {});
+    expect(community.studyGroup(bob, id)).toMatchObject({ total: 0, board: [{ solved: 0 }] });
+    community.changeGroup(bob, id, { action: 'sharing', enabled: false });
+    expect(community.studyGroup(alice, id).board).toEqual([]);
+  });
+
+  it('shares team solves and wrong attempts, not private submissions, and revokes match access on exit', async () => {
+    const { community, storage, runner } = setup();
+    const peer = { key: 'd'.repeat(64) };
+    community.setProfile(peer, { handle: 'peer' });
+    community.setProfile(admin, { handle: 'host' });
+    const group = community.createGroup(admin, { name: 'Training' });
+    for (const player of [alice, bob, peer]) {
+      community.changeGroup(admin, group.id, { action: 'invite', handle: community.practice(player).handle });
+      community.changeGroup(player, group.id, { action: 'respond', accept: true });
+    }
+    const problem = community.practice().problems[0]!;
+    community.changeGroup(admin, group.id, {
+      action: 'sheet',
+      title: 'List',
+      problems: [{ id: problem.id, digest: problem.digest }],
+    });
+    const detail = community.studyGroup(admin, group.id);
+    const players = detail.members.filter(member => !member.owner).map(member => member.id);
+    const match = {
+      action: 'match',
+      sheetId: detail.sheets[0]!.id,
+      title: 'Teams',
+      startsAt: new Date(clock + 60000).toISOString(),
+      minutes: 15,
+      acknowledged: true,
+      A: players.slice(0, 2),
+      B: players.slice(2),
+    };
+    expect(() => community.changeGroup(admin, group.id, { ...match, B: [players[0]] })).toThrow(/两队/u);
+    const { id } = community.changeGroup(admin, group.id, match);
+    expect(() => community.contest(id)).toThrow(/未受邀/u);
+    expect(community.contest(id, bob)).toMatchObject({ team: { side: 'A' }, problems: [], rated: false });
+    clock += 60000;
+    const task = { taskId: problem.id, digest: problem.digest, proof: 'trivial' };
+    community.submitContest(alice, id, { ...task, proof: 'simp' });
+    await community.settled();
+    clock += 120000;
+    community.submitContest(bob, id, task);
+    await community.settled();
+    expect(community.contest(id, alice)).toMatchObject({
+      problems: [{ solved: true }],
+      attempts: [{ status: 'rejected' }],
+    });
+    community.submitContest(alice, id, task);
+    community.submitContest(peer, id, task);
+    await community.settled();
+    clock += 900000;
+    const replay = new WebCommunity(storage, runner, { now: () => clock });
+    expect(replay.contest(id, bob)).toMatchObject({
+      standings: [
+        { name: 'B', rank: 1, penalty: 2 },
+        { name: 'A', mine: true, rank: 2, penalty: 22, solved: 1 },
+      ],
+      statistics: [{ participants: 2, solved: 2, attempts: 4 }],
+    });
+    expect(replay.ratings().players).toEqual([]);
+    expect(replay.practice(bob).attempts).toEqual([]);
+    replay.changeGroup(bob, group.id, { action: 'leave' });
+    expect(() => replay.contest(id, bob)).toThrow(/未受邀/u);
+    expect(replay.listContests(bob, true).contests).toEqual([]);
+    expect(replay.notifications(bob).items).toEqual([]);
+  });
+
+  function hostedInputFor(service: WebCommunity) {
+    const { id, digest } = service.practice().problems[0]!;
+    return {
+      title: 'Logic practice',
+      startsAt: new Date(clock + 60000).toISOString(),
+      minutes: 15,
+      visibility: 'private',
+      invitees: ['Bob'],
+      problems: [{ id, digest }],
+      acknowledged: true,
+    };
+  }
+
+  it('restricts hosted contests to the host and invited identities across renames and restarts', async () => {
+    const { community, storage, runner } = setup();
+    const input = hostedInputFor(community);
+    const create = {
+      method: 'POST',
+      path: '/api/community/hosted-contests',
+      writable: true,
+      actor: alice,
+      body: async () => input,
+    };
+    for (const [override, status] of [
+      [{ actor: undefined }, 401],
+      [{ viaToken: true }, 403],
+      [{ writable: false }, 503],
+    ] as const)
+      await expect(handleCommunityRequest(community, { ...create, ...override })).rejects.toMatchObject({ status });
+    const response = await handleCommunityRequest(community, create);
+    expect(response.status).toBe(201);
+    const { id } = response.body as { id: string };
+    expect(id).toMatch(/^H[a-f0-9]{16}$/u);
+    community.setProfile(bob, { handle: 'renamed' });
+    community.setProfile(admin, { handle: 'bob' });
+    const service = new WebCommunity(storage, runner, { now: () => clock });
+    const read = { ...create, method: 'GET', path: `/api/community/contests/${id}`, actor: bob };
+    expect(service.contest(id, alice)).toMatchObject({ organizer: true, invitees: ['renamed'], problems: [] });
+    const guest = (await handleCommunityRequest(service, read)).body;
+    expect(guest).toMatchObject({
+      hosted: { host: 'alice', visibility: 'private', mine: false },
+      problems: [],
+      rated: false,
+    });
+    expect(JSON.stringify(guest)).not.toMatch(/invitees|renamed|P001|[abc]{64}/u);
+    for (const denied of [{ actor: undefined }, { actor: admin }, { viaToken: true }]) {
+      await expect(handleCommunityRequest(service, { ...read, ...denied })).rejects.toMatchObject({ status: 404 });
+      expect((await handleCommunityRequest(service, { ...read, path: create.path, ...denied })).body).toEqual({
+        contests: [],
+      });
+    }
+    expect(service.listContests(bob, true).contests).toHaveLength(1);
+    expect(service.listContests(bob).contests).toEqual([]);
+    expect(service.home().contests).toEqual([]);
+    expect(() => service.submitContest(admin, id, {})).toThrow(/未受邀/u);
+  });
+
+  it('keeps registrations and invitation reads across restarts and rejects stale or unauthorized schedule changes', async () => {
+    const { community, storage, runner } = setup();
+    const input = hostedInputFor(community);
+    const { id } = community.scheduleHosted(alice, input);
+    const notice = community.notifications(bob).items[0]!;
+    expect(notice).toMatchObject({ kind: 'contest', contestId: id, action: 'invited', author: 'alice', read: false });
+    expect(community.notifications(admin).items).toEqual([]);
+    expect(community.notifications(bob, [notice.id]).unread).toBe(0);
+    const register = { action: 'register', registered: true, revision: 1 };
+    const path = `/api/community/hosted-contests/${id}`;
+    const request = { method: 'POST', path, actor: bob, writable: true, body: async () => register };
+    for (const [override, status] of [
+      [{ actor: undefined }, 401],
+      [{ actor: admin }, 404],
+      [{ actor: alice }, 403],
+      [{ viaToken: true }, 403],
+      [{ writable: false }, 503],
+    ] as const)
+      await expect(handleCommunityRequest(community, { ...request, ...override })).rejects.toMatchObject({ status });
+    await handleCommunityRequest(community, request);
+    await handleCommunityRequest(community, request);
+    const replay = new WebCommunity(storage, runner, { now: () => clock });
+    expect(replay.notifications(bob).unread).toBe(0);
+    expect(replay.contest(id, alice).registrants).toEqual(['bob']);
+    expect(replay.contest(id, bob)).not.toHaveProperty('registrants');
+    expect(replay.contest(id, bob).hosted).toMatchObject({ registered: true, registrationCount: 1 });
+    const edit = {
+      action: 'edit',
+      revision: 1,
+      title: 'Revised',
+      startsAt: new Date(clock + 120000).toISOString(),
+      minutes: 90,
+    };
+    expect(() => replay.changeHosted(bob, id, edit)).toThrow(/主办人/u);
+    expect(() => replay.changeHosted(alice, id, { ...edit, rated: true })).toThrow();
+    expect(replay.changeHosted(alice, id, edit)).toMatchObject({
+      title: 'Revised',
+      endsAt: new Date(clock + 92 * 60000).toISOString(),
+      hosted: { revision: 2, registrationCount: 1 },
+    });
+    expect(() => replay.changeHosted(alice, id, edit)).toThrow(/赛程已更新/u);
+    expect(() => replay.changeHosted(bob, id, register)).toThrow(/赛程已更新/u);
+    expect(replay.notifications(bob)).toMatchObject({ unread: 1, items: [{ action: 'changed', title: 'Revised' }] });
+    replay.changeHosted(bob, id, { ...register, registered: false, revision: 2 });
+    expect(replay.contest(id, alice).registrants).toEqual([]);
+    const cancel = { action: 'cancel', revision: 2, confirmed: true };
+    expect(() => replay.changeHosted(alice, id, { ...cancel, confirmed: false })).toThrow();
+    replay.changeHosted(alice, id, cancel);
+    expect(replay.notifications(bob).items).toMatchObject([{ action: 'cancelled' }]);
+    clock += 180000;
+    const restarted = new WebCommunity(storage, runner, { now: () => clock });
+    expect(restarted.contest(id, bob)).toMatchObject({ hosted: { cancelled: true }, problems: [], standings: [] });
+    expect(restarted.contest(id, bob).statistics).toBeUndefined();
+    expect(() => restarted.submitContest(bob, id, {})).toThrow(/已取消/u);
+    expect(() => restarted.changeHosted(alice, id, edit)).toThrow(/已取消/u);
+  });
+
+  it('notifies registered public entrants only about subsequent changes and closes management at kickoff', () => {
+    const { community } = setup();
+    const input = { ...hostedInputFor(community), visibility: 'public', invitees: [] };
+    const { id } = community.scheduleHosted(alice, input);
+    const edit = { action: 'edit', revision: 1, title: 'Open', startsAt: input.startsAt, minutes: 60 };
+    community.changeHosted(alice, id, edit);
+    const register = { action: 'register', revision: 2, registered: true };
+    community.changeHosted(bob, id, register);
+    expect(community.notifications(bob).items).toEqual([]);
+    expect(community.contest(id)).not.toHaveProperty('registrants');
+    community.changeHosted(alice, id, { ...edit, revision: 2, title: 'Start soon' });
+    expect(community.notifications(bob).items).toMatchObject([{ action: 'changed' }]);
+    expect(community.notifications(admin).items).toEqual([]);
+    clock += 60000;
+    expect(() => community.changeHosted(alice, id, { ...edit, revision: 3 })).toThrow(/开赛/u);
+    expect(() => community.changeHosted(bob, id, { ...register, revision: 3, registered: false })).toThrow(/开赛/u);
+    expect(community.contest(id).statistics).toBeUndefined();
+  });
+
+  it('scores hosted submissions only inside their round and keeps the official series independent', async () => {
+    const { community, storage, runner } = setup();
+    const input = hostedInputFor(community);
+    const { id } = community.scheduleHosted(alice, input);
+    const other = community.scheduleHosted(alice, { ...input, visibility: 'public', invitees: [] });
+    expect(community.listContests(undefined, true).contests.map(row => row.id)).toEqual([other.id]);
+    const task = { taskId: 'P001', digest: input.problems[0]!.digest, proof: 'trivial' };
+    expect(() => community.submitContest(bob, id, task)).toThrow(/比赛时间/u);
+    clock += 60000;
+    expect(community.contest(id, bob).problems[0]).toMatchObject({
+      id: 'P001',
+      solved: false,
+      hint: { zh: '', en: '' },
+    });
+    expect(() => community.submitContest(alice, id, task)).toThrow(/主办人/u);
+    expect(() => community.submitContest(bob, id, { ...task, taskId: 'P002' })).toThrow(/不存在/u);
+    community.submitContest(bob, id, { ...task, proof: 'simp' });
+    await community.settled();
+    clock += 120000;
+    const result = await handleCommunityRequest(community, {
+      method: 'POST',
+      path: `/api/community/contests/${id}/submissions`,
+      actor: bob,
+      writable: true,
+      body: async () => task,
+    });
+    expect(result.status).toBe(202);
+    await community.settled();
+    expect(community.contest(id, alice)).toMatchObject({
+      standings: [{ name: 'bob', rank: 1, solved: 1, penalty: 22 }],
+      attempts: [],
+    });
+    expect(community.contest(other.id).standings).toEqual([]);
+    clock += 780000;
+    const replay = new WebCommunity(storage, runner, { now: () => clock });
+    expect(replay.contest(id, bob)).toMatchObject({
+      phase: 'ended',
+      problems: [{ solved: true }],
+      standings: [{ mine: true, solved: 1 }],
+    });
+    expect(() => replay.submitContest(bob, id, task)).toThrow(/比赛时间/u);
+    expect(replay.contest(id, alice).statistics).toEqual([
+      { taskId: 'P001', attempts: 2, participants: 1, solved: 1, firstMinute: 2 },
+    ]);
+    expect(() => replay.startVirtual(bob, id, { confirmed: true })).toThrow(/不存在/u);
+    expect(replay.practice(bob).attempts).toEqual([]);
+    expect(replay.practice(bob).problems[0]).toMatchObject({ solved: false, solvers: 0 });
+    expect(replay.ratings().players).toEqual([]);
+    expect((await round(replay, clock + 60000)).id).toBe('C1');
+  });
+
+  it('only schedules current public versions and never reserves or republishes a withdrawn hosted problem', async () => {
+    const { community } = setup();
+    const input = hostedInputFor(community);
+    for (const invalid of [
+      { rated: true },
+      { minutes: 14 },
+      { acknowledged: false },
+      { invitees: [] },
+      { invitees: ['alice'] },
+      { invitees: ['missing'] },
+      { visibility: 'public' },
+      { problems: [...input.problems, ...input.problems] },
+      { problems: [{ id: 'P001', digest: 'stale' }] },
+      { startsAt: new Date(clock + 31 * 86400000).toISOString() },
+    ])
+      expect(() => community.scheduleHosted(alice, { ...input, ...invalid })).toThrow();
+    const task = await contribute(community, bob);
+    const custom = { ...input, problems: [{ id: task.taskId, digest: task.digest }] };
+    const { id } = community.scheduleHosted(alice, custom);
+    clock += 60000;
+    expect(community.contest(id, bob).problems).toHaveLength(1);
+    community.moderate(bob, task.taskId, 'withdraw', {});
+    expect(community.contest(id, bob).problems).toEqual([]);
+    expect(() => community.submitContest(bob, id, task)).toThrow(/不存在/u);
+    clock += 900000;
+    expect(community.practice().problems.some(problem => problem.id === task.taskId)).toBe(false);
+  });
+
+  it('settles only rated rounds in order, keeps changes across renames and replays, and exposes no private fields', async () => {
+    let now = clock;
+    const storage = new WebStorage();
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(storage, runner, { now: () => now });
+    service.setProfile(admin, { handle: 'host' });
+    service.setProfile(alice, { handle: 'alice' });
+    service.setProfile(bob, { handle: 'bob' });
+    const first = await ratedRound(service, now + 1000, 31);
+    const second = await ratedRound(service, now + 1000000, 32);
+    expect(service.listContests().contests[0]?.rated).toBe(true);
+    now += 1000;
+    first.send(alice);
+    first.send(bob, 'wrong');
+    await service.settled();
+    expect(service.ratings(alice).players).toEqual([]);
+    now += 900000;
+    const board = service.ratings(alice).players;
+    expect(board).toMatchObject([
+      { rank: 1, name: 'alice', rating: 1232, peak: 1232, games: 1, delta: 32, mine: true },
+      { rank: 2, name: 'bob', rating: 1168, delta: -32, mine: false },
+    ]);
+    const playerId = board[0]!.id;
+    expect(service.contest(first.id)).toMatchObject({
+      ratingState: 'settled',
+      standings: [{ playerId, change: { before: 1200, after: 1232, delta: 32 } }, { change: { after: 1168 } }],
+    });
+    const practice = service.practice().problems.at(-1)!;
+    service.submitPractice(bob, { taskId: practice.id, digest: practice.digest, proof: 'trivial' });
+    await service.settled();
+    expect(service.ratings(alice).players).toEqual(board);
+    service.setProfile(alice, { handle: 'renamed' });
+    now += 100000;
+    second.send(bob);
+    second.send(alice, 'wrong');
+    await service.settled();
+    now += 900000;
+    const replay = new WebCommunity(storage, runner, { now: () => now });
+    const profile = replay.ratingProfile(playerId, alice);
+    expect(profile).toEqual(service.ratingProfile(playerId, alice));
+    expect(profile.player).toMatchObject({ name: 'renamed', rank: 2, peak: 1232, rating: 1194, delta: -38, games: 2 });
+    expect(profile.history).toMatchObject([
+      { id: first.id, rank: 1, participants: 2, after: 1232 },
+      { id: second.id, rank: 2, participants: 2, before: 1232, after: 1194 },
+    ]);
+    const get = (path: string) =>
+      handleCommunityRequest(replay, { method: 'GET', path, writable: false, body: async () => ({}) });
+    const results = await Promise.all([
+      get('/api/community/ratings'),
+      get(`/api/community/ratings/${playerId}`),
+      get(`/api/community/contests/${first.id}`),
+    ]);
+    expect(results[1]).toMatchObject({ status: 200, body: { player: { name: 'renamed', mine: false } } });
+    expect(replay.memberProfile(playerId, alice).rating).toEqual({ player: profile.player, history: profile.history });
+    expect(replay.memberProfile(playerId).solved).toBeUndefined();
+    const json = JSON.stringify(results);
+    for (const secret of [alice.key, bob.key, admin.key, 'private reference', 'trivial', 'wrong', 'tokenDigest'])
+      expect(json).not.toContain(secret);
+    await expect(get(`/api/community/ratings/${'0'.repeat(24)}`)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('waits for pending checks across rounds and skips interrupted-only participants and unsolved rounds', async () => {
+    let now = clock;
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(
+      new WebStorage(),
+      async (input, signal) => {
+        if (input.source.includes('delayed')) await gate;
+        if (input.source.includes('timeout')) return { exitCode: null, output: '', timedOut: true };
+        return runner(input, signal);
+      },
+      { now: () => now, concurrency: 5 },
+    );
+    service.setProfile(admin, { handle: 'host' });
+    service.setProfile(alice, { handle: 'alice' });
+    service.setProfile(bob, { handle: 'bob' });
+    const first = await ratedRound(service, now + 1000, 41);
+    const second = await ratedRound(service, now + 2000, 42);
+    const third = await ratedRound(service, now + 3000, 43);
+    now += 4000;
+    first.send(alice, 'trivial -- delayed');
+    first.send(bob, 'timeout');
+    second.send(alice, 'wrong');
+    second.send(bob, 'wrong');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    third.send(alice);
+    third.send(bob);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    now += 900000;
+    expect(service.contest(third.id)).toMatchObject({ pending: 0, ratingState: 'waiting' });
+    expect(service.ratings().players).toEqual([]);
+    finish();
+    await service.settled();
+    expect(service.contest(first.id).ratingState).toBe('insufficient');
+    expect(service.contest(second.id).ratingState).toBe('insufficient');
+    expect(service.ratings().players).toMatchObject([
+      { rank: 1, games: 1, rating: 1200, delta: 0 },
+      { rank: 1, games: 1, rating: 1200, delta: 0 },
+    ]);
+  });
+
+  it('rates the whole field, not just the top 50 visible standings', async () => {
+    let now = clock;
+    const service = new WebCommunity(new WebStorage(), fakeRunner().runner, { now: () => now });
+    service.setProfile(admin, { handle: 'host' });
+    const round = await ratedRound(service, now + 1000, 51);
+    now += 1000;
+    const participants = Array.from({ length: 51 }, (_, index) => ({ key: index.toString(16).padStart(64, '0') }));
+    for (const [index, actor] of participants.entries()) {
+      service.setProfile(actor, { handle: `user${index}` });
+      round.send(actor, index === 50 ? 'wrong' : 'trivial');
+    }
+    await service.settled();
+    now += 900000;
+    expect(service.contest(round.id).standings).toHaveLength(50);
+    expect(service.contest(round.id, participants[50]).standings.at(-1)).toMatchObject({
+      mine: true,
+      rank: 51,
+      change: { delta: -32 },
+    });
+    expect(service.ratings().players).toHaveLength(51);
+  });
+
+  it('locks a private contest revision and gates timed submissions independently of practice and tokens', async () => {
+    let now = clock;
+    const start = now + 60000;
+    const storage = new WebStorage();
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(storage, runner, { now: () => now });
+    const { id, draft, input } = await round(service, start);
+    expect(service.drafts(admin).drafts[0]?.contestId).toBe(id);
+    expect(() => service.scheduleContest(admin, input)).toThrow(/锁定/u);
+    expect(() => service.saveDraft(admin, { ...contribution, id: draft.id, revision: 1 })).toThrow(/锁定/u);
+    expect(() => service.publishDraft(admin, draft.id, { revision: 1, acknowledged: true })).toThrow(/锁定/u);
+    expect(() => service.checkDraft(admin, draft.id, { revision: 1 })).toThrow(/锁定/u);
+    const resumed = new WebCommunity(storage, runner, { now: () => now });
+    expect(resumed.contest(id)).toMatchObject({ phase: 'upcoming', problemCount: 1, problems: [] });
+    expect(
+      JSON.stringify([
+        resumed.contest(id),
+        resumed.listContests(),
+        resumed.practice(),
+        resumed.overview(),
+        resumed.home(),
+      ]),
+    ).not.toMatch(/Secret lemma|private reference|P1001|"organizer"\s*[,}]/u);
+    expect(() => resumed.submitContest(alice, id, {})).toThrow(/比赛时间/u);
+    expect(() => resumed.discussion(draft.id)).toThrow(/不存在/u);
+    now = start;
+    const problem = resumed.contest(id).problems[0]!;
+    const submission = { taskId: problem.id, proof: 'trivial', digest: problem.digest };
+    expect(problem.title.en).toBe('Secret lemma');
+    expect(() =>
+      resumed.interact(admin, problem.id, { action: 'post', kind: 'solution', body: 'test', digest: problem.digest }),
+    ).toThrow(/不存在/u);
+    expect(problem.hint.zh).toBe('');
+    expect(() => resumed.submitPractice(alice, submission)).toThrow(/不存在/u);
+    expect(() => resumed.submitContest(admin, id, submission)).toThrow(/管理员/u);
+    expect(() => resumed.submitContest({ key: admin.key }, id, submission)).toThrow(/出题人/u);
+    expect(() => resumed.submitContest(alice, id, submission)).toThrow(/公开名称/u);
+    resumed.setProfile(alice, { handle: 'alice' });
+    expect(() => resumed.submitContest(alice, id, { ...submission, taskId: 'P001' })).toThrow(/不存在/u);
+    expect(() => resumed.submitContest(alice, id, { ...submission, digest: 'stale' })).toThrow(/更新/u);
+    const route = {
+      method: 'POST',
+      path: `/api/community/contests/${id}/submissions`,
+      writable: true,
+      body: async () => submission,
+    };
+    await expect(handleCommunityRequest(resumed, route)).rejects.toMatchObject({ status: 401 });
+    await expect(handleCommunityRequest(resumed, { ...route, actor: alice, viaToken: true })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(handleCommunityRequest(resumed, { ...route, actor: alice })).resolves.toMatchObject({ status: 202 });
+    await resumed.settled();
+    expect(resumed.contest(id).standings).toMatchObject([{ rank: 1, name: 'alice', solved: 1, penalty: 0 }]);
+    expect(resumed.contest(id).attempts).toEqual([]);
+    expect(resumed.practice(alice).attempts).toEqual([]);
+    expect(resumed.standings().all).toEqual([]);
+    expect(resumed.home()).toEqual({
+      activity: [],
+      hot: [],
+      contributors: [],
+      contests: [{ ...resumed.listContests().contests[0], phase: 'live' }],
+    });
+    expect(JSON.stringify(resumed.contest(id))).not.toMatch(/private reference|trivial|Use a constructor/u);
+    now += 3600000;
+    expect(() => resumed.submitContest(alice, id, submission)).toThrow(/比赛时间/u);
+    expect(resumed.home()).toMatchObject({
+      activity: [{ kind: 'problem', taskId: draft.id }],
+      hot: [{ taskId: draft.id, solvers: 1 }],
+    });
+    expect(resumed.discussion(draft.id, alice).canExplain).toBe(true);
+    expect(
+      resumed.interact(alice, problem.id, {
+        action: 'post',
+        kind: 'solution',
+        body: 'after the contest',
+        digest: problem.digest,
+      }).posts,
+    ).toHaveLength(1);
+    expect(resumed.practice(alice).attempts).toMatchObject([{ taskId: draft.id, status: 'accepted' }]);
+    expect(resumed.practice(bob).attempts).toEqual([]);
+    expect(resumed.practice(alice).problems.at(-1)).toMatchObject({
+      id: draft.id,
+      solved: true,
+      solvers: 1,
+      hint: { en: contribution.hint },
+    });
+    resumed.submitPractice(bob, submission);
+    await resumed.settled();
+    expect(resumed.practice().problems.at(-1)?.solvers).toBe(2);
+    expect(resumed.contest(id).problems[0]?.solvers).toBe(1);
+    expect(resumed.contest(id).standings).toHaveLength(1);
+    expect(resumed.contest(id).rated).toBe(false);
+    expect(resumed.ratings().players).toEqual([]);
+  });
+
+  it('keeps a virtual replay private, resumable and independent of official standings, solves and ratings', async () => {
+    let now = clock;
+    const storage = new WebStorage();
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(storage, runner, { now: () => now });
+    service.setProfile(admin, { handle: 'host' });
+    service.setProfile(alice, { handle: 'alice' });
+    service.setProfile(bob, { handle: 'bob' });
+    const start = now + 60_000;
+    const { id, send } = await ratedRound(service, start, 87);
+    const confirm = { confirmed: true };
+    expect(() => service.startVirtual(bob, id, confirm)).toThrow(/原赛/u);
+    now = start;
+    send(alice);
+    send(bob, 'simp');
+    expect(() => service.startVirtual(bob, id, confirm)).toThrow(/原赛/u);
+    now += 900_000;
+    expect(() => service.startVirtual(bob, id, confirm)).toThrow(/原赛/u);
+    await service.settled();
+    const original = service.contest(id);
+    const ratings = service.ratings();
+    const practice = service.practice(bob);
+    const home = service.home();
+    const { id: taskId, digest } = original.problems[0]!;
+    expect(() => service.startVirtual(admin, id, confirm)).toThrow(/管理员/u);
+    expect(() => service.startVirtual({ key: admin.key }, id, confirm)).toThrow(/出题人/u);
+    expect(() => service.startVirtual(bob, id, { ...confirm, startsAt: original.startsAt })).toThrow(/确认/u);
+    const opened = service.startVirtual(bob, id, confirm);
+    expect(opened).toMatchObject({
+      phase: 'live',
+      rated: false,
+      virtual: { solved: 0, penalty: 0 },
+      attempts: [],
+      standings: [],
+    });
+    expect(opened.problems[0]).toMatchObject({ solved: false, hint: { en: '', zh: '' } });
+    expect(Date.parse(opened.endsAt) - Date.parse(opened.startsAt)).toBe(900_000);
+    expect(service.listContests(bob).contests[0]?.replay).toBe('live');
+    expect(service.listContests(alice).contests[0]?.replay).toBeUndefined();
+    expect(() => service.virtualContest(alice, id)).toThrow(/还没有/u);
+    expect(() => service.submitVirtual(alice, id, {})).toThrow(/还没有/u);
+    const attempt = { taskId, digest, proof: 'trivial -- private replay' };
+    expect(() => service.submitVirtual(bob, id, { ...attempt, taskId: 'P001' })).toThrow(/不存在/u);
+    expect(() => service.submitVirtual(bob, id, { ...attempt, digest: 'old' })).toThrow(/版本/u);
+    expect(() => service.submitPractice(bob, { ...attempt, virtualContestId: id })).toThrow(/无效/u);
+    now += 120_000;
+    expect(service.startVirtual(bob, id, confirm).endsAt).toBe(opened.endsAt);
+    const other = service.startVirtual(alice, id, confirm);
+    expect(other.problems[0]?.solved).toBe(false);
+    expect(other.startsAt).not.toBe(opened.startsAt);
+    service.submitVirtual(bob, id, { ...attempt, proof: 'simp' });
+    await service.settled();
+    const sent = service.submitVirtual(bob, id, attempt).submission;
+    await service.settled();
+    expect(() => service.submission(alice, sent.id)).toThrow(/不存在/u);
+    expect(() => service.submission(bob, sent.id, true)).toThrow(/Agent/u);
+    expect(service.submission(bob, sent.id).submission.source).toContain('private replay');
+    const resumed = new WebCommunity(storage, runner, { now: () => now });
+    expect(resumed.virtualContest(alice, id).attempts).toEqual([]);
+    expect(resumed.virtualContest(bob, id)).toMatchObject({
+      virtual: { solved: 1, penalty: 22 },
+      standings: [],
+      endsAt: opened.endsAt,
+    });
+    now = Date.parse(opened.endsAt);
+    expect(() => resumed.submitVirtual(bob, id, attempt)).toThrow(/比赛时间/u);
+    expect(resumed.virtualContest(alice, id).phase).toBe('live');
+    const result = resumed.startVirtual(bob, id, confirm);
+    expect(result).toMatchObject({
+      phase: 'ended',
+      endsAt: opened.endsAt,
+      virtual: { solved: 1, penalty: 22, rank: 2, field: 2 },
+    });
+    expect(result.standings.map(row => row.name)).toEqual(['alice', 'bob']);
+    expect(JSON.stringify(result)).not.toMatch(/private replay|private reference|[abc]{64}|"change"/u);
+    expect(resumed.contest(id).standings).toEqual(original.standings);
+    expect(resumed.contest(id, bob).replay).toBe('ended');
+    expect(resumed.contest(id, bob, true).replay).toBeUndefined();
+    expect(resumed.ratings()).toEqual(ratings);
+    expect(resumed.practice(bob)).toEqual(practice);
+    expect(resumed.home()).toEqual(home);
+  });
+
+  it('uses the full original field for virtual ranks and waits for pre-deadline submissions', async () => {
+    let now = clock;
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(new WebStorage(), runner, { now: () => now });
+    const start = now + 60_000;
+    const { id } = await round(service, start);
+    now = start;
+    const problem = service.contest(id).problems[0]!;
+    const attempt = { taskId: problem.id, digest: problem.digest, proof: 'trivial' };
+    for (let index = 0; index < 52; index++) {
+      const player = { key: index.toString(16).padStart(64, '0') };
+      service.setProfile(player, { handle: `player${index}` });
+      now = start + index * 60_000;
+      service.submitContest(player, id, attempt);
+      await service.settled();
+    }
+    now = start + 3_600_000;
+    const opened = service.startVirtual(alice, id, { confirmed: true });
+    service.startVirtual(bob, id, { confirmed: true });
+    service.submitVirtual(bob, id, attempt);
+    await service.settled();
+    now = Date.parse(opened.endsAt) - 1;
+    service.submitVirtual(alice, id, attempt);
+    now++;
+    const waiting = service.virtualContest(alice, id);
+    expect(waiting.pending).toBe(1);
+    expect(waiting.virtual?.rank).toBeUndefined();
+    expect(waiting.standings).toEqual([]);
+    await service.settled();
+    const result = service.virtualContest(alice, id);
+    expect(result.virtual).toMatchObject({ rank: 53, field: 52, solved: 1, penalty: 59 });
+    expect(result.standings).toHaveLength(50);
+    expect(service.virtualContest(bob, id).virtual).toMatchObject({ rank: 1, field: 52, solved: 1, penalty: 0 });
+  });
+
+  it('guards virtual routes, allows read-only recovery and stops replays on withdrawal', async () => {
+    let now = clock;
+    const storage = new WebStorage();
+    const service = new WebCommunity(storage, fakeRunner().runner, { now: () => now });
+    const { id } = await round(service, now + 60_000);
+    now += 3_660_000;
+    const path = `/api/community/contests/${id}/virtual`;
+    const route = { method: 'POST', path, writable: true, body: async () => ({ confirmed: true }) };
+    for (const request of [route, { ...route, method: 'GET' }, { ...route, path: `${path}/submissions` }]) {
+      await expect(handleCommunityRequest(service, request)).rejects.toMatchObject({ status: 401 });
+      await expect(handleCommunityRequest(service, { ...request, actor: bob, viaToken: true })).rejects.toMatchObject({
+        status: 403,
+      });
+      if (request.method === 'POST')
+        await expect(
+          handleCommunityRequest(service, { ...request, actor: bob, writable: false }),
+        ).rejects.toMatchObject({ status: 503 });
+    }
+    const offline = new WebCommunity(storage, undefined, { now: () => now });
+    expect(() => offline.startVirtual(bob, id, { confirmed: true })).toThrow(/不可用/u);
+    await expect(handleCommunityRequest(service, { ...route, actor: bob })).resolves.toMatchObject({
+      status: 200,
+      body: { phase: 'live' },
+    });
+    await expect(
+      handleCommunityRequest(service, { ...route, method: 'GET', actor: bob, writable: false }),
+    ).resolves.toMatchObject({ status: 200, body: { phase: 'live' } });
+    const problem = service.virtualContest(bob, id).problems[0]!;
+    const attempt = { taskId: problem.id, digest: problem.digest, proof: 'trivial' };
+    service.submitVirtual(bob, id, attempt);
+    service.moderate(admin, problem.id, 'withdraw', {});
+    await service.settled();
+    expect(() => service.startVirtual(alice, id, { confirmed: true })).toThrow(/撤下/u);
+    expect(() => service.submitVirtual(bob, id, attempt)).toThrow(/撤下/u);
+    expect(service.virtualContest(bob, id)).toMatchObject({
+      problems: [],
+      attempts: [{ interrupted: true }],
+      virtual: { incomplete: true },
+    });
+  });
+
+  it('preserves the arrival order of submissions in the same millisecond across restarts', async () => {
+    let now = clock;
+    const storage = new WebStorage();
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(storage, runner, { now: () => now });
+    service.setProfile(alice, { handle: 'alice' });
+    const { id } = await round(service, now + 1000);
+    now += 1000;
+    const problem = service.contest(id).problems[0]!;
+    for (const proof of ['wrong', 'trivial'])
+      service.submitContest(alice, id, { taskId: problem.id, digest: problem.digest, proof });
+    await service.settled();
+    const resumed = new WebCommunity(storage, runner, { now: () => now });
+    expect(resumed.contest(id, alice).standings).toMatchObject([{ solved: 1, penalty: 20 }]);
+    expect(resumed.contest(id, alice).attempts.map(item => item.status)).toEqual(['accepted', 'rejected']);
+  });
+
+  it('replays submission time, ties, wrong penalties and delayed checks even after the deadline', async () => {
+    let now = clock;
+    const start = now + 60000;
+    const storage = new WebStorage();
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const sandbox = fakeRunner();
+    const runner: WebPrecheckRunner = async (check, signal) => {
+      if (check.source.includes('delay')) await gate;
+      if (check.source.includes('timeout')) return { exitCode: null, timedOut: true, output: '' };
+      return sandbox.runner(check, signal);
+    };
+    const service = new WebCommunity(storage, runner, { now: () => now, concurrency: 3 });
+    service.setProfile(alice, { handle: 'alice' });
+    service.setProfile(bob, { handle: 'bob' });
+    const { id } = await round(service, start);
+    now = start;
+    const problem = service.contest(id).problems[0]!;
+    const send = (person: typeof alice, proof: string) =>
+      service.submitContest(person, id, { taskId: problem.id, digest: problem.digest, proof });
+    send(alice, 'timeout');
+    now += 1000;
+    send(alice, 'wrong');
+    await service.settled();
+    now = start + 39 * 60000;
+    send(alice, 'trivial -- delay');
+    now += 60000;
+    send(alice, 'trivial');
+    now = start + 3600000 - 1;
+    send(bob, 'trivial');
+    now++;
+    expect(service.contest(id)).toMatchObject({ phase: 'ended', pending: 3 });
+    finish();
+    await service.settled();
+    const resumed = new WebCommunity(storage, runner, { now: () => now });
+    expect(resumed.contest(id, alice)).toMatchObject({
+      pending: 0,
+      standings: [
+        { name: 'alice', rank: 1, solved: 1, penalty: 59, mine: true },
+        { name: 'bob', rank: 1, solved: 1, penalty: 59, mine: false },
+      ],
+    });
+    expect(resumed.contest(id, bob).attempts).toHaveLength(1);
+    expect(resumed.practice().problems.at(-1)?.solvers).toBe(2);
+    expect(resumed.overview().activity).toEqual([]);
+  });
+
+  it('persists private and published lists in author order without exposing owners or personal progress', async () => {
+    const { community, storage } = setup();
+    const { taskId, digest, proof } = await contribute(community);
+    const featured = community.practice().problems[0]!;
+    const items = [
+      { id: taskId, digest },
+      { id: featured.id, digest: featured.digest },
+    ];
+    const fields = { title: '  My track  ', description: 'First steps', published: false, items };
+    const { id, revision } = community.saveList(alice, fields);
+    expect(community.practice().lists).toBe(true);
+    expect(community.practiceLists(alice).lists).toMatchObject([{ id, title: 'My track', items, mine: true }]);
+    for (const viewer of [undefined, bob, admin]) {
+      expect(community.practiceLists(viewer).lists).toEqual([]);
+      expect(() => community.practiceList(id, viewer)).toThrow(/未公开/u);
+    }
+    const publish = { ...fields, revision, published: true, items: [...items].reverse() };
+    expect(() => community.saveList(bob, publish, id)).toThrow(/未公开/u);
+    expect(community.saveList(alice, publish, id)).toEqual({ id, revision: 2 });
+    expect(() => community.saveList(alice, publish, id)).toThrow(/已更新/u);
+    expect(() => community.deleteList(alice, id, { revision })).toThrow(/已更新/u);
+    expect(() => community.deleteList(bob, id, { revision: 2 })).toThrow(/未公开/u);
+    const shared = community.practiceList(id);
+    expect(shared).toMatchObject({ author: 'alice', items: publish.items, mine: false, published: true });
+    expect(JSON.stringify(shared)).not.toMatch(/owner|[bc]{64}|proof|solved|attempts/u);
+    community.submitPractice(bob, { taskId, digest, proof });
+    await community.settled();
+    const resumed = new WebCommunity(storage, fakeRunner().runner);
+    expect(resumed.practiceLists(bob).lists).toEqual([shared]);
+    expect(resumed.practice(bob).problems.find(problem => problem.id === taskId)?.solved).toBe(true);
+    expect(resumed.practice(alice).problems.find(problem => problem.id === taskId)?.solved).toBe(false);
+    resumed.saveList(alice, { ...fields, revision: 2 }, id);
+    expect(() => resumed.practiceList(id, bob)).toThrow(/未公开/u);
+    resumed.deleteList(alice, id, { revision: 3 });
+    expect(resumed.practiceLists(alice).lists).toEqual([]);
+    expect(resumed.practice(bob).problems.find(problem => problem.id === taskId)?.solved).toBe(true);
+  });
+
+  it('rejects hidden or changed goals and removes withdrawn items from every list projection', async () => {
+    let now = clock;
+    const community = new WebCommunity(new WebStorage(), fakeRunner().runner, { now: () => now });
+    community.setProfile(alice, { handle: 'alice' });
+    const { draft, id: contestId } = await round(community, now + 60_000);
+    const fields = { title: 'Track', description: '', published: true };
+    const create = (...items: { id: string; digest: string }[]) => community.saveList(alice, { ...fields, items });
+    const privateDraft = community.saveDraft(alice, contribution).draft;
+    expect(() => create({ id: privateDraft.id, digest: 'draft' })).toThrow(/未公开/u);
+    now += 60_000;
+    const live = community.contest(contestId, alice).problems[0]!;
+    const item = { id: draft.id, digest: live.digest };
+    expect(() => create(item)).toThrow(/未公开/u);
+    now += 3_600_000;
+    expect(() => create({ ...item, digest: 'old' })).toThrow(/版本/u);
+    const single = create(item);
+    const lesson = community.practice().problems[0]!;
+    const other = { id: lesson.id, digest: lesson.digest };
+    const mixed = create(item, other);
+    expect(community.practiceList(single.id).items).toEqual([item]);
+    community.moderate(admin, draft.id, 'withdraw', {});
+    expect(community.practiceLists().lists).toMatchObject([{ id: mixed.id, items: [other] }]);
+    expect(community.practiceList(mixed.id, alice).items).toEqual([other]);
+    expect(community.practiceList(single.id, alice).items).toEqual([]);
+    expect(() => community.practiceList(single.id)).toThrow(/未公开/u);
+    expect(() => create(item)).toThrow(/未公开/u);
+  });
+
+  it('limits list creation and requires a public handle only for publishing', () => {
+    const { community } = setup();
+    const { id, digest } = community.practice().problems[0]!;
+    const item = { id, digest };
+    const fields = { title: 'Track', description: '', items: [item], published: true };
+    expect(() => community.saveList(admin, fields)).toThrow(/公开名称/u);
+    expect(() => community.saveList(alice, { ...fields, items: [] })).toThrow(/至少/u);
+    expect(() => community.saveList(alice, { ...fields, items: [item, item] })).toThrow(/重复/u);
+    expect(() => community.saveList(alice, { ...fields, items: Array(51).fill(item) })).toThrow(/无效/u);
+    expect(() => community.saveList(alice, { ...fields, title: ' ' })).toThrow(/无效/u);
+    expect(() => community.saveList(alice, { ...fields, owner: bob.key })).toThrow(/无效/u);
+    const empty = { ...fields, published: false, items: [] };
+    const first = community.saveList(admin, empty);
+    for (let index = 1; index < 20; index++) community.saveList(admin, empty);
+    expect(() => community.saveList(admin, empty)).toThrow(/20/u);
+    expect(community.saveList(admin, { ...empty, revision: 1 }, first.id).revision).toBe(2);
+    expect(community.saveList(alice, fields).revision).toBe(1);
+  });
+
+  it('keeps list bookmarks personal and idempotent across restarts, edits and unpublishing', async () => {
+    const { community, storage } = setup();
+    const items = community
+      .practice()
+      .problems.slice(0, 2)
+      .map(({ id, digest }) => ({ id, digest }));
+    const fields = { title: 'Logic', description: '', items, published: true };
+    const source = community.saveList(alice, fields);
+    const second = community.saveList(alice, { ...fields, title: 'Second' });
+    const path = `/api/community/practice/lists/${source.id}`;
+    const request = {
+      path: `${path}/bookmark`,
+      method: 'POST',
+      actor: bob,
+      writable: true,
+      body: async () => ({ enabled: true }),
+    };
+    expect(community.practice().listActions).toBe(true);
+    await expect(handleCommunityRequest(community, request)).resolves.toEqual({
+      status: 200,
+      body: { bookmarked: true },
+    });
+    community.bookmarkList(bob, second.id, { enabled: true });
+    community.bookmarkList(bob, source.id, { enabled: true });
+    expect(community.library(bob).savedLists?.map(entry => entry.id)).toEqual([second.id, source.id]);
+    expect(community.library(alice).savedLists).toEqual([]);
+    expect(community.practiceList(source.id, alice).bookmarked).toBeUndefined();
+    expect(community.practiceList(source.id).bookmarked).toBeUndefined();
+    const tokenRead = { ...request, method: 'GET', path, viaToken: true };
+    await expect(handleCommunityRequest(community, tokenRead)).resolves.toEqual({
+      status: 200,
+      body: community.practiceList(source.id),
+    });
+    const resumed = new WebCommunity(storage, fakeRunner().runner);
+    const updated = { ...fields, title: 'Revised', items: [...items].reverse(), revision: 1 };
+    resumed.saveList(alice, updated, source.id);
+    expect(resumed.practiceList(source.id, bob)).toMatchObject({ bookmarked: true, items: updated.items, revision: 2 });
+    expect(resumed.practiceLists(bob).lists.filter(entry => entry.bookmarked)).toHaveLength(2);
+    expect(resumed.library(bob).savedLists?.[1]).toMatchObject({ title: 'Revised', items: updated.items });
+    resumed.saveList(alice, { ...updated, revision: 2, published: false }, source.id);
+    resumed.deleteList(alice, second.id, { revision: 1 });
+    expect(resumed.library(bob).savedLists).toEqual([]);
+    expect(resumed.practiceLists(bob).lists).toEqual([]);
+    expect(() => resumed.bookmarkList(bob, source.id, { enabled: true })).toThrow(/未公开/u);
+    expect(() => resumed.copyList(bob, source.id, { revision: 3 })).toThrow(/未公开/u);
+    for (const enabled of [false, false])
+      expect(resumed.bookmarkList(bob, source.id, { enabled })).toEqual({ bookmarked: false });
+    resumed.saveList(alice, { ...updated, revision: 3 }, source.id);
+    expect(resumed.practiceList(source.id, bob).bookmarked).toBeUndefined();
+  });
+
+  it('copies the visible order into a new private list without copying authorship, bookmarks or text', async () => {
+    const { community } = setup();
+    const extra = await contribute(community);
+    const items = community
+      .practice()
+      .problems.slice(0, 2)
+      .map(({ id, digest }) => ({ id, digest }));
+    items.splice(1, 0, { id: extra.taskId, digest: extra.digest });
+    const fields = { title: 'Sequence', description: 'Original notes', items, published: true };
+    const source = community.saveList(alice, fields);
+    community.bookmarkList(bob, source.id, { enabled: true });
+    expect(() => community.copyList(bob, source.id, { revision: 2 })).toThrow(/已更新/u);
+    expect(() => community.copyList(bob, source.id, { revision: 1, published: true })).toThrow(/无效/u);
+    const route = {
+      path: `/api/community/practice/lists/${source.id}/copy`,
+      actor: bob,
+      method: 'POST',
+      writable: true,
+      body: async () => ({ revision: 1 }),
+    };
+    const copied = await handleCommunityRequest(community, route);
+    expect(copied.status).toBe(201);
+    const { id } = copied.body as { id: string };
+    expect(id).not.toBe(source.id);
+    expect(community.practiceList(id, bob)).toMatchObject({
+      title: fields.title,
+      items,
+      description: '',
+      published: false,
+      author: 'bob',
+      mine: true,
+      revision: 1,
+    });
+    expect(community.practiceList(id, bob).bookmarked).toBeUndefined();
+    expect(() => community.practiceList(id, alice)).toThrow(/未公开/u);
+    community.saveList(alice, { ...fields, title: 'New', items: [...items].reverse(), revision: 1 }, source.id);
+    expect(community.practiceList(id, bob).items).toEqual(items);
+    expect(() => community.copyList(bob, source.id, { revision: 1 })).toThrow(/已更新/u);
+    community.moderate(admin, extra.taskId, 'withdraw', {});
+    const visible = items.filter(item => item.id !== extra.taskId);
+    expect(community.library(bob).savedLists?.[0]?.items).toEqual([...visible].reverse());
+    expect(community.practiceList(id, bob).items).toEqual(visible);
+    const latest = community.copyList(admin, source.id, { revision: 2 });
+    expect(community.practiceList(latest.id, admin).items).toEqual([...visible].reverse());
+    community.deleteList(alice, source.id, { revision: 2 });
+    expect(community.library(bob).savedLists).toEqual([]);
+    expect(community.practiceList(id, bob).items).toEqual(visible);
+    expect(() => community.copyList(bob, source.id, { revision: 2 })).toThrow(/未公开/u);
+  });
+
+  it('reclaims inaccessible list bookmark slots without bypassing the private list limit', () => {
+    const { community } = setup();
+    const { id, digest } = community.practice().problems[0]!;
+    const fields = { title: 'Track', description: '', items: [{ id, digest }], published: true };
+    const authors = Array.from({ length: 5 }, (_, index) => ({ key: String(index).repeat(64) }));
+    for (const [index, author] of authors.entries()) {
+      community.setProfile(author, { handle: `author_${index}` });
+      for (let count = 0; count < 20; count++) {
+        const created = community.saveList(author, fields);
+        community.bookmarkList(bob, created.id, { enabled: true });
+      }
+    }
+    const next = community.saveList(alice, fields);
+    expect(() => community.bookmarkList(bob, next.id, { enabled: true })).toThrow(/100/u);
+    expect(() => community.copyList(authors[0]!, next.id, { revision: 1 })).toThrow(/20/u);
+    const removed = community.library(bob).savedLists![0]!;
+    community.deleteList(authors[4]!, removed.id, { revision: 1 });
+    community.bookmarkList(bob, next.id, { enabled: true });
+    const saved = community.library(bob).savedLists!;
+    expect(saved).toHaveLength(100);
+    expect(saved[0]?.id).toBe(next.id);
+  });
+
+  it('limits agent reads to public lists and restricts writes to signed-in browser sessions', async () => {
+    const { community } = setup();
+    const path = '/api/community/practice/lists';
+    const fields = { title: 'Study', description: '', items: [], published: false };
+    const request = { method: 'POST', path, writable: true, body: async () => fields };
+    const created = await handleCommunityRequest(community, { ...request, actor: alice });
+    expect(created.status).toBe(201);
+    const detail = `${path}/${(created.body as { id: string }).id}`;
+    for (const target of [path, detail, `${detail}/delete`, `${detail}/bookmark`, `${detail}/copy`]) {
+      const route = { ...request, path: target };
+      await expect(handleCommunityRequest(community, route)).rejects.toMatchObject({ status: 401 });
+      await expect(handleCommunityRequest(community, { ...route, actor: alice, viaToken: true })).rejects.toMatchObject(
+        { status: 403 },
+      );
+      await expect(
+        handleCommunityRequest(community, { ...route, actor: alice, writable: false }),
+      ).rejects.toMatchObject({ status: 503 });
+    }
+    const get = { ...request, method: 'GET', actor: alice, writable: false };
+    await expect(handleCommunityRequest(community, { ...get, path: detail })).resolves.toMatchObject({
+      body: { mine: true },
+    });
+    await expect(handleCommunityRequest(community, { ...get, viaToken: true })).resolves.toMatchObject({
+      body: { lists: [] },
+    });
+    await expect(handleCommunityRequest(community, { ...get, viaToken: true, path: detail })).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('covers every built-in exercise once and keeps training personal and independent of featured contributions', async () => {
+    const { community } = setup();
+    const { problems, training } = community.practice();
+    expect(training?.tracks).toHaveLength(9);
+    expect(training?.tracks.slice(-3).map(track => track.id)).toEqual(['algebra', 'numbertheory', 'combinatorics']);
+    expect(training?.tracks.flatMap(track => track.taskIds).sort()).toEqual(problems.map(problem => problem.id));
+    for (const track of training!.tracks) {
+      const tasks = track.taskIds.map(id => problems.find(problem => problem.id === id)!);
+      expect(new Set(tasks.map(task => task.topic.en)).size).toBe(1);
+      if (['algebra', 'numbertheory', 'combinatorics'].includes(track.id)) {
+        expect(tasks.map(task => task.difficulty)).toEqual(
+          [1000, 1200, 1400, 1600, 1800, 2000].flatMap(level => [level, level]),
+        );
+      }
+      expect(tasks.map(task => task.difficulty)).toEqual(
+        tasks.map(task => task.difficulty).sort((left, right) => left - right),
+      );
+    }
+    expect(training?.stats).toBeUndefined();
+    expect(training?.next).toEqual({ taskId: 'P001', reason: 'level' });
+    const problem = await contribute(community);
+    community.moderate(admin, problem.taskId, 'feature', { featured: true });
+    community.submitPractice(bob, problem);
+    await community.settled();
+    const personal = community.practice(bob).training!;
+    expect(personal.tracks).toEqual(training?.tracks);
+    expect(personal.stats?.streak).toBe(0);
+    expect(personal.next).toEqual(training?.next);
+    expect(community.practice(alice).training?.stats?.streak).toBe(0);
+    const route = {
+      path: '/api/community/practice',
+      method: 'GET',
+      actor: bob,
+      writable: false,
+      body: async () => ({}),
+    };
+    const token = await handleCommunityRequest(community, { ...route, viaToken: true });
+    expect(JSON.stringify(token.body)).not.toContain('"training"');
+    await expect(handleCommunityRequest(community, route)).resolves.toMatchObject({ body: { training: personal } });
+    expect(JSON.stringify(personal)).not.toMatch(/private reference|digest|trivial|P1001|[abc]{64}/u);
+  });
+
+  const participant = (index: number) => ({ key: (index + 100).toString(16).padStart(64, '0') });
+  async function sampleAttempts(service: WebCommunity, taskId: string, firstPasses: number, participants = 20) {
+    const { digest } = service.practice().problems.find(task => task.id === taskId)!;
+    for (let index = 0; index < participants; index++) {
+      service.submitPractice(participant(index), { taskId, digest, proof: index < firstPasses ? 'trivial' : 'simp' });
+    }
+    await service.settled();
+    return { taskId, digest };
+  }
+
+  it('calibrates using distinct first attempts in submission order even when checks finish out of order', async () => {
+    const storage = new WebStorage();
+    let now = clock;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(
+      storage,
+      async input => {
+        if (input.source.includes('slow')) await gate;
+        if (input.source.includes('timeout')) return { timedOut: true, output: '', exitCode: null };
+        return runner(input);
+      },
+      { now: () => now, concurrency: 2 },
+    );
+    const current = () => service.practice().problems.find(task => task.id === 'P029')!;
+    const version = await sampleAttempts(service, 'P029', 5, 19);
+    now++;
+    service.submitPractice(participant(18), { ...version, proof: 'trivial' });
+    service.submitPractice(participant(20), { ...version, proof: 'simp -- timeout' });
+    await service.settled();
+    expect(current().calibration).toEqual({ baseline: 1400 });
+    expect(current().difficulty).toBe(1400);
+    now++;
+    service.submitPractice(participant(19), { ...version, proof: 'simp -- slow' });
+    const later = service.submitPractice(participant(19), { ...version, proof: 'trivial' });
+    try {
+      await expect
+        .poll(() => service.submission(participant(19), later.submission.id).submission.status)
+        .toBe('accepted');
+      expect(current().calibration?.sample).toEqual({ participants: 20, firstPasses: 6 });
+    } finally {
+      release();
+    }
+    await service.settled();
+    expect(current()).toMatchObject({ digest: version.digest, difficulty: 1600, solvers: 7 });
+    expect(current().calibration).toEqual({ baseline: 1400, sample: { participants: 20, firstPasses: 5 } });
+    const replay = new WebCommunity(storage, runner);
+    expect(replay.practice().problems.find(task => task.id === 'P029')).toEqual(current());
+    now++;
+    service.submitPractice(participant(20), { ...version, proof: 'trivial' });
+    await service.settled();
+    expect(current()).toMatchObject({
+      difficulty: 1400,
+      calibration: { baseline: 1400, sample: { participants: 21, firstPasses: 6 } },
+    });
+    expect(service.ratings().players).toEqual([]);
+  });
+
+  it('uses calibrated levels for tracks, insights, recommendations and future plans without rescheduling saved work', async () => {
+    const { community } = setup();
+    const initial = community.practice(alice);
+    const plan = community.savePlan(alice, { date: initial.plan!.date, revision: 0, target: 800, daily: 2 });
+    expect(plan.days.flatMap(day => day.items).some(item => item.taskId === 'P001')).toBe(true);
+    await sampleAttempts(community, 'P001', 0);
+    await sampleAttempts(community, 'P002', 20);
+    await sampleAttempts(community, 'P029', 5);
+    await sampleAttempts(community, 'P030', 15);
+    await sampleAttempts(community, 'P060', 0);
+    const data = community.practice(alice);
+    expect(data.plan).toEqual(plan);
+    expect(data.training?.next).toEqual({ taskId: 'P002', reason: 'level' });
+    const levels = new Map(data.problems.map(task => [task.id, task.difficulty]));
+    expect(['P001', 'P002', 'P029', 'P030', 'P060'].map(id => levels.get(id))).toEqual([1000, 800, 1600, 1200, 2000]);
+    const algebra = data.training!.tracks.find(track => track.id === 'algebra')!;
+    expect(algebra.taskIds.slice(4, 6)).toEqual(['P030', 'P029']);
+    expect(data.insights?.levels.find(level => level.difficulty === 800)?.total).toBe(5);
+    const revised = community.savePlan(alice, { date: plan.date, revision: plan.revision, target: 800, daily: 2 });
+    expect(revised.days.flatMap(day => day.items.map(item => item.taskId))).not.toContain('P001');
+    expect(community.practice(participant(0)).insights?.tracks.find(track => track.id === 'algebra')?.peak).toBe(1600);
+  });
+
+  it('leaves author estimates immutable and excludes self-tests, private checks, competitions and other versions', async () => {
+    const { community, storage, runner } = setup();
+    const task = await contribute(community);
+    community.submitPractice(alice, task);
+    await community.settled();
+    await sampleAttempts(community, task.taskId, 0, 19);
+    const extra = [
+      { contestId: 'C1' },
+      { virtualContestId: 'V1' },
+      { reference: 1 },
+      { interrupted: true },
+      { digest: 'stale' },
+    ];
+    for (const [index, fields] of extra.entries()) {
+      const id = `excluded${index}`;
+      storage.saveRecord(['community', 'submissions', `${id}.json`], {
+        id,
+        taskId: task.taskId,
+        owner: participant(100 + index).key,
+        source: 'private example',
+        status: 'accepted',
+        submittedAt: new Date(clock).toISOString(),
+        practice: { digest: task.digest, ...fields },
+      });
+    }
+    const restarted = new WebCommunity(storage, runner);
+    const problem = () => restarted.practice().problems.find(entry => entry.id === task.taskId)!;
+    expect(problem().calibration).toEqual({ baseline: 800 });
+    restarted.submitPractice(bob, { ...task, proof: 'simp' });
+    await restarted.settled();
+    expect(problem().difficulty).toBe(1000);
+    expect(problem().calibration).toEqual({ baseline: 800, sample: { participants: 20, firstPasses: 0 } });
+    expect(restarted.drafts(alice).drafts[0]?.difficulty).toBe(800);
+    expect(JSON.stringify(problem())).not.toMatch(/private example|private reference|accounts|firstAttempts/u);
+    expect(restarted.practice(bob, false).problems.at(-1)?.calibration).toEqual(problem().calibration);
+  });
+
+  it('applies advanced difficulty limits to contributions, recommendations and weekly plans without affecting ratings', async () => {
+    let now = Date.parse('2026-12-14T02:00:00Z');
+    const service = new WebCommunity(new WebStorage(), fakeRunner().runner, { now: () => now });
+    for (const difficulty of [1800, 2000]) {
+      expect(service.saveDraft(alice, { ...contribution, difficulty }).draft.difficulty).toBe(difficulty);
+    }
+    for (const difficulty of [1900, 2200]) {
+      expect(() => service.saveDraft(alice, { ...contribution, difficulty })).toThrow();
+    }
+    const send = async (taskId: string, proof: string) => {
+      const { digest } = service.practice().problems.find(task => task.id === taskId)!;
+      now++;
+      service.submitPractice(alice, { taskId, digest, proof });
+      await service.settled();
+    };
+    await send('P025', 'trivial');
+    expect(service.practice(alice).training?.next).toEqual({ taskId: 'P026', reason: 'topic' });
+    await send('P032', 'trivial');
+    expect(service.practice(alice).plan?.target).toBe(1800);
+    await send('P045', 'trivial');
+    expect(service.practice(alice).plan?.target).toBe(2000);
+    await send('P059', 'trivial');
+    const { plan, insights } = service.practice(alice);
+    expect(plan?.target).toBe(2000);
+    expect(insights?.levels.slice(-2)).toEqual([
+      { difficulty: 1800, total: 6, attempted: 1, solved: 1 },
+      { difficulty: 2000, total: 6, attempted: 1, solved: 1 },
+    ]);
+    await send('P060', 'simp');
+    const settings = { date: plan!.date, daily: 1 };
+    const lower = service.savePlan(alice, { ...settings, revision: 0, target: 1800 });
+    expect(lower.days.flatMap(day => day.items.map(item => item.taskId))).not.toContain('P060');
+    const upper = service.savePlan(alice, { ...settings, revision: lower.revision, target: 2000 });
+    expect(upper.days[0]?.items[0]).toMatchObject({ taskId: 'P060', kind: 'retry' });
+    expect(service.ratings().players).toEqual([]);
+  });
+
+  it('builds a private weekly plan with a daily limit, a difficulty cap and no duplicate tasks', async () => {
+    const now = Date.parse('2026-12-14T02:00:00Z');
+    const storage = new WebStorage();
+    const service = new WebCommunity(storage, fakeRunner().runner, { now: () => now });
+    const input = { revision: 0, date: '2026-12-14', target: 800, daily: 2 };
+    const request = {
+      path: '/api/community/practice/plan',
+      method: 'POST',
+      actor: alice,
+      writable: true,
+      body: async () => input,
+    };
+    expect(service.practice(alice).plan).toMatchObject({ active: false, revision: 0, target: 1200 });
+    expect(service.practice().plan).toBeUndefined();
+    expect(service.practice(alice, false).plan).toBeUndefined();
+    await expect(handleCommunityRequest(service, { ...request, actor: undefined })).rejects.toMatchObject({
+      status: 401,
+    });
+    await expect(handleCommunityRequest(service, { ...request, viaToken: true })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(handleCommunityRequest(service, { ...request, writable: false })).rejects.toMatchObject({
+      status: 503,
+    });
+    for (const invalid of [
+      { target: 900 },
+      { target: 2200 },
+      { daily: 4 },
+      { daily: 1.5 },
+      { daily: 0 },
+      { taskIds: ['P001'] },
+    ]) {
+      expect(() => service.savePlan(alice, { ...input, ...invalid })).toThrow(/设置无效/u);
+    }
+    const response = await handleCommunityRequest(service, request);
+    const result = service.practice(alice).plan!;
+    expect(response).toEqual({ status: 200, body: result });
+    expect(result).toMatchObject({ active: true, revision: 1, target: 800, daily: 2 });
+    expect(result.days.map(day => day.items.length)).toEqual([2, 2, 2, 0, 0, 0, 0]);
+    const ids = result.days.flatMap(day => day.items.map(item => item.taskId));
+    expect(ids).toEqual(
+      service
+        .practice()
+        .problems.filter(task => task.difficulty === 800)
+        .map(task => task.id),
+    );
+    expect(JSON.stringify(result)).not.toMatch(/owner|digest|source|[abc]{64}/u);
+    expect(service.practice(bob).plan?.active).toBe(false);
+    await expect(handleCommunityRequest(service, request)).rejects.toMatchObject({ status: 409 });
+    expect(new WebCommunity(storage, fakeRunner().runner, { now: () => now }).practice(alice).plan).toEqual(result);
+    expect(service.ratings().players).toEqual([]);
+  });
+
+  it('plans retries, topic reinforcement and spaced review without crediting an early repeat', async () => {
+    let now = Date.parse('2026-12-14T12:00:00Z');
+    const service = new WebCommunity(new WebStorage(), fakeRunner().runner, { now: () => now });
+    const tasks = service.practice().problems;
+    const submit = async (taskId: string, proof: string) => {
+      now++;
+      service.submitPractice(alice, { taskId, digest: tasks.find(task => task.id === taskId)!.digest, proof });
+      await service.settled();
+    };
+    await submit('P004', 'simp');
+    await submit('P004', 'trivial');
+    await submit('P003', 'simp');
+    const plan = () => service.practice(alice).plan!;
+    const result = service.savePlan(alice, { date: plan().date, revision: 0, target: 1200, daily: 2 });
+    expect(result.days[0]?.items).toEqual([
+      { taskId: 'P003', kind: 'retry', state: 'open' },
+      { taskId: 'P008', kind: 'focus', state: 'open' },
+    ]);
+    const review = () => plan().days[1]?.items[0];
+    expect(review()).toEqual({ taskId: 'P004', kind: 'review', state: 'locked' });
+    await submit('P004', 'trivial');
+    expect(review()?.state).toBe('locked');
+    await submit('P003', 'trivial');
+    await submit('P003', 'simp');
+    expect(plan().days[0]?.items[0]?.state).toBe('done');
+    now = Date.parse('2026-12-14T16:00:00Z');
+    expect(review()?.state).toBe('open');
+    await submit('P004', 'trivial');
+    expect(review()?.state).toBe('done');
+    const revised = service.savePlan(alice, { date: plan().date, revision: 1, target: 800, daily: 1 });
+    expect(revised.days[0]).toEqual({
+      date: '2026-12-14',
+      items: [
+        { taskId: 'P003', kind: 'retry', state: 'done' },
+        { taskId: 'P008', kind: 'focus', state: 'open' },
+      ],
+    });
+    expect(revised.days[1]?.items).toEqual([{ taskId: 'P004', kind: 'review', state: 'done' }]);
+    expect(revised.days[2]?.items[0]?.taskId).toBe('P001');
+  });
+
+  it('keeps pending plan tasks stable, skips interrupted checks and rolls weeks at UTC+8 Monday', async () => {
+    let now = Date.parse('2026-12-20T15:59:59.900Z');
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(
+      new WebStorage(),
+      async input => (input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input)),
+      { now: () => now },
+    );
+    const input = { revision: 0, date: '2026-12-20', target: 1000, daily: 3 };
+    const state = () => service.practice(alice).plan!;
+    const initial = service.savePlan(alice, input);
+    expect(initial.days.map(day => day.items.length)).toEqual([0, 0, 0, 0, 0, 0, 3]);
+    const { id: taskId, digest } = service.practice().problems[0]!;
+    service.submitPractice(alice, { taskId, digest, proof: 'simp -- timeout' });
+    expect(state().days[6]!.items[0]!.state).toBe('pending');
+    const edited = service.savePlan(alice, { ...input, revision: 1, daily: 1 });
+    expect(edited.days[6]?.items).toEqual([{ taskId, state: 'pending', kind: 'learn' }]);
+    await service.settled();
+    expect(state().days[6]!.items[0]!.state).toBe('open');
+    service.submitPractice(alice, { taskId, digest, proof: 'trivial' });
+    now += 100;
+    await service.settled();
+    expect(state()).toMatchObject({ date: '2026-12-21', revision: 2, daily: 1, target: 1000, active: false });
+    expect(state().days.flatMap(day => day.items)).toEqual([]);
+    expect(() => service.savePlan(alice, { ...input, revision: 2 })).toThrow(/日期/u);
+    const current = service.savePlan(alice, { ...input, date: state().date, revision: 2, daily: 1 });
+    expect(current.days[0]?.items[0]?.taskId).toBe('P002');
+    expect(current.days.flatMap(day => day.items).some(item => item.taskId === taskId)).toBe(false);
+  });
+
+  it('counts insights from first solves by submission day across UTC+8 midnight and the 30-day boundary', async () => {
+    let now = Date.parse('2026-12-14T15:59:59.999Z');
+    const storage = new WebStorage();
+    const service = new WebCommunity(storage, fakeRunner().runner, { now: () => now });
+    const problems = service.practice().problems;
+    const solve = (taskId: string) =>
+      service.submitPractice(alice, {
+        taskId,
+        digest: problems.find(problem => problem.id === taskId)!.digest,
+        proof: 'trivial',
+      });
+    const insights = () => service.practice(alice).insights!;
+    expect(insights().days).toHaveLength(30);
+    expect(insights().tracks.every(track => !track.attempted && !track.peak && !track.reviewing)).toBe(true);
+    expect(insights().next).toEqual({ taskId: 'P001', reason: 'level' });
+    solve('P001');
+    now++;
+    await service.settled();
+    solve('P001');
+    solve('P002');
+    await service.settled();
+    solve('P003');
+    await service.settled();
+    expect(insights().days.slice(-2)).toEqual([
+      { date: '2026-12-14', added: 1, solved: 1 },
+      { date: '2026-12-15', added: 2, solved: 3 },
+    ]);
+    expect(insights().levels).toHaveLength(7);
+    expect(insights().levels.slice(0, 2)).toEqual([
+      { difficulty: 800, total: 6, attempted: 2, solved: 2 },
+      { difficulty: 1000, total: 12, attempted: 1, solved: 1 },
+    ]);
+    expect(insights().tracks[0]).toMatchObject({ id: 'logic', total: 8, attempted: 2, solved: 2, peak: 800 });
+    now += 29 * 86_400_000;
+    expect(insights().days[0]).toEqual({ date: '2026-12-15', added: 2, solved: 3 });
+    now += 86_400_000;
+    expect(insights().days.every(day => day.added === 0 && day.solved === 3)).toBe(true);
+    const restarted = new WebCommunity(storage, fakeRunner().runner, { now: () => now });
+    expect(restarted.practice(alice).insights).toEqual(insights());
+    expect(service.ratings().players).toEqual([]);
+  });
+
+  it('prioritizes retry, due and reinforcement in insights, skipping pending and interrupted checks', async () => {
+    let now = clock;
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(
+      new WebStorage(),
+      async input => (input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input)),
+      { now: () => now },
+    );
+    const insights = () => service.practice(alice).insights!;
+    const problems = service.practice().problems;
+    const send = (taskId: string, proof: string) => {
+      now++;
+      service.submitPractice(alice, { taskId, digest: problems.find(problem => problem.id === taskId)!.digest, proof });
+    };
+    send('P001', 'simp -- timeout');
+    expect(insights().next?.taskId).not.toBe('P001');
+    await service.settled();
+    expect(insights().tracks[0]).toMatchObject({ attempted: 0, failures: 0, reviewing: 0, due: 0 });
+    send('P004', 'simp');
+    await service.settled();
+    expect(insights().tracks[1]).toMatchObject({ attempted: 1, solved: 0, failures: 1, reviewing: 1, due: 1 });
+    expect(insights().next).toEqual({ taskId: 'P004', reason: 'retry' });
+    send('P004', 'trivial');
+    expect(insights().next?.taskId).not.toBe('P004');
+    await service.settled();
+    send('P001', 'trivial');
+    await service.settled();
+    expect(insights().tracks[1]).toMatchObject({ attempted: 1, solved: 1, failures: 1, reviewing: 1, due: 0 });
+    expect(insights().next).toEqual({ taskId: 'P008', reason: 'reinforce' });
+    now += 86_400_000;
+    expect(insights().next).toEqual({ taskId: 'P004', reason: 'due' });
+    send('P001', 'simp');
+    await service.settled();
+    expect(insights().next).toEqual({ taskId: 'P001', reason: 'retry' });
+    expect(insights().days.at(-1)).toMatchObject({ solved: 2, added: 0 });
+    send('P001', 'trivial');
+    expect(insights().next).toEqual({ taskId: 'P004', reason: 'due' });
+    await service.settled();
+  });
+
+  it('keeps insights private and independent of featured submissions, withdrawals and author tests', async () => {
+    const { community } = setup();
+    const empty = community.practice(alice).insights!;
+    const problem = await contribute(community);
+    community.moderate(admin, problem.taskId, 'feature', { featured: true });
+    community.submitPractice(alice, { ...problem, proof: 'simp' });
+    community.submitPractice(bob, { ...problem, proof: 'simp' });
+    await community.settled();
+    expect(community.practice(alice).insights).toEqual(empty);
+    expect(community.practice(bob).insights).toEqual(empty);
+    community.submitPractice(bob, problem);
+    await community.settled();
+    expect(community.practice(bob).insights).toEqual(empty);
+    community.moderate(admin, problem.taskId, 'withdraw', {});
+    expect(community.practice(bob).insights).toEqual(empty);
+    const { id: taskId, digest } = community.practice().problems[0]!;
+    community.submitPractice(bob, { taskId, digest, proof: 'simp -- private' });
+    await community.settled();
+    expect(community.practice(alice).insights).toEqual(empty);
+    expect(community.practice().insights).toBeUndefined();
+    const route = {
+      method: 'GET',
+      path: '/api/community/practice',
+      actor: bob,
+      writable: false,
+      body: async () => ({}),
+    };
+    const token = await handleCommunityRequest(community, { ...route, viaToken: true });
+    expect(token.body).not.toHaveProperty('insights');
+    const personal = community.practice(bob).insights;
+    expect(personal?.next).toEqual({ taskId, reason: 'retry' });
+    expect(JSON.stringify(personal)).not.toMatch(/private|simp|digest|P1001|owner|[abc]{64}/u);
+    await expect(handleCommunityRequest(community, route)).resolves.toMatchObject({ body: { insights: personal } });
+  });
+
+  it('schedules reviews by submission day at UTC+8 and reopens mastered problems without undoing solves', async () => {
+    let now = Date.parse('2026-12-14T15:59:59.980Z');
+    const storage = new WebStorage();
+    const service = new WebCommunity(storage, fakeRunner().runner, { now: () => now });
+    const { id: taskId, digest } = service.practice().problems[0]!;
+    const send = (proof: string) => service.submitPractice(alice, { taskId, digest, proof });
+    const review = () => service.practice(alice).review!.items[0];
+    send('simp');
+    await service.settled();
+    expect(review()).toMatchObject({
+      state: 'retry',
+      failures: 1,
+      completed: 0,
+      lastFailure: { taskId, reason: 'simp made no progress' },
+    });
+    expect(review()?.lastFailure).toEqual(service.practice(alice).attempts[0]);
+    now += 19;
+    send('trivial');
+    now++;
+    await service.settled();
+    expect(review()).toMatchObject({ state: 'due', nextDate: '2026-12-15', completed: 0 });
+    send('trivial');
+    await service.settled();
+    expect(review()).toMatchObject({ state: 'scheduled', nextDate: '2026-12-18', completed: 1 });
+    now += 86_400_000;
+    send('trivial');
+    await service.settled();
+    expect(review()).toMatchObject({ state: 'scheduled', nextDate: '2026-12-18', completed: 1 });
+    now += 2 * 86_400_000;
+    expect(review()?.state).toBe('due');
+    send('trivial');
+    await service.settled();
+    expect(review()).toMatchObject({ state: 'scheduled', nextDate: '2026-12-25', completed: 2 });
+    now += 8 * 86_400_000;
+    send('trivial');
+    await service.settled();
+    expect(review()).toMatchObject({ state: 'mastered', completed: 3 });
+    expect(service.practice(alice).insights?.tracks[0]).toMatchObject({ reviewing: 0, due: 0, failures: 1 });
+    expect(review()?.nextDate).toBeUndefined();
+    const resumed = new WebCommunity(storage, fakeRunner().runner, { now: () => now });
+    expect(resumed.practice(alice).review).toEqual(service.practice(alice).review);
+    now++;
+    resumed.submitPractice(alice, { taskId, digest, proof: 'simp' });
+    await resumed.settled();
+    expect(resumed.practice(alice).review?.items[0]).toMatchObject({ state: 'retry', failures: 2, completed: 0 });
+    expect(resumed.practice(alice).problems[0]).toMatchObject({ solvers: 1, solved: true });
+    expect(resumed.ratings().players).toEqual([]);
+  });
+
+  it('ranks private review work by failures and difficulty beyond the latest 50 submissions', async () => {
+    let now = clock;
+    const service = new WebCommunity(new WebStorage(), fakeRunner().runner, { now: () => now });
+    const problems = service.practice().problems;
+    const send = async (taskId: string, proof: string) => {
+      const { digest } = problems.find(problem => problem.id === taskId)!;
+      now += 240_000;
+      service.submitPractice(alice, { taskId, digest, proof });
+      await service.settled();
+    };
+    for (const id of ['P003', 'P001', 'P024', 'P024']) await send(id, 'simp');
+    for (let index = 0; index < 51; index++) await send('P002', 'trivial');
+    const result = service.practice(alice);
+    expect(result.attempts).toHaveLength(50);
+    expect(result.attempts.every(item => item.taskId === 'P002')).toBe(true);
+    expect(result.insights?.days.at(-1)?.solved).toBe(1);
+    expect(result.insights?.tracks[0]).toMatchObject({ attempted: 2, solved: 1, due: 1 });
+    expect(result.insights?.next).toEqual({ taskId: 'P024', reason: 'retry' });
+    expect(result.review?.items.map(item => item.lastFailure.taskId)).toEqual(['P024', 'P001', 'P003']);
+    expect(result.review?.items[0]).toMatchObject({ failures: 2, lastFailure: { reason: 'simp made no progress' } });
+    expect(JSON.stringify(result.review)).not.toMatch(/"source"|"owner"|"digest"|trivial/u);
+    expect(service.practice(bob).review?.items).toEqual([]);
+    expect(service.practice().review?.items).toEqual([]);
+    const route = {
+      method: 'GET',
+      path: '/api/community/practice',
+      actor: alice,
+      writable: false,
+      body: async () => ({}),
+    };
+    const token = await handleCommunityRequest(service, { ...route, viaToken: true });
+    expect(JSON.stringify(token.body)).not.toContain('"review"');
+    await expect(handleCommunityRequest(service, route)).resolves.toMatchObject({ body: { review: result.review } });
+  });
+
+  it('keeps interrupted checks, reference proofs, author tests and withdrawn goals out of review', async () => {
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(new WebStorage(), async input =>
+      input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input),
+    );
+    service.setProfile(alice, { handle: 'alice' });
+    const problem = await contribute(service);
+    service.submitPractice(alice, { ...problem, proof: 'simp' });
+    service.submitPractice(bob, { ...problem, proof: 'simp -- timeout' });
+    await service.settled();
+    expect(service.practice(alice).review?.items).toEqual([]);
+    expect(service.practice(bob).review?.items).toEqual([]);
+    service.submitPractice(bob, { ...problem, proof: 'simp' });
+    await service.settled();
+    expect(service.practice(bob).review?.items).toMatchObject([{ state: 'retry', failures: 1 }]);
+    service.moderate(alice, problem.taskId, 'withdraw', {});
+    expect(service.practice(bob).review?.items).toEqual([]);
+  });
+
+  it('admits official failures after release but never virtual attempts into review', async () => {
+    let now = clock;
+    const service = new WebCommunity(new WebStorage(), fakeRunner().runner, { now: () => now });
+    service.setProfile(alice, { handle: 'alice' });
+    const { id } = await round(service, now + 60_000);
+    now += 60_000;
+    const { id: taskId, digest } = service.contest(id, alice).problems[0]!;
+    const attempt = { taskId, digest, proof: 'simp' };
+    const insights = service.practice(alice).insights;
+    service.submitContest(alice, id, attempt);
+    await service.settled();
+    expect(service.practice(alice).review?.items).toEqual([]);
+    expect(service.practice(alice).insights).toEqual(insights);
+    now += 3_600_000;
+    const released = service.practice(alice).review;
+    expect(released?.items).toMatchObject([{ failures: 1, lastFailure: { taskId } }]);
+    service.startVirtual(alice, id, { confirmed: true });
+    service.submitVirtual(alice, id, { ...attempt, proof: 'trivial' });
+    await service.settled();
+    expect(service.practice(alice).review).toEqual(released);
+    expect(service.practice(alice).insights).toEqual(insights);
+  });
+
+  it('prioritizes failed work and then the same topic, skipping pending, solved and interrupted checks', async () => {
+    let now = clock;
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(
+      new WebStorage(),
+      async input => (input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input)),
+      { now: () => now },
+    );
+    const attempt = (taskId: string, proof: string) => {
+      now++;
+      const problem = service.practice().problems.find(item => item.id === taskId)!;
+      service.submitPractice(alice, { taskId, proof, digest: problem.digest });
+    };
+    const next = () => service.practice(alice).training?.next;
+    attempt('P004', 'simp');
+    await service.settled();
+    expect(next()).toEqual({ taskId: 'P004', reason: 'resume' });
+    attempt('P005', 'simp -- timeout');
+    await service.settled();
+    expect(next()?.taskId).toBe('P004');
+    attempt('P004', 'trivial');
+    expect(next()?.taskId).not.toBe('P004');
+    await service.settled();
+    expect(next()).toEqual({ taskId: 'P008', reason: 'topic' });
+    attempt('P004', 'simp');
+    await service.settled();
+    expect(next()?.taskId).toBe('P008');
+    attempt('P008', 'trivial');
+    await service.settled();
+    expect(next()).toEqual({ taskId: 'P001', reason: 'level' });
+    expect(service.practice(bob).training?.stats?.streak).toBe(0);
+    expect(service.practice(alice).training?.stats?.days.at(-1)?.solved).toBe(2);
+    expect(service.ratings().players).toEqual([]);
+  });
+
+  it('rotates daily across 60 exercises at UTC+8 midnight, crediting delayed checks to the submission day', async () => {
+    let now = Date.parse('2026-12-14T15:59:59.990Z');
+    const storage = new WebStorage();
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(storage, runner, { now: () => now });
+    const challenge = () => service.practice(alice).training!;
+    const solve = (taskId: string) => {
+      const { digest } = service.practice().problems.find(item => item.id === taskId)!;
+      service.submitPractice(alice, { taskId, digest, proof: 'trivial' });
+    };
+    const first = challenge();
+    expect(first.date).toBe('2026-12-14');
+    expect(first.daily).toBe(service.practice().training?.daily);
+    solve(first.daily);
+    await service.settled();
+    expect(challenge().stats?.dailyCompleted).toBe(true);
+    solve(first.daily);
+    await service.settled();
+    expect(challenge().stats?.days.at(-1)?.solved).toBe(1);
+    const tomorrow = service.practice().problems.find(problem => problem.id !== first.daily)!;
+    solve(tomorrow.id);
+    now += 10;
+    await service.settled();
+    expect(challenge()).toMatchObject({ date: '2026-12-15', stats: { streak: 1, dailyCompleted: false } });
+    expect(challenge().stats?.days.slice(-2)).toEqual([
+      { date: '2026-12-14', solved: 2 },
+      { date: '2026-12-15', solved: 0 },
+    ]);
+    const seen = new Set([first.daily]);
+    solve(challenge().daily);
+    await service.settled();
+    expect(challenge().stats?.streak).toBe(2);
+    expect(new WebCommunity(storage, runner, { now: () => now }).practice(alice).training).toEqual(challenge());
+    for (let index = 1; index < 60; index++) {
+      seen.add(challenge().daily);
+      now += 86_400_000;
+    }
+    expect(seen.size).toBe(60);
+    expect(challenge().daily).toBe(first.daily);
+    expect(challenge().stats).toMatchObject({ dailyCompleted: false, streak: 0 });
+    expect(challenge().stats?.days.map(day => day.solved)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    solve(first.daily);
+    await service.settled();
+    expect(challenge().stats).toMatchObject({ dailyCompleted: true, streak: 1 });
+    expect(service.practice().problems.find(problem => problem.id === first.daily)?.solvers).toBe(1);
+  });
+
+  it('keeps member links stable and includes only public contributions, never raw profile or submission data', async () => {
+    const { community, storage, runner } = setup();
+    const id = community.practice(alice).memberId!;
+    expect(id).toMatch(/^[a-f0-9]{24}$/u);
+    expect(community.practice().memberId).toBeUndefined();
+    expect(community.practice(admin).memberId).toBeUndefined();
+    const { token } = community.issueToken(alice);
+    const { taskId, digest } = await contribute(community);
+    community.saveDraft(alice, { ...contribution, title: 'secret draft' });
+    community.interact(alice, taskId, { action: 'post', kind: 'solution', digest, body: 'spoiler answer' });
+    community.interact(alice, taskId, { action: 'bookmark', digest, enabled: true });
+    expect(community.practice().problems.at(-1)?.contribution?.authorId).toBe(id);
+    expect(community.memberProfile(id)).toEqual({
+      id,
+      name: 'alice',
+      mine: false,
+      published: [taskId],
+      contributions: { published: 1, discussions: 0, solutions: 1, likes: 0 },
+    });
+    community.setProfile(alice, { handle: 'alice_new' });
+    const replay = new WebCommunity(storage, runner);
+    expect(replay.practice(alice).memberId).toBe(id);
+    const publicView = replay.memberProfile(id, bob);
+    expect(publicView).toMatchObject({ name: 'alice_new', mine: false, published: [taskId] });
+    for (const hidden of [
+      alice.key,
+      bob.key,
+      token,
+      'tokenDigest',
+      'spoiler answer',
+      'secret draft',
+      'private reference',
+      'bookmarks',
+      'drafts',
+      'attempts',
+      'review',
+      'plan',
+      'insights',
+    ])
+      expect(JSON.stringify(publicView)).not.toContain(hidden);
+    replay.moderate(alice, taskId, 'withdraw', {});
+    expect(replay.memberProfile(id)).toMatchObject({ published: [], contributions: { published: 0, solutions: 0 } });
+  });
+
+  it('keeps follows private, stable across renames and restarts, and idempotent in both directions', async () => {
+    const { community, storage, runner } = setup();
+    const id = community.practice(alice).memberId!;
+    const path = `/api/community/members/${id}`;
+    const read = {
+      method: 'GET',
+      path: '/api/community/following',
+      actor: bob,
+      writable: false,
+      body: async () => ({}),
+    };
+    const write = {
+      method: 'POST',
+      path: `${path}/follow`,
+      actor: bob,
+      writable: true,
+      body: async () => ({ following: true }),
+    };
+    for (const request of [read, write]) {
+      await expect(handleCommunityRequest(community, { ...request, actor: undefined })).rejects.toMatchObject({
+        status: 401,
+      });
+      await expect(handleCommunityRequest(community, { ...request, viaToken: true })).rejects.toMatchObject({
+        status: 403,
+      });
+    }
+    await expect(handleCommunityRequest(community, { ...write, writable: false })).rejects.toMatchObject({
+      status: 503,
+    });
+    await expect(handleCommunityRequest(community, { ...write, actor: alice })).rejects.toMatchObject({ status: 400 });
+    await expect(
+      handleCommunityRequest(community, { ...write, path: `/api/community/members/${'0'.repeat(24)}/follow` }),
+    ).rejects.toMatchObject({ status: 404 });
+    for (const body of [{ following: 1 }, { following: true, owner: alice.key }, {}]) {
+      await expect(handleCommunityRequest(community, { ...write, body: async () => body })).rejects.toMatchObject({
+        status: 400,
+      });
+    }
+    await handleCommunityRequest(community, write);
+    await handleCommunityRequest(community, write);
+    community.setProfile(alice, { handle: 'alice_new' });
+    const replay = new WebCommunity(storage, runner);
+    const empty = { members: [], activity: [], players: [] };
+    expect((await handleCommunityRequest(replay, read)).body).toEqual({
+      ...empty,
+      members: [{ id, name: 'alice_new' }],
+    });
+    expect(replay.following(alice)).toEqual(empty);
+    expect(replay.following(admin)).toEqual(empty);
+    expect(replay.memberProfile(id, bob).following).toBe(true);
+    expect(replay.memberProfile(id, admin).following).toBe(false);
+    expect(replay.memberProfile(id)).not.toHaveProperty('following');
+    expect((await handleCommunityRequest(replay, { ...read, path, viaToken: true })).body).not.toHaveProperty(
+      'following',
+    );
+    replay.setFollowing(bob, id, { following: false });
+    replay.setFollowing(bob, id, { following: false });
+    expect(replay.following(bob)).toEqual(empty);
+  });
+
+  it('projects only current publications and root solution links, without replies, private work or deleted content', async () => {
+    const { community } = setup();
+    const authorId = community.practice(alice).memberId!;
+    community.setFollowing(bob, authorId, { following: true });
+    const { taskId, digest } = await contribute(community);
+    community.saveDraft(alice, { ...contribution, title: 'Private draft' });
+    const post = { action: 'post', kind: 'solution', digest, body: 'Private answer' };
+    const feed = () => community.following(bob).activity;
+    const publication = { kind: 'problem', taskId, authorId, createdAt: new Date(clock).toISOString() };
+    clock += 1000;
+    community.interact(alice, taskId, post);
+    const postId = community.discussion(taskId).posts[0]!.id;
+    community.interact(alice, taskId, { ...post, parentId: postId });
+    community.interact(alice, taskId, { ...post, kind: 'discussion' });
+    expect(feed()).toEqual([
+      { kind: 'solution', taskId, authorId, postId, createdAt: new Date(clock).toISOString() },
+      publication,
+    ]);
+    community.interact(alice, taskId, { action: 'delete', digest, id: postId });
+    expect(feed()).toEqual([publication]);
+    community.interact(alice, taskId, post);
+    community.moderate(alice, taskId, 'withdraw', {});
+    expect(feed()).toEqual([]);
+  });
+
+  it('ranks the viewer and followed players locally, preserves ties and only shows settled results of others', async () => {
+    let now = clock;
+    const service = new WebCommunity(new WebStorage(), fakeRunner().runner, { now: () => now });
+    const other = { key: 'd'.repeat(64) };
+    service.setProfile(admin, { handle: 'host' });
+    service.setProfile(alice, { handle: 'alice' });
+    service.setProfile(bob, { handle: 'bob' });
+    service.setProfile(other, { handle: 'other' });
+    const authorId = service.practice(alice).memberId!;
+    service.setFollowing(bob, authorId, { following: true });
+    service.setFollowing(bob, service.practice(admin).memberId!, { following: true });
+    const contest = await ratedRound(service, now + 1000, 51);
+    now += 1000;
+    contest.send(other);
+    contest.send(alice, 'wrong');
+    contest.send(bob, 'wrong');
+    await service.settled();
+    expect(service.following(bob)).toMatchObject({ players: [], activity: [] });
+    now += 900000;
+    const result = service.following(bob);
+    expect(result.members).toHaveLength(2);
+    expect(result.players).toMatchObject([
+      { name: 'alice', rank: 1, mine: false },
+      { name: 'bob', rank: 1, mine: true },
+    ]);
+    expect(result.activity.filter(event => event.kind === 'contest')).toMatchObject([
+      { authorId, contest: { id: contest.id, rank: 2, participants: 3, delta: -16, after: 1184 } },
+    ]);
+    expect(service.ratings().players.map(player => player.rank)).toEqual([1, 2, 2]);
+    service.setFollowing(bob, authorId, { following: false });
+    expect(service.following(bob).players).toMatchObject([{ name: 'bob', rank: 1 }]);
+    expect(service.following(bob).activity.every(item => item.authorId !== authorId)).toBe(true);
+  });
+
+  it('requires the owner to opt in before sharing current training solves and allows revoking visibility', async () => {
+    const { community, storage, runner } = setup();
+    const { memberId: id, problems } = community.practice(alice);
+    const path = `/api/community/members/${id}`;
+    const get = { method: 'GET', path, writable: false, body: async () => ({}) };
+    const request = {
+      method: 'POST',
+      path: `${path}/visibility`,
+      actor: alice,
+      writable: true,
+      body: async () => ({ showSolved: true }),
+    };
+    await expect(
+      handleCommunityRequest(community, { ...get, path: `/api/community/members/${'0'.repeat(24)}` }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(handleCommunityRequest(community, { ...request, actor: undefined })).rejects.toMatchObject({
+      status: 401,
+    });
+    for (const other of [{ actor: bob }, { actor: admin }, { viaToken: true }])
+      await expect(handleCommunityRequest(community, { ...request, ...other })).rejects.toMatchObject({ status: 403 });
+    await expect(handleCommunityRequest(community, { ...request, writable: false })).rejects.toMatchObject({
+      status: 503,
+    });
+    for (const body of [{ showSolved: 'yes' }, { showSolved: true, owner: bob.key }, {}])
+      await expect(handleCommunityRequest(community, { ...request, body: async () => body })).rejects.toMatchObject({
+        status: 400,
+      });
+    const task = await contribute(community, bob);
+    community.submitPractice(alice, task);
+    await community.settled();
+    for (const problem of [problems[0]!, problems[0]!, problems[1]!, problems[34]!]) {
+      community.submitPractice(alice, {
+        taskId: problem.id,
+        digest: problem.digest,
+        proof: problem.id === 'P002' ? 'simp' : 'trivial',
+      });
+      await community.settled();
+    }
+    expect(community.memberProfile(id!, alice).solved).toBeUndefined();
+    expect(community.standings().all[0]?.playerId).toEqual(id);
+    const token = community.issueToken(alice).token;
+    await expect(handleCommunityRequest(community, request)).resolves.toMatchObject({
+      body: { mine: true, solved: ['P001', 'P035'] },
+    });
+    expect(community.actorForToken(token)).toEqual(alice);
+    const replay = new WebCommunity(storage, runner);
+    await expect(handleCommunityRequest(replay, get)).resolves.toMatchObject({
+      body: { mine: false, solved: ['P001', 'P035'] },
+    });
+    await expect(handleCommunityRequest(replay, { ...get, actor: alice, viaToken: true })).resolves.toMatchObject({
+      body: { mine: false, solved: ['P001', 'P035'] },
+    });
+    await handleCommunityRequest(replay, { ...request, body: async () => ({ showSolved: false }) });
+    expect(replay.memberProfile(id!)).not.toHaveProperty('solved');
+    expect(replay.practice(alice).problems[0]?.solved).toBe(true);
+    expect(replay.ratings().players).toEqual([]);
+  });
+
+  it('builds a public seven-day feed without private or spoiler content, grouping contributors by problem', async () => {
+    let now = clock;
+    const service = new WebCommunity(new WebStorage(), fakeRunner().runner, { now: () => now });
+    service.setProfile(alice, { handle: 'alice' });
+    service.setProfile(bob, { handle: 'bob' });
+    service.saveDraft(alice, { ...contribution, title: 'hidden title' });
+    expect(service.home()).toEqual({ activity: [], hot: [], contributors: [], contests: [] });
+    const problem = await contribute(service);
+    const { taskId, digest } = problem;
+    service.submitPractice(alice, problem);
+    service.submitPractice(bob, { ...problem, proof: 'trivial -- secret attempt' });
+    await service.settled();
+    now++;
+    const solution = { action: 'post', kind: 'solution', digest, body: 'spoiler solution' };
+    const root = service.interact(alice, taskId, solution).posts[0]!;
+    now++;
+    service.interact(bob, taskId, { ...solution, parentId: root.id, body: 'spoiler reply' });
+    service.interact(bob, taskId, { action: 'report', id: root.id, digest });
+    service.interact(bob, taskId, { action: 'bookmark', digest, enabled: true });
+    service.setProfile(bob, { handle: 'robert' });
+    const route = { method: 'GET', path: '/api/community/practice/home', writable: false, body: async () => ({}) };
+    const home = service.home();
+    for (const actor of [undefined, admin, bob]) {
+      await expect(handleCommunityRequest(service, { ...route, actor })).resolves.toEqual({ status: 200, body: home });
+    }
+    expect(home).toMatchObject({
+      activity: [
+        { kind: 'solution', reply: true, author: 'robert' },
+        { kind: 'solution', postId: root.id, reply: false, author: 'alice' },
+        { kind: 'problem', taskId, author: 'alice' },
+      ],
+      contributors: [
+        { name: 'alice', problems: 1 },
+        { name: 'robert', problems: 1 },
+      ],
+      hot: [{ taskId, solvers: 1 }],
+    });
+    for (const text of [
+      alice.key,
+      bob.key,
+      'hidden title',
+      'private reference',
+      'secret attempt',
+      'spoiler',
+      'report',
+      'bookmark',
+      'digest',
+    ])
+      expect(JSON.stringify(home)).not.toContain(text);
+    now = clock + 7 * 86_400_000;
+    expect(service.home().hot).toHaveLength(1);
+    now++;
+    service.submitPractice(bob, problem);
+    await service.settled();
+    expect(service.home().activity).toHaveLength(2);
+    expect(service.home().hot).toEqual([]);
+    service.interact(alice, taskId, { action: 'delete', digest, id: root.id });
+    expect(service.home().activity).toMatchObject([{ reply: true }]);
+    service.moderate(alice, taskId, 'withdraw', {});
+    expect(service.home()).toEqual({ activity: [], hot: [], contributors: [], contests: [] });
+  });
+
+  it('limits each feed category independently and orders ties consistently across restarts', async () => {
+    const { community, storage, runner } = setup();
+    const { taskId, digest } = await contribute(community);
+    const post = { action: 'post', kind: 'discussion', body: 'question', digest };
+    for (let index = 0; index < 11; index++) community.interact(bob, taskId, post);
+    const home = community.home();
+    expect(home.activity.filter(item => item.kind === 'discussion')).toHaveLength(10);
+    expect(home.activity).toHaveLength(11);
+    expect(new WebCommunity(storage, runner, { now: () => clock }).home()).toEqual(home);
+  });
+
+  it('persists private notification reads, ignores self replies and deduplicates likes including undo', async () => {
+    const { community, storage, runner } = setup();
+    const { taskId, digest } = await contribute(community);
+    const post = { action: 'post', kind: 'solution', body: 'spoiler', digest };
+    const { id } = community.interact(alice, taskId, post).posts[0]!;
+    const reply = { ...post, parentId: id, body: 'reply text' };
+    community.interact(alice, taskId, reply);
+    const like = { action: 'like', id, digest, enabled: true };
+    community.interact(bob, taskId, like);
+    community.interact(bob, taskId, like);
+    const first = community.notifications(alice);
+    expect(first).toMatchObject({
+      unread: 1,
+      items: [{ kind: 'like', postId: id, postKind: 'solution', read: false }],
+    });
+    const ids = first.items.map(item => item.id);
+    const replyId = community.interact(bob, taskId, reply).posts.find(item => item.author === 'bob')!.id;
+    const route = {
+      method: 'POST',
+      path: '/api/community/practice/notifications',
+      writable: true,
+      body: async () => ({ ids }),
+    };
+    await expect(handleCommunityRequest(community, { ...route, actor: bob })).resolves.toMatchObject({
+      body: { unread: 0, items: [] },
+    });
+    expect(community.notifications(alice).unread).toBe(2);
+    await expect(handleCommunityRequest(community, { ...route, actor: alice })).resolves.toMatchObject({
+      body: { unread: 1 },
+    });
+    const resumed = new WebCommunity(storage, runner, { now: () => clock });
+    resumed.setProfile(bob, { handle: 'robert' });
+    const inbox = resumed.notifications(alice);
+    expect(inbox).toMatchObject({
+      unread: 1,
+      items: [
+        { kind: 'reply', postId: replyId, author: 'robert', read: false },
+        { kind: 'like', postId: id, author: 'robert', read: true },
+      ],
+    });
+    for (const text of [alice.key, bob.key, 'spoiler', 'reply text', 'private reference', digest])
+      expect(JSON.stringify(inbox)).not.toContain(text);
+    resumed.interact(bob, taskId, { ...like, enabled: false });
+    expect(resumed.notifications(alice).items).toHaveLength(1);
+    resumed.interact(bob, taskId, like);
+    expect(resumed.notifications(alice)).toEqual(inbox);
+    expect(
+      resumed.notifications(
+        alice,
+        inbox.items.map(item => item.id),
+      ).unread,
+    ).toBe(0);
+    resumed.interact(bob, taskId, { action: 'delete', id: replyId, digest });
+    expect(resumed.notifications(alice).items).toHaveLength(1);
+    resumed.interact(bob, taskId, reply);
+    resumed.interact(alice, taskId, { action: 'delete', id, digest });
+    expect(resumed.notifications(alice)).toEqual({ items: [], unread: 0 });
+    const another = resumed.interact(alice, taskId, post).posts.find(item => item.body && !item.parentId)!;
+    resumed.interact(bob, taskId, { ...like, id: another.id });
+    expect(resumed.notifications(alice).unread).toBe(1);
+    resumed.moderate(alice, taskId, 'withdraw', {});
+    expect(resumed.notifications(alice)).toEqual({ items: [], unread: 0 });
+  });
+
+  it('restricts the inbox to its browser session and only accepts explicit read IDs', async () => {
+    const { community } = setup();
+    const route = {
+      method: 'POST',
+      path: '/api/community/practice/notifications',
+      writable: true,
+      body: async () => ({ all: true }),
+    };
+    for (const method of ['GET', 'POST']) {
+      await expect(handleCommunityRequest(community, { ...route, method })).rejects.toMatchObject({ status: 401 });
+      await expect(
+        handleCommunityRequest(community, { ...route, method, actor: admin, viaToken: true }),
+      ).rejects.toMatchObject({ status: 403 });
+    }
+    await expect(handleCommunityRequest(community, { ...route, actor: alice })).rejects.toMatchObject({ status: 400 });
+    await expect(handleCommunityRequest(community, { ...route, actor: alice, writable: false })).rejects.toMatchObject({
+      status: 503,
+    });
+    await expect(
+      handleCommunityRequest(community, { ...route, method: 'GET', actor: alice, writable: false }),
+    ).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('keeps discussion separate from proofs and restricts solutions to the author and solvers', async () => {
+    const { community, storage, runner } = setup();
+    const { taskId, digest } = await contribute(community);
+    const solution = { action: 'post', kind: 'solution', digest, body: 'Try a constructor.' };
+    expect(() => community.interact(bob, taskId, solution)).toThrow(/出题人/u);
+    expect(() => community.interact(alice, taskId, { ...solution, digest: 'old' })).toThrow(/版本/u);
+    expect(() => community.interact(alice, taskId, { ...solution, body: ' ' })).toThrow(/无效/u);
+    expect(() => community.interact(alice, taskId, { ...solution, body: 'x'.repeat(6001) })).toThrow(/无效/u);
+    const root = community.interact(alice, taskId, solution).posts[0]!;
+    const reply = { ...solution, parentId: root.id, body: 'Thank you.' };
+    expect(() => community.interact(bob, taskId, { ...reply, kind: 'discussion' })).toThrow(/原帖/u);
+    const child = community.interact(bob, taskId, reply).posts.find(item => item.parentId)!;
+    expect(() => community.interact(alice, taskId, { ...reply, parentId: child.id })).toThrow(/原帖/u);
+    community.submitPractice(bob, { taskId, digest, proof: 'trivial -- my secret proof' });
+    await community.settled();
+    community.interact(bob, taskId, { ...solution, body: 'Another approach.' });
+    const resumed = new WebCommunity(storage, runner);
+    expect(resumed.library(bob).counts).toEqual({ published: 0, solutions: 1, discussions: 1, likes: 0 });
+    const publicThread = resumed.discussion(taskId);
+    expect(publicThread.posts).toHaveLength(3);
+    for (const text of [alice.key, bob.key, 'private reference', 'my secret proof', 'theorem solution'])
+      expect(JSON.stringify(publicThread)).not.toContain(text);
+    expect(resumed.ratings().players).toEqual([]);
+    expect(resumed.overview().activity).toEqual([]);
+    expect(resumed.practice().problems.at(-1)?.solvers).toBe(1);
+  });
+
+  it('deduplicates reactions and private saves, retains replies on removal and hides withdrawn threads', async () => {
+    const { community } = setup();
+    const { taskId, digest } = await contribute(community);
+    const post = { action: 'post', kind: 'discussion', body: 'A question', digest };
+    const { id } = community.interact(bob, taskId, post).posts[0]!;
+    const like = { action: 'like', id, digest, enabled: true };
+    const mark = { action: 'bookmark', digest, enabled: true };
+    expect(() => community.interact(bob, taskId, like)).toThrow(/自己/u);
+    for (let index = 0; index < 2; index++) {
+      community.interact(alice, taskId, like);
+      community.interact(alice, taskId, mark);
+      community.interact(alice, taskId, { action: 'report', id, digest });
+    }
+    expect(community.library(bob)).toMatchObject({ bookmarks: [], counts: { likes: 1, discussions: 1 } });
+    expect(community.library(alice).bookmarks).toEqual([taskId]);
+    expect(community.discussion(taskId).bookmarked).toBe(false);
+    expect(community.discussion(taskId, bob).posts[0]?.reports).toBeUndefined();
+    expect(community.discussion(taskId, admin).posts[0]?.reports).toBe(1);
+    community.setProfile(bob, { handle: 'renamed' });
+    expect(community.discussion(taskId).posts[0]?.author).toBe('renamed');
+    community.interact(alice, taskId, { ...like, enabled: false });
+    community.interact(alice, taskId, { ...mark, enabled: false });
+    expect(community.library(alice).bookmarks).toEqual([]);
+    expect(community.library(bob).counts.likes).toBe(0);
+    const remove = { action: 'delete', id, digest };
+    expect(() => community.interact(alice, taskId, remove)).toThrow(/无权/u);
+    community.interact(alice, taskId, { ...post, parentId: id, body: 'A reply' });
+    const deleted = community.interact(admin, taskId, remove);
+    expect(deleted.posts.find(item => item.id === id)).toMatchObject({ body: '', author: '' });
+    expect(deleted.posts.find(item => item.parentId === id)?.body).toBe('A reply');
+    expect(() => community.interact(alice, taskId, like)).toThrow(/已删除/u);
+    expect(community.library(bob).posts).toEqual([]);
+    community.interact(bob, taskId, mark);
+    community.moderate(alice, taskId, 'withdraw', {});
+    expect(() => community.discussion(taskId)).toThrow(/不存在/u);
+    expect(() => community.interact(alice, taskId, post)).toThrow(/不存在/u);
+    expect(community.library(bob).bookmarks).toEqual([]);
+    expect(community.library(alice).counts).toEqual({ discussions: 0, published: 0, solutions: 0, likes: 0 });
+  });
+
+  it('requires a browser session for private records and writes, enforcing profile and rolling post limits', async () => {
+    const { community } = setup();
+    const { id, digest } = community.practice().problems[0]!;
+    const post = { action: 'post', kind: 'discussion', body: 'A question', digest };
+    const route = {
+      method: 'POST',
+      path: `/api/community/practice/${id}/discussion`,
+      body: async () => post,
+      writable: true,
+    };
+    await expect(handleCommunityRequest(community, route)).rejects.toMatchObject({ status: 401 });
+    await expect(handleCommunityRequest(community, { ...route, actor: alice, viaToken: true })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(handleCommunityRequest(community, { ...route, actor: alice, writable: false })).rejects.toMatchObject({
+      status: 503,
+    });
+    const library = { ...route, method: 'GET', path: '/api/community/practice/library' };
+    await expect(handleCommunityRequest(community, library)).rejects.toMatchObject({ status: 401 });
+    await expect(handleCommunityRequest(community, { ...library, actor: alice, viaToken: true })).rejects.toMatchObject(
+      { status: 403 },
+    );
+    expect(() => community.interact(admin, id, post)).toThrow(/公开名称/u);
+    for (let index = 0; index < 20; index++) community.interact(alice, id, post);
+    expect(() => community.interact(alice, id, post)).toThrow(/20 条/u);
+    expect(community.interact(bob, id, post).posts).toHaveLength(21);
+  });
+
+  it('only publishes the checked draft revision, keeping the reference private and the goal immutable', async () => {
+    const { community, storage, runner } = setup();
+    const { draft } = community.saveDraft(alice, { ...contribution, proof: 'sorry' });
+    const { id } = draft;
+    const publishInput = { revision: 1, acknowledged: true };
+    expect(community.drafts(bob).drafts).toEqual([]);
+    expect(community.practice(alice).problems).toHaveLength(60);
+    expect(() => community.checkDraft(bob, id, { revision: 1 })).toThrow();
+    expect(() => community.publishDraft(alice, id, publishInput)).toThrow(/校验/u);
+    community.checkDraft(alice, id, { revision: 1 });
+    await community.settled();
+    expect(() => community.publishDraft(alice, id, publishInput)).toThrow(/校验/u);
+    community.saveDraft(alice, { ...contribution, id, revision: 1 });
+    const checked = community.checkDraft(alice, id, { revision: 2 });
+    await community.settled();
+    expect(community.drafts(alice).drafts[0]?.check?.status).toBe('accepted');
+    expect(() => community.submission(admin, checked.draft.check!.id)).toThrow(/不存在/u);
+    expect(() => community.publishDraft(alice, id, { revision: 2, acknowledged: false })).toThrow();
+    community.saveDraft(alice, { ...contribution, id, revision: 2, statement: 'True ∧ True' });
+    expect(() => community.publishDraft(alice, id, { ...publishInput, revision: 2 })).toThrow(/版本/u);
+    expect(() => community.publishDraft(alice, id, { ...publishInput, revision: 3 })).toThrow(/校验/u);
+    community.checkDraft(alice, id, { revision: 3 });
+    await community.settled();
+    const restarted = new WebCommunity(storage, runner, { now: () => clock });
+    restarted.publishDraft(alice, id, { ...publishInput, revision: 3 });
+    expect(restarted.practice(alice).attempts).toEqual([]);
+    expect(restarted.practice().problems.at(-1)).toMatchObject({
+      id,
+      solvers: 0,
+      contribution: { author: 'alice', featured: false },
+    });
+    expect(
+      JSON.stringify([restarted.practice(), restarted.practice(bob), restarted.overview(), restarted.me(alice)]),
+    ).not.toContain('private reference');
+    expect(() => restarted.saveDraft(alice, { ...contribution, id, revision: 4 })).toThrow(/不能修改/u);
+    restarted.saveDraft(alice, { ...contribution, id, revision: 4, statement: 'True ∧ True', title: 'Correction' });
+    expect(restarted.practice().problems.at(-1)?.title.zh).toBe('Correction');
+    expect(restarted.me(alice).limits.submissionsLeft).toBe(17);
+  });
+
+  it('ranks distinct featured solves by first acceptance with ties, renames, author exclusion and withdrawal', async () => {
+    let now = Date.parse('2026-12-01T00:00:00Z');
+    const service = new WebCommunity(new WebStorage(), fakeRunner().runner, { now: () => now });
+    service.setProfile(alice, { handle: 'alice' });
+    service.setProfile(bob, { handle: 'bob' });
+    service.setProfile(admin, { handle: 'charlie' });
+    const problem = await contribute(service);
+    for (const person of [alice, bob, admin]) service.submitPractice(person, problem);
+    await service.settled();
+    expect(service.standings().all).toEqual([]);
+    expect(service.practice().problems.at(-1)?.solvers).toBe(2);
+    expect(() => service.moderate(alice, problem.taskId, 'feature', { featured: true })).toThrow();
+    expect(() => service.moderate(bob, problem.taskId, 'withdraw', {})).toThrow();
+    service.moderate(bob, problem.taskId, 'report', { reason: 'rights' });
+    expect(service.practice(admin).problems.at(-1)?.contribution?.reports).toEqual(['rights']);
+    expect(service.practice(alice).problems.at(-1)?.contribution?.reports).toBeUndefined();
+    service.moderate(admin, problem.taskId, 'feature', { featured: true });
+    expect(service.standings(bob).week).toEqual([
+      { playerId: service.practice(bob).memberId, name: 'bob', mine: true, rank: 1, solved: 1 },
+      { playerId: service.practice(admin).memberId, name: 'charlie', mine: false, rank: 1, solved: 1 },
+    ]);
+    now += 8 * 86_400_000;
+    service.setProfile(bob, { handle: 'robert' });
+    service.submitPractice(bob, problem);
+    const featured = service.practice().problems[0]!;
+    service.submitPractice(bob, { ...problem, taskId: featured.id, digest: featured.digest });
+    await service.settled();
+    expect(service.standings().week).toMatchObject([{ name: 'robert', solved: 1 }]);
+    expect(service.standings().all).toMatchObject([
+      { name: 'robert', solved: 2, rank: 1 },
+      { name: 'charlie', solved: 1, rank: 2 },
+    ]);
+    service.moderate(alice, problem.taskId, 'withdraw', {});
+    expect(service.standings().all).toMatchObject([{ name: 'robert', solved: 1 }]);
+    expect(service.practice(bob).attempts).toHaveLength(3);
+    expect(() => service.submitPractice(bob, problem)).toThrow(/不存在/u);
+  });
+
+  it('preserves draft edits offline and bounds publication without counting withdrawn problems as free slots', async () => {
+    const storage = new WebStorage();
+    const offline = new WebCommunity(storage);
+    const { draft } = offline.saveDraft(alice, contribution);
+    expect(() => offline.checkDraft(alice, draft.id, { revision: 1 })).toThrow(/不可用/u);
+    const { community } = setup(storage);
+    for (let count = 0; count < 3; count++) {
+      const submitted = await contribute(community);
+      community.moderate(alice, submitted.taskId, 'withdraw', {});
+    }
+    await expect(contribute(community)).rejects.toThrow(/24 小时/u);
+  });
+
+  it('does not write first solves when a problem is withdrawn during a check', async () => {
+    const { community, storage } = setup();
+    const problem = await contribute(community);
+    const submitted = community.submitPractice(bob, problem);
+    community.moderate(admin, problem.taskId, 'withdraw', {});
+    await community.settled();
+    expect(community.submission(bob, submitted.submission.id).submission).toMatchObject({
+      status: 'rejected',
+      practice: { interrupted: true },
+    });
+    expect(storage.listRecords(['community', 'practice', problem.taskId, problem.digest, 'solves'])).toEqual([]);
+  });
+
+  it('checks a fixed practice goal for each solver and keeps all practice sources private', async () => {
+    const { runner, calls } = fakeRunner();
+    const storage = new WebStorage();
+    const service = new WebCommunity(storage, runner, { concurrency: 2 });
+    const lessons = service.practice().problems;
+    expect(Object.keys(practiceProofs)).toEqual(lessons.map(problem => problem.id));
+    expect(lessons.map(problem => problem.id)).toEqual(
+      Array.from({ length: 60 }, (_, index) => `P${String(index + 1).padStart(3, '0')}`),
+    );
+    expect(
+      [800, 1000, 1200, 1400, 1600, 1800, 2000].map(
+        level => lessons.filter(problem => problem.difficulty === level).length,
+      ),
+    ).toEqual([6, 12, 11, 10, 9, 6, 6]);
+    for (const lesson of lessons) {
+      for (const field of [lesson.title, lesson.description, lesson.hint, lesson.topic]) {
+        expect(field.zh.trim()).not.toBe('');
+        expect(field.en.trim()).not.toBe('');
+      }
+      expect(JSON.stringify(lesson)).not.toContain(JSON.stringify(practiceProofs[lesson.id]!).slice(1, -1));
+    }
+    const attempt = { taskId: 'P001', digest: lessons[0]!.digest, proof: 'trivial' };
+    const first = service.submitPractice(alice, attempt).submission;
+    service.submitPractice(bob, attempt);
+    await service.settled();
+    expect(calls[0]).toMatchObject({
+      candidateTarget: { name: 'solution', expectedType: 'TheoremOSCommunity.P001.Goal' },
+      dependencySources: [
+        { file: 'TheoremOSCommunity/P001.lean', source: expect.stringContaining(lessons[0]!.statement) },
+      ],
+    });
+    expect(service.practice(alice).problems[0]).toMatchObject({ solved: true, solvers: 2 });
+    expect(service.practice(bob).attempts).toMatchObject([{ status: 'accepted' }]);
+    expect(service.practice().attempts).toEqual([]);
+    expect(service.practice().problems[0]).toMatchObject({ solved: false, solvers: 2 });
+    expect(service.submission(alice, first.id).submission.source).toContain('trivial');
+    for (const caller of [undefined, bob, admin]) expect(() => service.submission(caller, first.id)).toThrow(/不存在/u);
+    service.submitPractice(alice, attempt);
+    service.submitPractice(alice, { ...attempt, proof: 'simp' });
+    await service.settled();
+    const restarted = new WebCommunity(storage, runner);
+    expect(restarted.practice(alice).problems[0]).toMatchObject({ solved: true, solvers: 2 });
+    expect(restarted.practice(alice).attempts).toHaveLength(3);
+    expect(restarted.practice(alice).attempts).toContainEqual(expect.objectContaining({ status: 'rejected' }));
+    expect(restarted.me(alice).submissions).toEqual([]);
+    expect(restarted.overview()).toMatchObject({ people: [], activity: [], totals: { tasks: 0, submissions: 0 } });
+  });
+
+  it('shares capacity with bounties, rejects stale goals and distinguishes checker failures', async () => {
+    const service = new WebCommunity(new WebStorage(), async input => {
+      if (input.source.includes('timeout')) return { timedOut: true, output: '', exitCode: null };
+      return { timedOut: false, output: '', exitCode: 0 };
+    });
+    service.setProfile(alice, { handle: 'alice' });
+    await publish(service);
+    const { id, digest } = service.practice().problems[0]!;
+    const attempt = { taskId: id, digest, proof: 'trivial' };
+    expect(() => service.submitPractice(alice, { ...attempt, digest: 'old' })).toThrow(/更新/u);
+    expect(() => service.submitPractice(alice, { ...attempt, proof: '  ' })).toThrow();
+    expect(() => service.submitPractice(alice, { ...attempt, proof: '#eval 1' })).toThrow();
+    service.submitPractice(alice, attempt);
+    service.submitPractice(alice, { ...attempt, proof: 'timeout' });
+    expect(() => service.submit(alice, { taskId: 'T1', source: good() })).toThrow(/等待校验/u);
+    await service.settled();
+    expect(service.practice(alice).attempts).toContainEqual(expect.objectContaining({ interrupted: true }));
+    expect(service.practice(alice).problems[0]).toMatchObject({ solved: false, solvers: 0 });
+    expect(service.me(alice).limits.submissionsLeft).toBe(18);
+  });
 
   it('only lets admins publish, and compiles the module first', async () => {
     const { community, calls } = setup();
@@ -358,6 +2949,24 @@ describe('community routes', () => {
     });
     return { cookie: verified.headers.get('set-cookie')!.split(';')[0]!, csrf: (await verified.json()).csrfToken };
   }
+
+  it('keeps authoring browser-only and hides draft data from readers', async () => {
+    const client = await login('bob@example.org');
+    const drafts = '/api/community/practice/drafts';
+    expect((await request(drafts)).status).toBe(401);
+    expect((await request(drafts, { client, body: contribution, csrf: false })).status).toBe(403);
+    await request('/api/community/profile', { client, body: { handle: 'bob' } });
+    const { token } = await (await request('/api/community/token', { client, body: {} })).json();
+    expect((await request(drafts, { token })).status).toBe(403);
+    expect((await request(drafts, { token, body: contribution })).status).toBe(403);
+    const { draft } = await (await request(drafts, { client, body: contribution })).json();
+    expect((await request(`/api/community/practice/${draft.id}/check`, { token, body: { revision: 1 } })).status).toBe(
+      403,
+    );
+    expect((await request(drafts, { client: await login('admin@example.org') })).status).toBe(200);
+    expect(await (await request('/api/community/practice')).text()).not.toContain('private reference');
+    expect(await (await request(drafts, { client })).text()).toContain('private reference');
+  });
 
   it('serves the board publicly, guards writes, and lets an agent token claim and submit', async () => {
     expect((await request('/api/community/overview')).status).toBe(200);
