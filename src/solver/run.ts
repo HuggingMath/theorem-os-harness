@@ -80,6 +80,7 @@ import { prepareSolverRuntimeEnvironment } from './environment';
 import { assertResearchHarnessCurrent, bindResearchHarness, requireCodexHarness } from '../runtime/researchHarness';
 import { planMathAgentSession } from '../runtime/agentSessionPlan';
 import { assertProofWriterStopped } from './proofWriter';
+import { collectFailureReport } from './failureEvidence';
 
 function runResultFields(stateFile: string, state: SolverRunState | undefined, clock?: ExecutionDeadline) {
   return {
@@ -906,6 +907,25 @@ export async function runSolver(
       });
       const result = {
         ...runResultFields(stateFile, state, clock),
+        ...(status !== 'evaluated_passed' && {
+          failureReport: collectFailureReport(
+            stateFile,
+            state,
+            status === 'evaluated_failed' || status === 'runtime_error'
+              ? 'evaluation'
+              : state.tokenBudget?.reason
+                ? 'budget'
+                : tailStopped
+                  ? 'tail'
+                  : clock.executionMs() >= maxRunMs
+                    ? 'time'
+                    : signal.aborted
+                      ? 'interrupted'
+                      : state.turns >= maxTurns
+                        ? 'turns'
+                        : 'incomplete',
+          ),
+        }),
         status,
         run_outcome: status,
         solution_commit: state.check?.passed ? state.check.commit : null,
@@ -958,6 +978,20 @@ export async function runSolver(
       }
       writeMathJsonDurable(output, {
         ...runResultFields(stateFile, ownedState, executionClock),
+        ...(!libraryRequest &&
+          !preparing && {
+            failureReport: collectFailureReport(
+              stateFile,
+              ownedState,
+              checkpoint
+                ? 'verification'
+                : stopped
+                  ? executionClock && executionClock.executionMs() >= maxRunMs
+                    ? 'time'
+                    : 'interrupted'
+                  : 'runtime',
+            ),
+          }),
         status,
         run_outcome: status,
         reason: stopped ? (preparing ? 'math_preparation_stopped' : 'math_run_stopped') : errorReason,

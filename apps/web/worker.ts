@@ -674,6 +674,7 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
         'tokenBudget',
         'libraryResearch',
         'libraryUsage',
+        'failureReport',
       ]
         .filter(field => Object.hasOwn(raw, field))
         .map(field => [field, raw[field]]),

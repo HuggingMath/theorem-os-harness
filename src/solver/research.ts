@@ -25,6 +25,7 @@ import {
 } from './planApproval';
 import { LeanEnvironmentHealthCheckError } from '../runtime/leanHealthCheck';
 import { rememberSolverFailure, solverSourceFeedback } from './feedback';
+import { describeProofCheck } from './failureEvidence';
 import type { RuntimeSolverModules } from './modules/runtime';
 import { solverProofIsCurrent, type ProofCheck } from './modules/evidence';
 import { finalizeResearchDispatch, type ContextBundle } from './modules/context';
@@ -769,6 +770,7 @@ export async function runResearchLead(input: {
         input.proofTimeoutMs,
       ));
       state.failures = rememberSolverFailure(check, previousFailures);
+      state.lastProofDiagnostic = describeProofCheck(state);
       const reused = check === lastCheck || check.verification === lastCheck?.verification;
       emit('proof_checked', {
         passed: check.passed,

@@ -29,7 +29,7 @@ function leanErrorBlocks(output = ''): string[] {
 }
 
 /** Compare errors and goals, ignoring locations that move when a proof is edited. */
-function failureSignature(check: ProofCheck): string | undefined {
+export function failureSignature(check: ProofCheck): string | undefined {
   if (
     check.passed ||
     check.verification.status !== 'failed' ||

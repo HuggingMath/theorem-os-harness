@@ -2139,6 +2139,7 @@ describe('isolated solver and host acceptance', () => {
       status: 'incomplete',
       turns: 2,
       solution_commit: null,
+      failureReport: { stop: 'turns' },
       solver_ready_receipt_valid: false,
       evaluator: { status: 'skipped' },
     });
@@ -2163,6 +2164,7 @@ describe('isolated solver and host acceptance', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain('math_original_declaration_changed');
     expect(host.createSession.mock.calls[1][0].threadId).toBe('fixture-thread');
+    expect(JSON.parse(fs.readFileSync(output, 'utf8'))).not.toHaveProperty('failureReport');
     expect(JSON.parse(fs.readFileSync(output, 'utf8')).turns).toBe(3);
   });
 

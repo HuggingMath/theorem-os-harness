@@ -9,6 +9,9 @@ import type { MathAgentOptions, MathAgentSession } from '../src/runtime/codexSes
 import { directSolverModules, type SolverModules } from '../src/solver/modules';
 import { committedSource, git } from '../src/solver/problem';
 import { readSolverRunState, writeSolverRunState } from '../src/solver/archive';
+import { collectFailureReport, describeProofCheck } from '../src/solver/failureEvidence';
+import { rememberSolverFailure } from '../src/solver/feedback';
+import { buildRunInspection, renderRunInspection } from '../src/solver/inspection';
 import { runResearchLead, type WorkerAccess } from '../src/solver/research';
 import { DeclarationArtifactCheckError } from '../src/solver/declarationArtifacts';
 import { VerificationCheckpointError, withVerificationCheckpoints } from '../src/solver/verificationCheckpoint';
@@ -586,6 +589,68 @@ describe('skill research runtime', () => {
     ).toMatchObject({ status: 'checked', originalProblemAcceptance: 'not-assessed' });
     expect(current.state.check).toBeUndefined();
     expect(host.verify).not.toHaveBeenCalled();
+  });
+
+  it('reports only selected notes from the frozen revision and keeps earlier Lean errors separate', async () => {
+    const current = fixture([
+      f => {
+        fs.writeFileSync(
+          f.notes,
+          'private draft\nPROGRESS_JSON: {"blocker":"missing bound","next":"try induction","other":"private"}\n',
+        );
+      },
+    ]);
+    await current.completion;
+    const { state, directory } = current;
+    const file = path.join(directory, 'state.json');
+    fs.writeFileSync(current.notes, 'PROGRESS_JSON: {"blocker":"unsaved edit"}');
+    const check = {
+      passed: false,
+      commit: 'a'.repeat(40),
+      sourceDigest: 'b'.repeat(64),
+      verification: {
+        status: 'failed',
+        results: [
+          {
+            status: 'failed',
+            proofPath: 'Submission.lean',
+            theoremName: 'main',
+            stdoutPreview: 'Submission.lean:3:4: error: unsolved goals\n⊢ True',
+          },
+        ],
+      },
+    } as NonNullable<typeof state.check>;
+    state.failures = rememberSolverFailure(check, rememberSolverFailure(check));
+    state.lastProofDiagnostic = describeProofCheck({ check, failures: state.failures });
+    state.phase = 'finished';
+    writeSolverRunState(file, state);
+    const saved = readSolverRunState(file);
+    const report = collectFailureReport(file, saved, 'turns');
+    expect(report).toMatchObject({
+      saved: { holes: 2 },
+      researcher: { blocker: 'missing bound' },
+      lastCheck: { occurrences: 2, error: expect.stringContaining('unsolved goals') },
+    });
+    expect(JSON.stringify(report)).not.toMatch(/private|unsaved edit/u);
+    const text = renderRunInspection(
+      buildRunInspection(saved, {
+        runId: saved.runId,
+        solution_commit: null,
+        status: 'incomplete',
+        failureReport: report,
+      }),
+    );
+    expect(text).toContain('try induction');
+    expect(text).toContain('No whole-proof check recorded');
+  });
+
+  it('does not report a missing Lean executable as a mathematical failure', () => {
+    const check = {
+      commit: 'c'.repeat(40),
+      passed: false,
+      verification: { status: 'failed', results: [{ status: 'failed', error: 'Lean exited with status 127.' }] },
+    } as NonNullable<Parameters<typeof describeProofCheck>[0]['check']>;
+    expect(describeProofCheck({ check })).toEqual({ commit: check.commit, outcome: 'unavailable' });
   });
 
   it('saves shared team sources without processing a solo declaration request', async () => {

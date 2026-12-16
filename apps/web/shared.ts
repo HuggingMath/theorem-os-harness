@@ -125,7 +125,7 @@ export type WebRunInput = {
   maxTotalTokens?: number;
   workers: number;
   coordination: WebCoordination;
-  /** Generate audited explanations after acceptance; omitted means enabled for new runs. */
+  /** Automatic explanations after acceptance or one independent recap on failure. Enabled by default. */
   autoExplain?: boolean;
   explanationLanguage?: WebExplanationLanguage;
   /** Omitted on older runs: retain the existing research engine. */
@@ -204,6 +204,19 @@ export type WebResult = {
   proof: string;
   report: Record<string, unknown>;
 };
+export type RecapFailure =
+  | 'http'
+  | 'provider'
+  | 'network'
+  | 'timeout'
+  | 'response'
+  | 'empty'
+  | 'truncated'
+  | 'format'
+  | 'unsafe'
+  | 'storage'
+  | 'queue'
+  | 'unknown';
 export type WebRun = {
   id: string;
   title: string;
@@ -275,6 +288,14 @@ export type WebRun = {
   moduleApplications?: Record<string, WebModuleSnapshot>;
   artifact?: WebArtifact;
   result?: WebResult;
+  /** Independent post-run analysis. Never a solver verdict or part of its token budget. */
+  recapAnalysis?: {
+    status: 'pending' | 'completed' | 'failed' | 'interrupted';
+    reason?: RecapFailure;
+    httpStatus?: number;
+    partial?: boolean;
+    usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
+  };
   error?: string;
   failure?: WebFailure;
   /** Present while queued; recomputed by the job queue, never restored. */
