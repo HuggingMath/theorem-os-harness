@@ -130,16 +130,28 @@ describe('Lean comment and string masking', () => {
     },
   );
 
-  it('counts only proof holes and axioms in visible code', () => {
+  it('counts only proof holes, axioms, and unsafe constructs in visible code', () => {
     const source = [
-      '-- sorry admit axiom fake',
-      '/- sorry /- admit -/ axiom fake -/',
-      'def message := "sorry admit axiom fake"',
+      '-- sorry admit axiom fake native_decide unsafe run_tac',
+      '/- sorry /- admit -/ axiom fake implemented_by by_elab -/',
+      'def message := "sorry admit axiom fake native_decide unsafe"',
       'theorem first : True := by sorry',
       'theorem second : True := by admit',
       'axiom/- comment between tokens -/ real : True',
     ].join('\n');
-    expect(inspectLeanSource(source)).toEqual({ sorryCount: 1, admitCount: 1, axioms: ['real'] });
+    expect(inspectLeanSource(source)).toEqual({
+      sorryCount: 1,
+      admitCount: 1,
+      axioms: ['real'],
+      unsafeConstructs: [],
+    });
+
+    const unsafeSource = [
+      'unsafe def bad : Nat := 0',
+      'theorem t : 1 = 1 := by native_decide',
+      'theorem u : True := by run_tac pure ()',
+    ].join('\n');
+    expect(inspectLeanSource(unsafeSource).unsafeConstructs).toEqual(['unsafe', 'native_decide', 'run_tac']);
   });
 });
 

@@ -2110,7 +2110,7 @@ const prepareLeanDeclarationQuery = async (
     dependencyCandidates?: readonly string[];
     referenceModules?: readonly { module: string; file: string }[];
   }>,
-  privateMarkers = false,
+  privateMarkers = true,
 ): Promise<LeanDeclarationQuery | undefined> => {
   const theoremNameSet = new Set<string>();
   for (const item of items) {
@@ -2292,8 +2292,13 @@ const prepareLeanDeclarationQuery = async (
       for (const query of theoremQueries) {
         const start = stdout.indexOf(query.declarationBegin);
         const finish = start >= 0 ? stdout.indexOf(query.declarationEnd, start + query.declarationBegin.length) : -1;
-        if (start < 0 || finish < 0) {
-          return { error: `Lean did not export the requested theorem declaration: ${query.name}` };
+        if (
+          start < 0 ||
+          finish < 0 ||
+          stdout.lastIndexOf(query.declarationBegin) !== start ||
+          stdout.lastIndexOf(query.declarationEnd) !== finish
+        ) {
+          return { error: `Lean did not export a unique theorem declaration: ${query.name}` };
         }
         const elaboratedType = stdout.slice(start + query.declarationBegin.length, finish).trim();
         if (!elaboratedType) return { error: `Lean exported an empty theorem declaration: ${query.name}` };
@@ -2305,8 +2310,13 @@ const prepareLeanDeclarationQuery = async (
 
         const axiomStart = stdout.indexOf(query.axiomBegin, finish + query.declarationEnd.length);
         const axiomFinish = axiomStart >= 0 ? stdout.indexOf(query.axiomEnd, axiomStart + query.axiomBegin.length) : -1;
-        if (axiomStart < 0 || axiomFinish < 0) {
-          return { error: `Lean did not export axiom dependencies for the requested theorem: ${query.name}` };
+        if (
+          axiomStart < 0 ||
+          axiomFinish < 0 ||
+          stdout.lastIndexOf(query.axiomBegin) !== axiomStart ||
+          stdout.lastIndexOf(query.axiomEnd) !== axiomFinish
+        ) {
+          return { error: `Lean did not export unique axiom dependencies for the requested theorem: ${query.name}` };
         }
         const axiomOutput = stdout.slice(axiomStart + query.axiomBegin.length, axiomFinish);
         const dependencyMatch = /depends on axioms:\s*\[([^\]]*)\]/iu.exec(axiomOutput);
@@ -2653,7 +2663,11 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
   if (verifiableItems.length === 0) return;
 
   const checkDraft = (inspection: PreparedFile['inspection']) => {
-    const accepted = !inspection.sorryCount && !inspection.admitCount && !inspection.axioms.length;
+    const accepted =
+      !inspection.sorryCount &&
+      !inspection.admitCount &&
+      !inspection.axioms.length &&
+      !inspection.unsafeConstructs.length;
     emit('check.draft_checked', {
       proofPath: file.relativeProofPath,
       status: accepted ? 'accepted' : 'rejected',
@@ -2661,7 +2675,7 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
     });
     return accepted;
   };
-  if (options.checkDeclarationsInDraft && !file.inspection.axioms.length) {
+  if (options.checkDeclarationsInDraft && !file.inspection.axioms.length && !file.inspection.unsafeConstructs.length) {
     const positions = new Map(
       inspectScopedLeanDeclarations(file.source).map(item => [item.qualifiedName, item.startOffset]),
     );
@@ -2677,7 +2691,12 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
       const inspection = inspectLeanSource(file.source.slice(region.startOffset, region.endOffset));
       inspections.set(item.theoremName, inspection);
       if (!checkDraft(inspection)) {
-        reject('Helper source contains sorry or admit.', [item]);
+        reject(
+          inspection.unsafeConstructs.length
+            ? `Helper source contains forbidden constructs: ${inspection.unsafeConstructs.join(', ')}.`
+            : 'Helper source contains sorry or admit.',
+          [item],
+        );
         return false;
       }
       return true;
@@ -2687,7 +2706,9 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
     const error =
       file.inspection.sorryCount || file.inspection.admitCount
         ? 'Proof source contains sorry or admit.'
-        : `Proof source declares explicit axioms: ${file.inspection.axioms.join(', ')}.`;
+        : file.inspection.unsafeConstructs.length
+          ? `Proof source contains forbidden constructs: ${file.inspection.unsafeConstructs.join(', ')}.`
+          : `Proof source declares explicit axioms: ${file.inspection.axioms.join(', ')}.`;
     reject(error, verifiableItems);
     return;
   }
@@ -2732,7 +2753,7 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
             : undefined,
         }
       : undefined,
-    options.checkDeclarationsInDraft || options.continuationDeclarations,
+    true,
   );
   const verificationPath = declarationQuery?.relativePath || file.relativeProofPath;
   let processResult: ProcessResult;
