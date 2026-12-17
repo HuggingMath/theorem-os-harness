@@ -486,6 +486,94 @@ describe('email login with captcha, allowlist and account-owned records', () => 
     expect(service.storage.listRecords(['passwords'])).toEqual([]);
   });
 
+  async function passwordLogin(login: string, password: string): Promise<Client> {
+    const visitor = await session();
+    const response = await request('/api/auth/password/login', visitor, { login, password });
+    expect(response.status).toBe(200);
+    return {
+      cookie: response.headers.get('set-cookie')!.split(';')[0],
+      csrf: (await response.json()).csrfToken,
+      session: visitor.session,
+    };
+  }
+
+  async function resetCode(client: Client) {
+    const { id } = await (await request('/api/auth/password/captcha', client, {})).json();
+    const sent = await request('/api/auth/password/code', client, {
+      captchaId: id,
+      captcha: '12345',
+      email: 'mallory@example.org',
+    });
+    expect(sent.status).toBe(200);
+    expect(mail.at(-1)?.to).toBe('alice@example.org');
+    return mail.at(-1)!.text.match(/\b\d{6}\b/u)![0];
+  }
+
+  it('requires an authenticated email account, current terms and CSRF for password verification', async () => {
+    const visitor = await session();
+    const password = 'username-fixture-password';
+    await service.auth!.createUsernameAccount('reader', password);
+    const reader = await passwordLogin('reader', password);
+    const alice = await login('alice@example.org');
+    config.auth!.termsVersion = 'updated-terms';
+    for (const step of ['captcha', 'code', 'verify']) {
+      const route = `/api/auth/password/${step}`;
+      expect((await request(route, visitor, {})).status).toBe(401);
+      expect((await request(route, { ...alice, csrf: visitor.csrf }, {})).status).toBe(403);
+      expect((await request(route, alice, {})).status).toBe(428);
+    }
+    expect((await request('/api/auth/terms', reader, { terms: true, termsVersion: 'updated-terms' })).status).toBe(200);
+    expect((await request('/api/auth/password/captcha', reader, {})).status).toBe(403);
+    expect(mail).toHaveLength(1);
+  });
+
+  it('binds reset codes to the initiating session and keeps just that session after a password change', async () => {
+    const email = 'alice@example.org',
+      original = 'original-fixture-password',
+      password = 'recovered-fixture-password',
+      phone = await login(email);
+    expect((await request('/api/auth/password', phone, { password: original }, 'PATCH')).status).toBe(200);
+    const laptop = await passwordLogin(email, original);
+    const verify = '/api/auth/password/verify';
+    const sent = await resetCode(laptop);
+    expect((await request('/api/auth/verify', await session(), { email, code: sent })).status).toBe(400);
+    expect((await request(verify, phone, { code: sent })).status).toBe(400);
+    expect((await request(verify, laptop, { code: sent === '000000' ? '111111' : '000000' })).status).toBe(400);
+    expect((await request('/api/auth/password', laptop, { password }, 'PATCH')).status).toBe(403);
+    const verified = await request(verify, laptop, { code: sent });
+    expect(verified.headers.get('set-cookie')).toBeNull();
+    expect(await verified.json()).toEqual({ passwordResetAllowed: true });
+    expect(await (await request('/api/session', laptop)).json()).toMatchObject({
+      csrfToken: laptop.csrf,
+      account: { email, passwordResetAllowed: true },
+    });
+    expect((await request('/api/auth/password', laptop, { password }, 'PATCH')).status).toBe(200);
+    expect((await request(verify, laptop, { code: sent })).status).toBe(400);
+    expect((await request('/api/auth/password', laptop, { password: original }, 'PATCH')).status).toBe(403);
+    expect((await request('/api/runs', phone)).status).toBe(401);
+    const oldLogin = await request('/api/auth/password/login', await session(), { email, password: original });
+    expect(oldLogin.status).toBe(401);
+    expect((await request('/api/runs', await passwordLogin(email, password))).status).toBe(200);
+  });
+
+  it('rejects expired reset codes and cannot use sign-in codes for password verification', async () => {
+    const email = 'alice@example.org',
+      alice = await login(email),
+      sent = await resetCode(alice),
+      clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_001);
+    try {
+      const verify = '/api/auth/password/verify';
+      expect((await request(verify, alice, { code: sent })).status).toBe(400);
+      const visitor = await session();
+      expect((await code(visitor, email)).status).toBe(200);
+      const loginCode = mail.at(-1)!.text.match(/\b\d{6}\b/u)![0];
+      expect((await request(verify, alice, { code: loginCode })).status).toBe(400);
+      expect((await request('/api/auth/verify', visitor, { email, code: loginCode })).status).toBe(200);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('limits password guesses without blocking the email-code recovery path', async () => {
     const visitor = await session();
     for (let attempt = 0; attempt < 5; attempt++)

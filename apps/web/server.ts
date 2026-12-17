@@ -503,6 +503,7 @@ function adminOverview(auth: WebAuth, quota?: WebQuota): WebAdminOverview {
   };
 }
 
+const passwordResetWindowMs = 10 * 60_000;
 type Session = {
   id: string;
   csrf: string;
@@ -816,7 +817,7 @@ export function createWebService(
       csrf: crypto.randomBytes(32).toString('hex'),
       touchedAt: Date.now(),
       ...(account ? { account } : {}),
-      ...(verifiedByEmail ? { passwordResetUntil: Date.now() + 10 * 60_000 } : {}),
+      ...(verifiedByEmail ? { passwordResetUntil: Date.now() + passwordResetWindowMs } : {}),
     };
     sessions.set(session.id, session);
     return session;
@@ -1448,9 +1449,31 @@ export function createWebService(
             json(response, 200, auth.captcha(ip));
             return;
           }
-          if (url.pathname === '/api/auth/code' && request.method === 'POST') {
+          const passwordStep = /^\/api\/auth\/password\/(captcha|code|verify)$/u.exec(url.pathname)?.[1];
+          if ((passwordStep || url.pathname === '/api/auth/code') && request.method === 'POST') {
+            const body = objectBody(await readBody());
+            if (passwordStep) {
+              if (!session.account) throw new HttpError(401, '请先登录。');
+              const email = session.account.email;
+              if (!email) throw new HttpError(403, '该账号没有绑定邮箱，请联系管理员重置密码。');
+              if (auth.needsTerms(email)) throw new HttpError(428, '使用条款已更新，请先确认后继续。');
+              if (passwordStep === 'captcha') {
+                json(response, 200, auth.captcha(ip, `password:${session.id}`));
+                return;
+              }
+              if (passwordStep === 'verify') {
+                auth.verifyPasswordCode(email, body.code, session.id);
+                session.passwordResetUntil = Date.now() + passwordResetWindowMs;
+                persistSession(session);
+                json(response, 200, { passwordResetAllowed: true });
+                return;
+              }
+              body.email = email;
+            }
             try {
-              json(response, 200, await auth.requestCode(ip, objectBody(await readBody())));
+              const sent = await auth.requestCode(ip, body, passwordStep ? `password:${session.id}` : 'workbench');
+              requireSession();
+              json(response, 200, sent);
             } catch (error) {
               if (error instanceof WebAuthError && error.status === 502) {
                 operations.mailFailed();

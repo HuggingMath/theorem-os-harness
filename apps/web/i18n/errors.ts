@@ -323,8 +323,9 @@ export const errors: Record<string, string> = {
   '密码至少 12 位且不超过 256 字节。': 'Use at least 12 characters and no more than 256 bytes for the password.',
   '密码修改过于频繁，请一小时后再试。': 'Too many password changes. Try again in an hour.',
   '密码已变更，请刷新页面后重试。': 'The password has changed. Refresh the page and try again.',
-  '请输入当前密码；忘记密码请用邮箱验证码重新登录后设置。':
-    'Enter your current password. If you forgot it, sign in again with an email code to reset it.',
+  '请检查当前密码，或验证邮箱后设置新密码。': 'Check your current password or verify your email to set a new password.',
+  '该账号没有绑定邮箱，请联系管理员重置密码。':
+    'This account has no email address. Contact an administrator to reset your password.',
   '模型服务拒绝了这个 API Key。': 'The model provider rejected this API key.',
   '模型服务不认识这个模型，或不支持 Responses API。':
     'The model provider does not know this model or does not support the Responses API.',
