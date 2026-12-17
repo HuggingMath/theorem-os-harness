@@ -258,7 +258,7 @@ type PreparedFile = {
   usedDeclarationDependencies?: Map<string, string[]>;
   declarationReferences?: Map<string, LeanDeclarationReferences>;
   proofHash: string;
-  inspection: Pick<MathematicsVerifierResult, 'sorryCount' | 'admitCount' | 'axioms'>;
+  inspection: ReturnType<typeof inspectLeanSource>;
   declarationInspections?: Map<string, PreparedFile['inspection']>;
   items: PreparedItem[];
 };
