@@ -207,11 +207,7 @@ export function canonicalMathProblemNegationPayload(
   });
 }
 
-export const MATH_FOUNDATIONAL_LEAN_AXIOMS = Object.freeze([
-  'Classical.choice',
-  'Quot.sound',
-  'propext',
-] as const);
+export const MATH_FOUNDATIONAL_LEAN_AXIOMS = Object.freeze(['Classical.choice', 'Quot.sound', 'propext'] as const);
 
 const MATH_FOUNDATIONAL_LEAN_AXIOM_SET = new Set<string>(MATH_FOUNDATIONAL_LEAN_AXIOMS);
 
