@@ -256,7 +256,47 @@ export type ResearchEntry = {
   reference?: string;
 };
 export type ResearchNote = ResearchEntry & { kind: 'approach' | 'lemma' | 'gap' | 'counterexample' | 'reference' };
+export type ProofExchange = ResearchEntry & { outcome: 'response' | 'upheld' | 'resolved' };
+export type ObjectionRef = { authorId: string; after: string };
+export type ProofReview = Omit<ResearchEntry, 'id'> & {
+  reviewId?: string;
+  exchange?: ProofExchange[];
+  rechecked?: true;
+  verdict: 'sound' | 'missing' | 'counterexample' | 'resolved';
+  mine: boolean;
+  canWithdraw: boolean;
+};
+export type ProofCheck = Omit<ResearchEntry, 'reference'> & {
+  participants: ResearchEntry['author'][];
+  claimed: boolean;
+  canClaim: boolean;
+  canClose: boolean;
+};
+export type AnnotationResponse = ResearchEntry & { annotationId: string };
+export type AnnotationCheck = AnnotationResponse & { decision: 'resolved' | 'upheld' };
+export type ProofAnnotation = ResearchEntry & {
+  start: number;
+  end: number;
+  intent: 'question' | 'derivation' | 'suggestion';
+  response?: AnnotationResponse;
+  mine?: boolean;
+  canWithdraw: boolean;
+};
+export type GapResolution = Omit<ResearchEntry, 'reference'> & { replyId: string };
 export type ProofStep = ResearchEntry & {
+  gapResolution?: GapResolution;
+  annotations?: ProofAnnotation[];
+  adopts?: { stepId: string; annotationIds: string[]; checks?: AnnotationCheck[] };
+  check?: ProofCheck;
+  checkId?: string;
+  dependsOn?: string[];
+  originalId?: string;
+  previousId?: string;
+  changeSummary?: string;
+  respondsTo?: { stepId: string; objections: ObjectionRef[] };
+  supersededBy?: string;
+  reviews?: ProofReview[];
+  canReview?: boolean;
   taskId?: string;
   kind: ResearchNote['kind'] | 'step';
   title?: string;
@@ -266,7 +306,67 @@ export type ProofStep = ResearchEntry & {
   canWithdraw: boolean;
   mine: boolean;
 };
-export type PublicProof = { steps: ProofStep[]; handle?: string };
+export type ProofReading = Record<string, string[]>;
+export type ProofReadingAction =
+  | { action: 'followRoutes'; ids: string[]; seen: string[] }
+  | { action: 'unfollowRoute'; id: string }
+  | { action: 'markRead'; seen: string[] };
+export type ReportSelection = { rootId: string; sectionId: string };
+export type ReportFeedback = Omit<ResearchEntry, 'reference'> & {
+  kind: 'objection' | 'suggestion' | 'revision';
+  picks?: ReportSelection[];
+  decision?: 'accepted' | 'declined';
+};
+export type ReportEdition = Omit<ResearchEntry, 'reference'> & {
+  picks: ReportSelection[];
+  feedback: ReportFeedback[];
+  proposalId?: string;
+};
+export type ResearchReport = {
+  id: string;
+  title: string;
+  editor: ResearchEntry['author'];
+  editions: ReportEdition[];
+};
+export type PublicProof = {
+  steps: ProofStep[];
+  handle?: string;
+  reading?: ProofReading;
+  reports?: ResearchReport[];
+  viewerId?: string;
+};
+export type ProofUpdate = {
+  stepId: string;
+  number: number;
+  author: string;
+  createdAt: string;
+  kind:
+    | ProofStep['kind']
+    | ProofReview['verdict']
+    | ProofExchange['outcome']
+    | 'challenge'
+    | 'revision'
+    | 'request'
+    | 'gapResolution'
+    | 'gapFollowUp'
+    | 'annotation'
+    | 'annotationResponse'
+    | 'annotationResolved'
+    | 'annotationUpheld';
+  annotationId?: string;
+  reviewerId?: string;
+  excerpt?: string;
+};
+export type ProofInboxRoute = {
+  problemId: string;
+  rootId: string;
+  number: number;
+  title?: string;
+  latest: ProofUpdate;
+  unread: number;
+  latestUnread?: ProofUpdate;
+  objections: ProofUpdate[];
+};
 export type ResearchQuestion = ResearchEntry & { title: string; notes: ResearchNote[] };
 export type ResearchSummary = Pick<ResearchQuestion, 'id' | 'title' | 'author'> & { count: number; updatedAt: string };
 export type StudyGroup = GroupSummary & {

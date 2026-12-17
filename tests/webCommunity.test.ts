@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -16,6 +17,7 @@ import { readWebConfig } from '../apps/web/config';
 import { WebStorage } from '../apps/web/storage';
 import type { WebPrecheckRunner } from '../apps/web/precheck';
 import type { WebRunner } from '../apps/web/runner';
+import { bulletinSource, bulletinSourceText } from '../apps/web/shared';
 import type { WebSession, WorkerInput, WorkerMessage } from '../apps/web/shared';
 
 const good = (id = 'T1') =>
@@ -275,6 +277,345 @@ describe('community service', () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 
+  it('pins a report to validated sections, scopes feedback and refuses competing decisions on an old edition', () => {
+    const { community, storage } = setup();
+    const problem = 'goldbach';
+    const editor = { ...alice, account: true };
+    const reader = { ...bob, account: true };
+    const post = (actor: typeof editor | typeof reader, input: unknown) => community.changeProof(actor, problem, input);
+    const root = post(editor, { action: 'approach', title: 'Bounds', body: 'Even integers' }).steps[0]!;
+    const lemma = post(reader, {
+      action: 'reply',
+      kind: 'lemma',
+      parentId: root.id,
+      body: 'Assume a local bound.',
+    }).steps.at(-1)!;
+    const proof = post(reader, {
+      action: 'reply',
+      kind: 'step',
+      parentId: lemma.id,
+      body: 'Compare the exponents.',
+    }).steps.at(-1)!;
+    const first = { rootId: root.id, sectionId: lemma.id };
+    const second = { rootId: root.id, sectionId: proof.id };
+    const publish = {
+      action: 'publishReport',
+      title: 'Conditional reduction',
+      body: 'Subject to local estimates.',
+      picks: [first],
+    };
+    expect(() => post(editor, { ...publish, picks: [first, first] })).toThrow();
+    expect(() => post(editor, { ...publish, picks: [{ ...first, rootId: lemma.id }] })).toThrow();
+    expect(() => post(editor, { ...publish, picks: [{ ...first, sectionId: root.id }] })).toThrow();
+    expect(() => community.changeProof(editor, 'twin-primes', publish)).toThrow();
+    expect(() => community.changeProof({ ...editor, account: false }, problem, publish)).toThrow();
+    const report = post(editor, publish).reports![0]!;
+    const target = { reportId: report.id, editionId: report.editions[0]!.id };
+    const review = { ...target, action: 'reviewReport', kind: 'objection', body: 'State the implicit constants.' };
+    expect(() => post(editor, review)).toThrow(/编者/u);
+    const comment = post(reader, review).reports![0]!.editions[0]!.feedback[0]!;
+    const remove = { ...target, action: 'withdrawReportFeedback', feedbackId: comment.id };
+    expect(() => post(editor, remove)).toThrow(/无权/u);
+    expect(post(reader, remove).reports![0]!.editions[0]!.feedback).toHaveLength(0);
+    post(reader, review);
+    const propose = {
+      ...target,
+      action: 'proposeReport',
+      picks: [first, second],
+      body: 'Include the exponent comparison.',
+    };
+    expect(() => post(reader, { ...propose, picks: [first] })).toThrow(/顺序/u);
+    const proposal = post(reader, propose).reports![0]!.editions[0]!.feedback.at(-1)!;
+    expect(() => post(reader, propose)).toThrow(/待处理/u);
+    const decide = { ...target, action: 'decideReport', feedbackId: proposal.id, decision: 'accepted' };
+    expect(() => post(reader, decide)).toThrow(/编者/u);
+    post(editor, decide);
+    expect(() => post(editor, decide)).toThrow(/新版/u);
+    expect(() => post(reader, review)).toThrow(/新版/u);
+    const saved = new WebCommunity(storage).publicProof(problem);
+    expect(saved.viewerId).toBeUndefined();
+    expect(saved.reports![0]!.editions).toMatchObject([
+      { picks: [first], feedback: [{ body: review.body }, { decision: 'accepted' }] },
+      { picks: [first, second], feedback: [], author: proposal.author, proposalId: proposal.id },
+    ]);
+    expect(JSON.stringify(saved.reports)).not.toContain(editor.key);
+  });
+
+  it('rechecks report sections at acceptance and keeps the original after a decline', () => {
+    const { community } = setup();
+    const change = (actor: typeof alice, input: unknown) =>
+      community.changeProof({ ...actor, account: true }, 'goldbach', input);
+    const root = change(alice, { action: 'approach', title: 'Route', body: 'A reduction.' }).steps[0]!;
+    const pick = (body: string) => ({
+      rootId: root.id,
+      sectionId: change(bob, { action: 'reply', parentId: root.id, kind: 'step', body }).steps.at(-1)!.id,
+    });
+    const first = pick('Local estimates.');
+    const added = pick('Uniform estimates.');
+    const report = change(alice, { action: 'publishReport', title: 'Bounds', body: 'Local bounds.', picks: [first] })
+      .reports![0]!;
+    const target = { reportId: report.id, editionId: report.editions[0]!.id };
+    const proposed = change(bob, { action: 'proposeReport', ...target, picks: [first, added], body: 'Uniformity.' });
+    const feedbackId = proposed.reports![0]!.editions[0]!.feedback[0]!.id;
+    change(bob, { action: 'withdraw', id: added.sectionId });
+    const decision = { action: 'decideReport', ...target, feedbackId };
+    expect(() => change(alice, { ...decision, decision: 'accepted' })).toThrow(/撤回/u);
+    expect(change(alice, { ...decision, decision: 'declined' }).reports![0]!.editions).toHaveLength(1);
+    expect(() => change(alice, { ...decision, decision: 'accepted' })).toThrow(/处理/u);
+  });
+
+  it('restricts signed annotation responses to the author and rejects stale replies and withdrawals', () => {
+    const { community, storage } = setup();
+    const problem = 'goldbach';
+    const { id } = community.changeProof(alice, problem, { action: 'approach', title: 'Bound', body: 'Even N' })
+      .steps[0]!;
+    const note = { action: 'annotate', id, start: 0, end: 4, quote: 'Even', intent: 'question', body: 'Why even?' };
+    const annotationId = community.changeProof(bob, problem, note).steps[0]!.annotations![0]!.id;
+    const answer = { action: 'respondAnnotation', id, annotationId, body: 'By parity.', reference: 'Lemma 1' };
+    expect(() => community.changeProof(bob, problem, answer)).toThrow(/本段作者/u);
+    expect(() => community.changeProof(alice, problem, { ...answer, body: ' ' })).toThrow();
+    const first = community.changeProof(alice, problem, answer).steps[0]!.annotations![0]!.response!;
+    expect(first).toMatchObject({ annotationId, author: { name: 'alice' }, reference: 'Lemma 1' });
+    const replay = new WebCommunity(storage);
+    expect(replay.publicProof(problem).steps[0]!.annotations![0]!.response).toEqual(first);
+    expect(() => replay.changeProof(alice, problem, answer)).toThrow(/已变更/u);
+    const remove = { action: 'withdrawAnnotationResponse', id, annotationId, responseId: first.id };
+    expect(() => replay.changeProof(bob, problem, remove)).toThrow(/无权/u);
+    expect(replay.changeProof(alice, problem, remove).steps[0]!.annotations![0]!.response).toBeUndefined();
+    replay.changeProof(alice, problem, answer);
+    expect(() => replay.changeProof(alice, problem, remove)).toThrow(/已变更/u);
+    replay.changeProof(alice, problem, { action: 'revise', id, body: 'Even N > 2', summary: 'Range' });
+    expect(() => replay.changeProof(alice, problem, answer)).toThrow(/新版/u);
+    replay.changeProof(bob, problem, { action: 'withdrawAnnotation', id, annotationId });
+    expect(JSON.stringify(replay.publicProof(problem))).not.toMatch(/By parity|Lemma 1|Why even/u);
+  });
+
+  it('archives only public source material, rejects stale requests and preserves editions across restarts', async () => {
+    const { community, storage } = setup();
+    const actor = { ...alice, account: true };
+    const problem = 'goldbach';
+    const post = (action: unknown) => community.changeProof(actor, problem, action).steps.at(-1)!;
+    const root = post({ action: 'approach', title: 'Bounds', body: 'A conditional reduction.' });
+    const gap = post({ action: 'reply', parentId: root.id, kind: 'gap', body: 'Does the estimate hold uniformly?' });
+    post({ action: 'approach', title: 'Elsewhere', body: 'Unrelated discussion.' });
+    const source = () =>
+      createHash('sha256')
+        .update(bulletinSourceText(bulletinSource(community.publicProof(problem, actor).steps, root.id)!))
+        .digest('hex')
+        .slice(0, 16);
+    const path = `/api/community/research/${problem}/bulletins/${root.id}`;
+    const body = { action: 'archiveBulletin', source: source() };
+    const context = { path, method: 'POST', actor, writable: true, body: async () => body };
+    await expect(handleCommunityRequest(community, { ...context, viaToken: true })).rejects.toThrow();
+    await expect(handleCommunityRequest(community, { ...context, writable: false })).rejects.toThrow();
+    expect(() => community.archiveBulletin(alice, problem, root.id, body)).toThrow();
+    expect(() => community.archiveBulletin(actor, problem, root.id, { ...body, steps: [] })).toThrow();
+    await expect(handleCommunityRequest(community, context)).resolves.toMatchObject({
+      status: 200,
+      body: { id: body.source },
+    });
+    community.changeProof(bob, problem, { action: 'helpful', id: root.id, enabled: true });
+    expect(source()).toBe(body.source);
+    community.archiveBulletin(actor, problem, root.id, body);
+    expect(community.bulletinEditions(problem, root.id)).toHaveLength(1);
+    const reply = post({ action: 'reply', parentId: gap.id, kind: 'step', body: 'Only for bounded parameters.' });
+    expect(() => community.archiveBulletin(actor, problem, root.id, body)).toThrow(/变化/u);
+    const second = community.archiveBulletin(actor, problem, root.id, { ...body, source: source() });
+    const replay = new WebCommunity(storage);
+    expect(replay.bulletinEditions(problem, root.id).map(item => item.id)).toEqual([second.id, body.source]);
+    const first = replay.readBulletin(problem, root.id, body.source);
+    expect(first.steps.map(step => step.id)).toEqual([root.id, gap.id]);
+    expect(first.steps[0]).toMatchObject({ mine: false, canWithdraw: false, helpful: 0 });
+    await expect(
+      handleCommunityRequest(replay, { ...context, actor: undefined, method: 'GET', path: path + '/' + body.source }),
+    ).resolves.toMatchObject({ body: first });
+    expect(() => replay.readBulletin('twin-primes', root.id, body.source)).toThrow();
+    post({ action: 'withdraw', id: reply.id });
+    expect(() => replay.readBulletin(problem, root.id, second.id)).toThrow(/撤回/u);
+    expect(replay.readBulletin(problem, root.id, body.source)).toEqual(first);
+  });
+
+  it('lets only the gap author confirm a specific live direct reply and invalidates superseded confirmations', () => {
+    const { community, storage } = setup();
+    const problem = 'goldbach';
+    const owner = { ...alice, account: true };
+    const root = community.changeProof(bob, problem, {
+      action: 'approach',
+      title: 'Bound',
+      body: 'Assume delta positive.',
+    }).steps[0]!;
+    const gap = community.changeProof(owner, problem, {
+      action: 'reply',
+      kind: 'gap',
+      parentId: root.id,
+      body: 'What threshold?',
+    }).steps[1]!;
+    community.changeProof(owner, problem, { action: 'followRoutes', ids: [root.id], seen: [] });
+    const answer = { action: 'reply', kind: 'step', parentId: gap.id, body: 'A conditional bound.' };
+    const nested = community.changeProof(bob, problem, { ...answer, kind: 'gap', body: 'Uniformly?' }).steps.at(-1)!;
+    expect(community.researchInbox(owner)[0]!.objections).toEqual([]);
+    const reply = community.changeProof(bob, problem, answer).steps.at(-1)!;
+    const other = community.changeProof(bob, problem, { ...answer, parentId: reply.id }).steps.at(-1)!;
+    const confirm = { action: 'resolveGap', id: gap.id, replyId: reply.id, body: 'The threshold is explicit.' };
+    expect(community.researchInbox(owner)[0]!.objections).toMatchObject([{ kind: 'gapFollowUp', stepId: gap.id }]);
+    expect(() => community.changeProof(bob, problem, confirm)).toThrow(/提出者/u);
+    expect(() => community.changeProof(admin, problem, confirm)).toThrow(/提出者/u);
+    expect(() => community.changeProof(owner, problem, { ...confirm, id: root.id })).toThrow(/论证缺口/u);
+    expect(() => community.changeProof(owner, problem, { ...confirm, replyId: nested.id })).toThrow(/直接回应/u);
+    expect(() => community.changeProof(owner, problem, { ...confirm, replyId: other.id })).toThrow(/直接回应/u);
+    expect(() => community.changeProof(owner, problem, { ...confirm, body: ' ' })).toThrow();
+    const first = community.changeProof(owner, problem, confirm).steps[1]!.gapResolution!;
+    expect(first).toMatchObject({ replyId: reply.id, author: gap.author, body: confirm.body });
+    const replay = new WebCommunity(storage);
+    expect(replay.publicProof(problem).steps[1]!.gapResolution).toEqual(first);
+    expect(replay.researchInbox(owner)[0]!.objections).toEqual([]);
+    expect(() => replay.changeProof(owner, problem, confirm)).toThrow(/变更/u);
+    const undo = { action: 'reopenGap', id: gap.id, resolutionId: first.id };
+    expect(() => replay.changeProof(bob, problem, undo)).toThrow(/无权/u);
+    replay.changeProof(owner, problem, undo);
+    replay.changeProof(owner, problem, confirm);
+    expect(() => replay.changeProof(owner, problem, undo)).toThrow(/变更/u);
+    const edited = replay.changeProof(bob, problem, {
+      action: 'revise',
+      id: reply.id,
+      summary: 'Range',
+      body: 'For fixed delta.',
+    });
+    expect(edited.steps[1]!.gapResolution).toBeUndefined();
+    expect(replay.researchInbox(owner)[0]!.objections).toHaveLength(1);
+    expect(() => replay.changeProof(owner, problem, confirm)).toThrow(/新版/u);
+    const revised = { ...confirm, replyId: edited.steps.at(-1)!.id };
+    replay.changeProof(owner, problem, revised);
+    expect(
+      replay.changeProof(bob, problem, { action: 'withdraw', id: other.id }).steps[1]!.gapResolution,
+    ).toBeDefined();
+    const withdrawn = replay.changeProof(bob, problem, { action: 'withdraw', id: revised.replyId });
+    expect(JSON.stringify(withdrawn)).not.toContain(confirm.body);
+    expect(() => replay.changeProof(owner, problem, revised)).toThrow(/撤回/u);
+    replay.changeProof(owner, problem, confirm);
+    expect(JSON.stringify(replay.changeProof(owner, problem, { action: 'withdraw', id: gap.id }))).not.toContain(
+      confirm.body,
+    );
+  });
+
+  it('binds each reassessment to the annotator and revision, including stale submissions and withdrawals', () => {
+    const { community, storage } = setup();
+    const problem = 'goldbach';
+    const { id } = community.changeProof(alice, problem, { action: 'approach', title: 'Bound', body: 'Even N' })
+      .steps[0]!;
+    const note = { action: 'annotate', id, start: 0, end: 4, quote: 'Even', intent: 'question', body: 'Range?' };
+    community.changeProof(bob, problem, note);
+    community.changeProof(bob, problem, { ...note, body: 'Sign?' });
+    const notes = community.changeProof(bob, problem, { ...note, body: 'Parity?' }).steps[0]!.annotations!;
+    const annotationId = notes[0]!.id;
+    const second = notes[1]!.id;
+    const edit = { action: 'revise', id, body: 'Even N > 2', summary: 'Range', annotationIds: [annotationId, second] };
+    const version = community.changeProof(alice, problem, edit).steps[1]!;
+    expect(version.previousId).toBe(id);
+    expect(community.publicProof(problem, admin).steps[0]!.annotations![0]).toMatchObject({
+      mine: false,
+      canWithdraw: true,
+    });
+    const vote = { action: 'recheckAnnotation', id: version.id, annotationId, decision: 'resolved', body: 'Range OK' };
+    expect(() => community.changeProof(alice, problem, vote)).toThrow(/原批注者/u);
+    expect(() => community.changeProof(admin, problem, vote)).toThrow(/原批注者/u);
+    expect(() => community.changeProof(bob, problem, { ...vote, id })).toThrow(/未采纳/u);
+    expect(() => community.changeProof(bob, problem, { ...vote, annotationId: notes[2]!.id })).toThrow(/未采纳/u);
+    expect(() => community.changeProof(bob, problem, { ...vote, body: ' ' })).toThrow();
+    const first = community.changeProof(bob, problem, vote).steps[1]!.adopts!.checks![0]!;
+    const replay = new WebCommunity(storage);
+    expect(replay.publicProof(problem).steps[1]!.adopts!.checks).toEqual([first]);
+    expect(() => replay.changeProof(bob, problem, vote)).toThrow(/已变更/u);
+    const remove = { action: 'withdrawAnnotationCheck', id: version.id, annotationId, checkId: first.id };
+    expect(() => replay.changeProof(alice, problem, remove)).toThrow(/无权/u);
+    replay.changeProof(bob, problem, remove);
+    replay.changeProof(bob, problem, vote);
+    expect(() => replay.changeProof(bob, problem, remove)).toThrow(/已变更/u);
+    replay.changeProof(bob, problem, { ...vote, annotationId: second, decision: 'upheld', body: 'Explain positivity' });
+    const cleaned = replay.changeProof(bob, problem, { action: 'withdrawAnnotation', id, annotationId });
+    expect(cleaned.steps[1]!.adopts!.checks?.map(item => item.annotationId)).toEqual([second]);
+    expect(cleaned.steps[1]!.reviews).toBeUndefined();
+    expect(JSON.stringify(cleaned)).not.toContain('Range OK');
+    const next = replay.changeProof(alice, problem, { action: 'revise', id: version.id, body: 'N ≥ 4', summary: 'N' });
+    expect(next.steps[2]).toMatchObject({ originalId: id, previousId: version.id });
+    expect(next.steps[2]!.adopts).toBeUndefined();
+    expect(() => replay.changeProof(bob, problem, { ...vote, annotationId: second })).toThrow(/新版/u);
+    const withdrawn = replay.changeProof(alice, problem, { action: 'withdraw', id: version.id });
+    expect(JSON.stringify(withdrawn)).not.toContain('Explain positivity');
+    expect(withdrawn.steps[2]!.previousId).toBe(version.id);
+  });
+
+  it('only adopts live annotations in a genuine revision of their own edition and unlinks withdrawals', () => {
+    const { community } = setup();
+    const problem = 'goldbach';
+    const root = { action: 'approach', title: 'Bound', body: 'Even N' };
+    const { id } = community.changeProof(alice, problem, root).steps[0]!;
+    const other = community.changeProof(alice, problem, root).steps[1]!;
+    const note = { action: 'annotate', id, start: 0, end: 4, quote: 'Even', intent: 'suggestion', body: 'Set N > 2' };
+    const first = community.changeProof(bob, problem, note).steps[0]!.annotations![0]!.id;
+    const second = community.changeProof(bob, problem, { ...note, body: 'Define N' }).steps[0]!.annotations![1]!.id;
+    const edit = { action: 'revise', id, body: 'Even integer N > 2', summary: 'Range', annotationIds: [first, second] };
+    expect(() => community.changeProof(bob, problem, edit)).toThrow(/原作者/u);
+    expect(() => community.changeProof(alice, problem, { ...edit, body: root.body })).toThrow(/修改/u);
+    expect(() => community.changeProof(alice, problem, { ...edit, id: other.id })).toThrow(/批注/u);
+    expect(() => community.changeProof(alice, problem, { ...edit, annotationIds: [first, first] })).toThrow(/批注/u);
+    const version = community.changeProof(alice, problem, edit).steps[2]!;
+    expect(version.adopts).toEqual({ stepId: id, annotationIds: [first, second] });
+    expect(version.respondsTo).toBeUndefined();
+    expect(() => community.changeProof(alice, problem, { ...edit, id: version.id, body: 'New' })).toThrow(/批注/u);
+    const remove = { action: 'withdrawAnnotation', id, annotationId: first };
+    expect(community.changeProof(bob, problem, remove).steps[2]!.adopts?.annotationIds).toEqual([second]);
+    const withdrawn = community.changeProof(alice, problem, { action: 'withdraw', id: version.id });
+    expect(withdrawn.steps[2]!.adopts).toBeUndefined();
+    expect(() => community.changeProof(alice, problem, edit)).toThrow(/批注/u);
+    community.changeProof(alice, problem, { ...edit, annotationIds: [second] });
+    const cleaned = community.changeProof(alice, problem, { action: 'withdraw', id });
+    expect(cleaned.steps[3]!.adopts).toBeUndefined();
+    expect(JSON.stringify(cleaned)).not.toContain(second);
+  });
+
+  it('binds public annotations to one edition without changing proof steps, reviews or the revised text', () => {
+    const { community, storage } = setup();
+    const problem = 'goldbach';
+    const body = '📐 设 $N$，再取 $N$。\n\n待证。';
+    const { id } = community.changeProof(alice, problem, { action: 'approach', title: 'Lemma', body }).steps[0]!;
+    const start = body.lastIndexOf('$N$');
+    const input = { action: 'annotate', id, start, end: start + 3, quote: '$N$', intent: 'question', body: 'Even?' };
+    for (const invalid of [
+      { start: -1 },
+      { start: 1.5 },
+      { start: 0, end: 1, quote: body[0] },
+      { start: 2, end: 3, quote: ' ' },
+      { start, end: body.length, quote: body.slice(start) },
+      { end: body.length + 1, quote: body.slice(start) },
+      { quote: '$M$' },
+      { intent: 'sound' },
+      { canWithdraw: true },
+    ]) {
+      expect(() => community.changeProof(bob, problem, { ...input, ...invalid })).toThrow();
+    }
+    const saved = community.changeProof(bob, problem, input);
+    expect(saved.steps).toHaveLength(1);
+    const note = saved.steps[0]!.annotations![0]!;
+    expect(note).toMatchObject({ start, end: start + 3, author: { name: 'bob' }, canWithdraw: true });
+    expect(note).not.toHaveProperty('quote');
+    const replay = new WebCommunity(storage);
+    expect(replay.publicProof(problem).steps[0]!.annotations![0]).toMatchObject({ canWithdraw: false });
+    const remove = { action: 'withdrawAnnotation', id, annotationId: note.id };
+    expect(() => replay.changeProof(alice, problem, remove)).toThrow(/无权/u);
+    const revised = replay.changeProof(alice, problem, { action: 'revise', id, body: 'New $N$', summary: 'Bound' });
+    expect(revised.steps[0]!.annotations).toHaveLength(1);
+    expect(revised.steps[0]!.reviews).toBeUndefined();
+    expect(revised.steps[1]!.annotations).toBeUndefined();
+    expect(() => replay.changeProof(bob, problem, input)).toThrow(/新版/u);
+    expect(replay.changeProof(bob, problem, remove).steps[0]!.annotations).toHaveLength(0);
+    const latest = revised.steps[1]!.id;
+    replay.changeProof(bob, problem, { ...input, id: latest, start: 4, end: 7, intent: 'suggestion' });
+    const withdrawn = replay.changeProof(alice, problem, { action: 'withdraw', id: latest });
+    expect(JSON.stringify(withdrawn)).not.toContain('Even?');
+    expect(() => replay.changeProof(bob, problem, { ...input, id: latest })).toThrow(/撤回/u);
+  });
+
   it('persists public proof branches by problem and keeps replies when an intermediate step is withdrawn', async () => {
     const { community, storage } = setup();
     const id = 'goldbach';
@@ -305,6 +646,449 @@ describe('community service', () => {
     expect(result.steps[2]).toMatchObject({ body: 'A reduction', parentId: gap.id });
     expect(() => replay.changeProof(alice, id, { ...reply, parentId: gap.id })).toThrow(/撤回/u);
     await replay.close();
+  });
+
+  it('keeps one signed assessment per reader and step without changing the argument or its replies', async () => {
+    const { community, storage } = setup();
+    const id = 'goldbach';
+    const root = community.changeProof(alice, id, { action: 'approach', title: 'Density', body: 'No exceptions?' })
+      .steps[0]!;
+    const review = { action: 'review', id: root.id, verdict: 'missing', body: 'Need a uniform bound.' };
+    expect(() => community.changeProof(alice, id, review)).toThrow(/自己/u);
+    expect(() => community.changeProof(bob, 'twin-primes', review)).toThrow(/不存在/u);
+    for (const extra of [{ body: ' ' }, { body: 'a'.repeat(2001) }, { verdict: 'verified' }, { verified: true }]) {
+      expect(() => community.changeProof(bob, id, { ...review, ...extra })).toThrow(/无效/u);
+    }
+    const first = community.changeProof(bob, id, review).steps[0]!;
+    expect(first.reviews?.[0]).toMatchObject({ mine: true, author: { name: 'bob' }, canWithdraw: true });
+    const update = { ...review, verdict: 'counterexample', body: 'Powers of two.', reference: 'Example 1' };
+    community.changeProof(bob, id, update);
+    const replay = new WebCommunity(storage);
+    const guest = replay.publicProof(id);
+    expect(guest.steps).toHaveLength(1);
+    expect(guest.steps[0]).toMatchObject({ body: root.body, helpful: 0, canReview: false });
+    expect(guest.steps[0]!.reviews).toHaveLength(1);
+    expect(guest.steps[0]!.reviews![0]).toMatchObject({
+      mine: false,
+      canWithdraw: false,
+      verdict: 'counterexample',
+      body: update.body,
+      reference: update.reference,
+    });
+    expect(JSON.stringify(guest)).not.toContain(bob.key);
+    const remove = { action: 'withdrawReview', id: root.id, authorId: first.reviews![0]!.author.id };
+    expect(() => replay.changeProof(alice, id, remove)).toThrow(/无权/u);
+    expect(replay.changeProof(bob, id, remove).steps[0]!.reviews).toHaveLength(0);
+    replay.changeProof(bob, id, review);
+    const gap = replay.changeProof(bob, id, { action: 'reply', parentId: root.id, kind: 'gap', body: 'Why?' })
+      .steps[1]!;
+    expect(() => replay.changeProof(alice, id, { ...review, id: gap.id })).toThrow(/推导/u);
+    const removed = replay.changeProof(alice, id, { action: 'withdraw', id: root.id });
+    expect(removed.steps[0]!.reviews).toBeUndefined();
+    expect(removed.steps[1]!.body).toBe('Why?');
+    expect(() => replay.changeProof(bob, id, review)).toThrow(/撤回/u);
+    await replay.close();
+  });
+
+  it('allows parallel independent checks and keeps submitted arguments in the proof discussion', async () => {
+    const { community, storage } = setup();
+    const problem = 'goldbach';
+    const root = community.changeProof(alice, problem, { action: 'approach', title: 'Bounds', body: 'Uniform?' })
+      .steps[0]!;
+    const request = { action: 'requestCheck', id: root.id, body: 'Which constants are effective?' };
+    const check = community.changeProof(alice, problem, request).steps[0]!.check!;
+    const claim = { action: 'claimCheck', id: root.id, checkId: check.id };
+    const reply = { action: 'reply', kind: 'lemma', parentId: root.id, checkId: check.id, body: 'For fixed k.' };
+    expect(() => community.changeProof(alice, problem, claim)).toThrow(/原作者/u);
+    expect(() => community.changeProof(bob, problem, request)).toThrow(/已有复核/u);
+    expect(() => community.changeProof(bob, problem, reply)).toThrow(/先认领/u);
+    community.changeProof(bob, problem, claim);
+    expect(community.changeProof(bob, problem, claim).steps[0]!.check?.participants).toHaveLength(1);
+    community.setProfile(admin, { handle: 'reader' });
+    community.changeProof(admin, problem, claim);
+    const replay = new WebCommunity(storage);
+    const guest = replay.publicProof(problem).steps[0]!.check!;
+    expect(guest).toMatchObject({ claimed: false, canClaim: false, canClose: false });
+    expect(guest.participants.map(person => person.name)).toEqual(['bob', 'reader']);
+    expect(JSON.stringify(guest)).not.toContain(bob.key);
+    expect(() => replay.changeProof(bob, problem, { ...reply, kind: 'gap' })).toThrow(/独立推导/u);
+    const results = replay.changeProof(bob, problem, reply).steps;
+    expect(results[0]!.check?.participants.map(person => person.name)).toEqual(['reader']);
+    expect(results[0]!.reviews).toBeUndefined();
+    expect(results[1]).toMatchObject({ checkId: check.id, parentId: root.id, author: { name: 'bob' } });
+    expect(() => replay.changeProof(bob, problem, reply)).toThrow(/先认领/u);
+    const close = { ...claim, action: 'closeCheck' };
+    expect(() => replay.changeProof(bob, problem, close)).toThrow(/发起人/u);
+    const closed = replay.changeProof(alice, problem, close);
+    expect(closed.steps[0]!.check).toBeUndefined();
+    expect(closed.steps[1]!.body).toBe(reply.body);
+    replay.changeProof(alice, problem, request);
+    expect(() => replay.changeProof(admin, problem, reply)).toThrow(/变更/u);
+    await replay.close();
+  });
+
+  it('binds a check to its exact version and lets a participant leave without posting', async () => {
+    const { community } = setup();
+    const problem = 'goldbach';
+    const root = community.changeProof(alice, problem, { action: 'approach', title: 'Index', body: 'For all n.' })
+      .steps[0]!;
+    const request = { action: 'requestCheck', id: root.id, body: 'Check the lower endpoint.' };
+    const check = community.changeProof(alice, problem, request).steps[0]!.check!;
+    const claim = { action: 'claimCheck', id: root.id, checkId: check.id };
+    expect(() => community.changeProof(bob, 'twin-primes', claim)).toThrow(/不存在/u);
+    community.changeProof(bob, problem, claim);
+    const left = community.changeProof(bob, problem, { ...claim, action: 'leaveCheck' });
+    expect(left.steps[0]!.check).toMatchObject({ claimed: false, canClaim: true, participants: [] });
+    community.changeProof(bob, problem, claim);
+    const edit = { action: 'revise', id: root.id, body: 'For n > 1.', summary: 'Restricted range.' };
+    const revised = community.changeProof(alice, problem, edit);
+    expect(revised.steps.every(step => !step.check)).toBe(true);
+    expect(() => community.changeProof(bob, problem, claim)).toThrow(/新版/u);
+    const gap = community.changeProof(bob, problem, { action: 'reply', parentId: root.id, kind: 'gap', body: 'n=1?' })
+      .steps[2]!;
+    community.changeProof(alice, problem, { ...request, id: gap.id });
+    const removed = community.changeProof(bob, problem, { action: 'withdraw', id: gap.id });
+    expect(removed.steps[2]!.check).toBeUndefined();
+  });
+
+  it('keeps revisions, citations and peer reviews tied to their published versions', async () => {
+    const { community, storage } = setup();
+    const id = 'goldbach';
+    const root = community.changeProof(alice, id, {
+      action: 'approach',
+      title: 'Density',
+      body: 'No exceptions?',
+      reference: 'Original source',
+    }).steps[0]!;
+    const review = { action: 'review', id: root.id, verdict: 'missing', body: 'Need a local bound.' };
+    community.changeProof(bob, id, review);
+    community.changeProof(bob, id, { action: 'helpful', id: root.id, enabled: true });
+    const edit = { action: 'revise', id: root.id, summary: 'Limit the claim.', body: 'A density bound only.' };
+    expect(() => community.changeProof(bob, id, edit)).toThrow(/原作者/u);
+    expect(() => community.changeProof(alice, 'twin-primes', edit)).toThrow(/不存在/u);
+    for (const extra of [{ summary: ' ' }, { summary: 'x'.repeat(401) }, { originalId: root.id }, { verified: true }]) {
+      expect(() => community.changeProof(alice, id, { ...edit, ...extra })).toThrow(/无效/u);
+    }
+    expect(() => community.changeProof(alice, id, { ...edit, body: ` ${root.body} ` })).toThrow(/正文/u);
+    const second = community.changeProof(alice, id, edit).steps[1]!;
+    expect(second).toMatchObject({ originalId: root.id, changeSummary: edit.summary, helpful: 0, title: root.title });
+    expect(second.reviews).toBeUndefined();
+    expect(second.reference).toBeUndefined();
+    expect(() => community.changeProof(alice, id, edit)).toThrow(/新版/u);
+    expect(() => community.changeProof(bob, id, review)).toThrow(/新版/u);
+    const replay = new WebCommunity(storage);
+    const first = replay.publicProof(id, bob).steps[0]!;
+    expect(first).toMatchObject({ supersededBy: second.id, canReview: false, helpful: 1, reference: root.reference });
+    expect(first.reviews?.[0]?.body).toBe(review.body);
+    replay.changeProof(bob, id, { ...review, id: second.id, verdict: 'sound', body: 'Agreed.' });
+    const third = replay.changeProof(alice, id, { ...edit, id: second.id, body: 'Density zero.' }).steps[2]!;
+    expect(third.originalId).toBe(root.id);
+    replay.changeProof(alice, id, { action: 'withdraw', id: third.id });
+    const restored = replay.publicProof(id, bob).steps;
+    expect(restored[2]!.changeSummary).toBeUndefined();
+    expect(restored[1]!.supersededBy).toBeUndefined();
+    expect(restored[1]!.canReview).toBe(true);
+    expect(restored[1]!.reviews?.[0]?.verdict).toBe('sound');
+    const gap = replay.changeProof(bob, id, { action: 'reply', kind: 'gap', parentId: second.id, body: 'Why?' })
+      .steps[3]!;
+    expect(() => replay.changeProof(bob, id, { ...edit, id: gap.id })).toThrow(/只能修订/u);
+    await replay.close();
+  });
+
+  it('pins premises to a published argument and prevents circular revisions across branches', async () => {
+    const { community, storage } = setup();
+    const problem = 'goldbach';
+    const claim = { action: 'approach', title: 'Counting', body: 'Count exceptions.' };
+    const first = community.changeProof(alice, problem, claim).steps[0]!;
+    const next = { ...claim, title: 'Reduction', dependsOn: [first.id] };
+    const second = community.changeProof(bob, problem, next).steps[1]!;
+    const reply = { action: 'reply', parentId: second.id, kind: 'lemma', body: 'A bound.' };
+    const third = community.changeProof(alice, problem, { ...reply, dependsOn: [second.id] }).steps[2]!;
+    const edit = { action: 'revise', id: first.id, summary: 'Updated bound.', body: 'A sharper count.' };
+    for (const source of [first, second, third]) {
+      expect(() => community.changeProof(alice, problem, { ...edit, dependsOn: [source.id] })).toThrow(/自身/u);
+    }
+    expect(() => community.changeProof(alice, 'twin-primes', next)).toThrow(/前提/u);
+    expect(() => community.changeProof(alice, problem, { ...next, dependsOn: [first.id, first.id] })).toThrow(/重复/u);
+    expect(() => community.changeProof(alice, problem, { ...next, dependsOn: Array(13).fill(first.id) })).toThrow(
+      /无效/u,
+    );
+    const gap = { ...reply, kind: 'gap' };
+    expect(() => community.changeProof(bob, problem, { ...gap, dependsOn: [first.id] })).toThrow(/缺口/u);
+    const question = community.changeProof(bob, problem, gap).steps[3]!;
+    expect(() => community.changeProof(bob, problem, { ...next, dependsOn: [question.id] })).toThrow(/前提/u);
+    const revision = community.changeProof(alice, problem, edit).steps[4]!;
+    expect(() => community.changeProof(bob, problem, next)).toThrow(/最新/u);
+    const updated = community.changeProof(bob, problem, {
+      ...edit,
+      id: second.id,
+      body: second.body,
+      dependsOn: [revision.id],
+    }).steps[5]!;
+    expect(updated.dependsOn).toEqual([revision.id]);
+    community.changeProof(alice, problem, { action: 'withdraw', id: first.id });
+    const replay = new WebCommunity(storage);
+    const saved = replay.publicProof(problem).steps;
+    expect(saved[0]!.body).toBe('');
+    expect(saved[1]!.dependsOn).toEqual([first.id]);
+    expect(saved[2]!.dependsOn).toEqual([second.id]);
+    expect(() => replay.changeProof(bob, problem, next)).toThrow(/前提/u);
+    await replay.close();
+  });
+
+  it('merges reading across devices without marking a later review edit or reviving an unfollowed route', async () => {
+    const { community, storage } = setup();
+    const reader = { ...admin, account: true };
+    const problem = 'goldbach';
+    const root = community.changeProof(alice, problem, { action: 'approach', title: 'Sieve', body: 'Bound' }).steps[0]!;
+    const first = `${root.id}@${root.createdAt}`;
+    const follow = { action: 'followRoutes', ids: [root.id], seen: [first, 'unknown'] };
+    const review = { action: 'review', id: root.id, verdict: 'missing', body: 'Check the major arcs.' };
+    const initial = community.changeProof(bob, problem, review).steps[0]!.reviews![0]!;
+    const oldStamp = `${root.id}:${initial.author.id}@${initial.createdAt}`;
+    expect(community.changeProof(reader, problem, follow).reading).toEqual({ [root.id]: [first] });
+    const other = new WebCommunity(storage, undefined, { now: () => clock + 1000 });
+    expect(other.publicProof(problem, reader).reading).toEqual({ [root.id]: [first] });
+    const edit = other.changeProof(bob, problem, { ...review, body: 'Check uniformity.' }).steps[0]!.reviews![0]!;
+    const latest = `${root.id}:${edit.author.id}@${edit.createdAt}`;
+    const revised = other.changeProof(alice, problem, {
+      action: 'revise',
+      id: root.id,
+      summary: 'Limit the claim',
+      body: 'Conditional bound',
+    }).steps[1]!;
+    const revision = `${revised.id}@${revised.createdAt}`;
+    const read = (stamp: string) => ({ action: 'markRead', seen: [stamp] });
+    expect(community.changeProof(reader, problem, read(oldStamp)).reading).toEqual({ [root.id]: [first] });
+    other.changeProof(reader, problem, read(revision));
+    community.changeProof(reader, problem, read(latest));
+    expect(other.publicProof(problem, reader).reading).toEqual({ [root.id]: [first, latest, revision] });
+    expect(other.publicProof('twin-primes', reader).reading).toEqual({});
+    expect(other.publicProof(problem, { ...bob, account: true }).reading).toEqual({});
+    expect(() => other.changeProof(reader, problem, { ...follow, ids: [revised.id] })).toThrow(/路线/u);
+    other.changeProof(reader, problem, { action: 'unfollowRoute', id: root.id });
+    expect(community.changeProof(reader, problem, read(revision)).reading).toEqual({});
+    await other.close();
+    await community.close();
+  });
+
+  it('summarizes only followed routes and keeps challenges to current arguments after reading', async () => {
+    const { community } = setup();
+    const author = { ...alice, account: true };
+    const start = (problem: string) => {
+      const action = { action: 'approach', title: 'Sieve', body: 'Bound' };
+      const root = community.changeProof(author, problem, action).steps[0]!;
+      community.changeProof(author, problem, {
+        action: 'followRoutes',
+        ids: [root.id],
+        seen: [`${root.id}@${root.createdAt}`],
+      });
+      return root.id;
+    };
+    const id = start('goldbach');
+    const twin = start('twin-primes');
+    community.changeProof(bob, 'goldbach', { action: 'approach', title: 'Unfollowed', body: 'Other' });
+    const review = { action: 'review', id, verdict: 'missing', body: 'Uniformity?' };
+    const initial = community.changeProof(bob, 'goldbach', review).steps[0]!.reviews![0]!;
+    const inbox = () => community.researchInbox(author);
+    expect(inbox()).toHaveLength(2);
+    expect(inbox()).toContainEqual(expect.objectContaining({ problemId: 'twin-primes', unread: 0, objections: [] }));
+    expect(community.researchInbox({ ...bob, account: true })).toEqual([]);
+    const goldbach = () => inbox().find(route => route.problemId === 'goldbach')!;
+    expect(goldbach()).toMatchObject({ unread: 1, latestUnread: { kind: 'missing' } });
+    community.changeProof(author, 'goldbach', {
+      action: 'markRead',
+      seen: [`${id}:${initial.author.id}@${initial.createdAt}`],
+    });
+    expect(goldbach()).toMatchObject({ unread: 0, objections: [{ stepId: id, kind: 'missing' }] });
+    const version = community
+      .changeProof(author, 'goldbach', {
+        action: 'revise',
+        id,
+        summary: 'Specify the interval',
+        body: 'Conditional bound',
+      })
+      .steps.at(-1)!;
+    expect(goldbach()).toMatchObject({ rootId: id, unread: 1, objections: [], latest: { kind: 'revision' } });
+    community.changeProof(bob, 'goldbach', { ...review, id: version.id, verdict: 'counterexample' });
+    expect(goldbach().objections).toMatchObject([{ stepId: version.id, number: 3, kind: 'challenge' }]);
+    community.changeProof(bob, 'goldbach', { ...review, id: version.id, verdict: 'sound' });
+    expect(goldbach().objections).toEqual([]);
+    community.changeProof(author, 'twin-primes', { action: 'withdraw', id: twin });
+    expect(inbox()).toHaveLength(1);
+    community.changeProof(author, 'goldbach', { action: 'unfollowRoute', id });
+    expect(inbox()).toEqual([]);
+    await community.close();
+  });
+
+  it('routes selected objections to their original reviewers and records decisions only on the revised step', async () => {
+    const { community, storage } = setup();
+    const author = { ...alice, account: true };
+    const reviewer = { ...bob, account: true };
+    const other = { ...admin, account: true };
+    community.setProfile(other, { handle: 'other' });
+    const post = (actor: typeof alice, action: unknown) =>
+      community.changeProof(actor, 'goldbach', action).steps.at(-1)!;
+    const { id } = post(author, { action: 'approach', title: 'Exception count', body: 'Finitely many.' });
+    for (const person of [author, reviewer, other]) post(person, { action: 'followRoutes', ids: [id], seen: [] });
+    const question = { action: 'review', id, verdict: 'missing', body: 'Why finite?' };
+    const initial = post(reviewer, question).reviews![0]!;
+    const edit = { action: 'revise', id, summary: 'Weaken claim.', body: 'Density zero.' };
+    const old = { authorId: initial.author.id, after: initial.reviewId };
+    const changed = post(reviewer, { ...question, body: 'Need a local estimate.' }).reviews![0]!;
+    const first = { ...old, after: changed.reviewId };
+    const second = post(other, { ...question, verdict: 'counterexample', body: 'Powers of two.' }).reviews![1]!;
+    const ref = { authorId: second.author.id, after: second.reviewId };
+    for (const objections of [[old], [first, first], [{ ...ref, after: first.after }]]) {
+      expect(() => post(author, { ...edit, objections })).toThrow(/质疑/u);
+    }
+    const revised = post(author, { ...edit, objections: [first, ref] });
+    const queue = (person: typeof author) => community.researchInbox(person)[0]!.objections;
+    expect(queue(author)).toEqual([]);
+    expect(queue(reviewer)).toMatchObject([{ kind: 'revision', reviewerId: first.authorId, stepId: revised.id }]);
+    expect(queue(other)).toMatchObject([{ kind: 'revision', reviewerId: ref.authorId, stepId: revised.id }]);
+    const decision = { action: 'recheckRevision', id: revised.id, ...first, outcome: 'resolved', body: 'Agreed.' };
+    expect(() => post(author, decision)).toThrow(/自己/u);
+    expect(() => post(other, decision)).toThrow(/评议人/u);
+    expect(() => post(reviewer, { ...decision, after: old.after })).toThrow(/进度/u);
+    const resolved = post(reviewer, decision).reviews![0]!;
+    expect(resolved.verdict).toBe('resolved');
+    expect(queue(reviewer)).toEqual([]);
+    expect(queue(other)).toHaveLength(1);
+    expect(() => post(reviewer, decision)).toThrow(/进度/u);
+    expect(() => post(reviewer, { ...question, id: revised.id })).toThrow(/改写/u);
+    expect(() => post(reviewer, { ...question, verdict: 'resolved', id: revised.id })).toThrow(/无效/u);
+    const maintain = { ...decision, ...ref, outcome: 'upheld', body: 'Still no uniform bound.' };
+    const upheld = post(other, maintain).reviews![1]!;
+    expect(upheld.verdict).toBe('counterexample');
+    expect(queue(author)).toMatchObject([{ kind: 'upheld', reviewerId: ref.authorId, stepId: revised.id }]);
+    const next = { ...edit, id: revised.id, body: 'Conditional on uniformity.' };
+    const closed = { authorId: first.authorId, after: resolved.reviewId };
+    expect(() => post(author, { ...next, objections: [closed] })).toThrow(/质疑/u);
+    const latest = post(author, { ...next, objections: [{ ...ref, after: upheld.reviewId }] });
+    expect(latest.originalId).toBe(id);
+    expect(latest.respondsTo?.stepId).toBe(revised.id);
+    expect(queue(other)).toMatchObject([{ kind: 'revision', stepId: latest.id }]);
+    expect(() => post(other, maintain)).toThrow(/新版/u);
+    post(author, { action: 'withdraw', id: latest.id });
+    expect(queue(author)).toMatchObject([{ kind: 'upheld', stepId: revised.id }]);
+    const restored = new WebCommunity(storage);
+    const history = restored.publicProof('goldbach').steps;
+    expect(history[0]!.reviews!.map(review => review.verdict)).toEqual(['missing', 'counterexample']);
+    expect(history[1]!.reviews!.map(review => review.verdict)).toEqual(['resolved', 'counterexample']);
+    await restored.close();
+    await community.close();
+  });
+
+  it('drops a pending revision request if the source objection is withdrawn', async () => {
+    const { community } = setup();
+    const reader = { ...bob, account: true };
+    const post = (actor: typeof alice, action: unknown) =>
+      community.changeProof(actor, 'goldbach', action).steps.at(-1)!;
+    const { id } = post(alice, { action: 'approach', title: 'Sieve', body: 'All moduli.' });
+    post(reader, { action: 'followRoutes', ids: [id], seen: [] });
+    const review = { action: 'review', id, body: 'Check the domain.', verdict: 'sound' };
+    const support = post(reader, review).reviews![0]!;
+    const edit = { action: 'revise', id, summary: 'Restrict domain.', body: 'Odd moduli.' };
+    const authorId = support.author.id;
+    expect(() => post(alice, { ...edit, objections: [{ authorId, after: support.reviewId }] })).toThrow(/质疑/u);
+    const missing = post(reader, { ...review, verdict: 'missing' }).reviews![0]!;
+    const ref = { authorId, after: missing.reviewId };
+    const revised = post(alice, { ...edit, objections: [ref] });
+    expect(community.researchInbox(reader)[0]!.objections).toHaveLength(1);
+    expect(post(reader, { action: 'withdrawReview', id, authorId }).respondsTo).toBeUndefined();
+    expect(community.researchInbox(reader)[0]!.objections).toEqual([]);
+    const decision = { action: 'recheckRevision', id: revised.id, ...ref, outcome: 'resolved', body: 'Agreed.' };
+    expect(() => post(reader, decision)).toThrow(/进度/u);
+    await community.close();
+  });
+
+  it('passes a versioned objection between the two signers without closing other reviews', async () => {
+    const { community, storage } = setup();
+    const author = { ...alice, account: true };
+    const reviewer = { ...bob, account: true };
+    const problem = 'goldbach';
+    const post = (actor: typeof alice, action: unknown) => community.changeProof(actor, problem, action).steps[0]!;
+    const { id } = post(author, { action: 'approach', title: 'Sieve', body: 'Uniform bound' });
+    for (const person of [author, reviewer]) post(person, { action: 'followRoutes', ids: [id], seen: [] });
+    const challenge = { action: 'review', id, verdict: 'missing', body: 'Uniform in which parameter?' };
+    const initial = post(reviewer, challenge).reviews![0]!;
+    const exchange = {
+      action: 'reviewExchange',
+      id,
+      authorId: initial.author.id,
+      after: initial.reviewId,
+      outcome: 'response',
+      body: 'Uniform in the modulus.',
+    };
+    expect(() => post(bob, exchange)).toThrow(/评议人/u);
+    expect(() => post(author, { ...exchange, body: ' ' })).toThrow(/无效/u);
+    expect(() => post(reviewer, { ...exchange, outcome: 'resolved' })).toThrow(/进度/u);
+    const edit = post(reviewer, { ...challenge, body: 'Which moduli?' }).reviews![0]!;
+    expect(() => post(author, exchange)).toThrow(/进度/u);
+    community.setProfile(admin, { handle: 'other' });
+    post(admin, { ...challenge, verdict: 'counterexample', body: 'Consider even moduli.' });
+    const queue = (person: typeof author) => community.researchInbox(person)[0]!.objections.map(entry => entry.kind);
+    expect(queue(author)).toEqual(['missing', 'challenge']);
+    const answer = { ...exchange, after: edit.reviewId };
+    const response = post(author, answer).reviews![0]!.exchange![0]!;
+    expect(queue(author)).toEqual(['challenge']);
+    expect(queue(reviewer)).toEqual(['response']);
+    expect(() => post(author, answer)).toThrow(/进度/u);
+    expect(() => post(reviewer, challenge)).toThrow(/改写/u);
+    const maintain = { ...exchange, after: response.id, outcome: 'upheld', body: 'The modulus can grow.' };
+    expect(() => post(admin, maintain)).toThrow(/评议人/u);
+    expect(() => post(author, maintain)).toThrow(/评议人/u);
+    const upheld = post(reviewer, maintain).reviews![0]!.exchange!.at(-1)!;
+    expect(queue(author)).toEqual(['upheld', 'challenge']);
+    expect(queue(reviewer)).toEqual([]);
+    const clarification = post(author, { ...answer, after: upheld.id, body: 'Only fixed moduli.' });
+    const next = clarification.reviews![0]!.exchange!.at(-1)!;
+    const resolve = { ...maintain, outcome: 'resolved', body: 'Agreed for fixed moduli.', after: next.id };
+    expect(() => post(reviewer, maintain)).toThrow(/进度/u);
+    const resolved = post(reviewer, resolve).reviews![0]!.exchange!.at(-1)!;
+    expect(() => post(author, { ...answer, after: resolved.id })).toThrow(/进度/u);
+    expect(queue(author)).toEqual(['challenge']);
+    expect(queue(reviewer)).toEqual([]);
+    post(author, { action: 'revise', id, summary: 'Restrict range', body: 'Fixed moduli only' });
+    expect(queue(author)).toEqual([]);
+    expect(() => post(author, answer)).toThrow(/新版/u);
+    const restored = new WebCommunity(storage);
+    const steps = restored.publicProof(problem).steps;
+    expect(steps[0]!.reviews![0]!.exchange!.map(entry => entry.outcome)).toEqual([
+      'response',
+      'upheld',
+      'response',
+      'resolved',
+    ]);
+    expect(steps[1]!.reviews).toBeUndefined();
+    await restored.close();
+    await community.close();
+  });
+
+  it('limits private reading data to signed-in browsers and keeps guest proof reading public', async () => {
+    const { community } = setup();
+    const request = {
+      method: 'GET',
+      path: '/api/community/research/goldbach/proof',
+      writable: true,
+      body: async () => ({ action: 'markRead', seen: [] }),
+    };
+    const account = { ...alice, account: true };
+    const send = (options: Partial<Parameters<typeof handleCommunityRequest>[1]>) =>
+      handleCommunityRequest(community, { ...request, ...options });
+    expect((await send({ actor: account })).body).toHaveProperty('reading', {});
+    const path = '/api/community/research/inbox';
+    expect(await send({ actor: account, path, writable: false })).toEqual({ status: 200, body: [] });
+    for (const options of [{}, { actor: alice }, { actor: account, viaToken: true }]) {
+      expect((await send(options)).body).not.toHaveProperty('reading');
+      await expect(send({ ...options, path })).rejects.toMatchObject({ status: options.viaToken ? 403 : 401 });
+      await expect(send({ ...options, method: 'POST' })).rejects.toMatchObject({
+        status: options.viaToken ? 403 : 401,
+      });
+    }
+    await expect(send({ method: 'POST', actor: account, writable: false })).rejects.toMatchObject({ status: 503 });
+    await community.close();
   });
 
   it('allows guest reading but restricts public proof writing to browser accounts with a public name', async () => {

@@ -764,6 +764,7 @@ export function createWebService(
     return owner
       ? {
           key: mathDigest(owner),
+          account: !!session?.account,
           admin: Boolean(auth && session.account && auth.isAdmin(accountLogin(session.account))),
         }
       : undefined;

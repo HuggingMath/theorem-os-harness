@@ -6,7 +6,18 @@ import { inspectScopedLeanDeclarations } from '../../src/math/leanSource';
 import { mathConstructionImports } from '../../src/math/mathConstructionSources';
 import { leanDiagnostics, type WebPrecheckRunner } from './precheck';
 import { WebStorage, WebStorageError } from './storage';
-import type { WebEnvironment } from './shared';
+import {
+  bulletinSource,
+  bulletinSourceText,
+  type BulletinArchive,
+  type BulletinEdition,
+  proofInboxRoutes,
+  proofQuote,
+  proofStamps,
+  reviewCursor,
+  revisionObjections,
+  type WebEnvironment,
+} from './shared';
 import { practiceCalibrationRules, practiceDifficulties } from './communityTypes';
 
 /**
@@ -14,14 +25,21 @@ import { practiceCalibrationRules, practiceDifficulties } from './communityTypes
  * personal token) claim it and submit a proof of `theorem solution : TheoremOSCommunity.T<n>.Goal`. A sandboxed Lean
  * check plus the host axiom query decides acceptance; the first accepted proof takes the points locked at submit time.
  */
-export type CommunityActor = { key: string; admin?: boolean };
+export type CommunityActor = { key: string; admin?: boolean; account?: boolean };
 import type {
   CommunityActivity,
   CommunityBoardRow,
   CommunityFollowing,
   GroupSummary,
+  ProofCheck,
+  ProofReading,
+  ProofReadingAction,
+  ProofReview,
+  ProofAnnotation,
   ProofStep,
   PublicProof,
+  ReportSelection,
+  ResearchReport,
   ResearchDesk,
   ResearchPlacement,
   ResearchQuestion,
@@ -447,25 +465,250 @@ const researchText = z.object({
   reference: z.string().trim().max(1000).optional(),
 });
 const proofStepId = z.string().regex(/^s[a-f0-9]{16}$/u);
+const annotationId = z.string().regex(/^n[a-f0-9]{16}$/u);
+const proofCheckId = z.string().regex(/^c[a-f0-9]{16}$/u);
+const proofCheckAction = z.object({ id: proofStepId, checkId: proofCheckId });
+const proofArgument = researchText.extend({ dependsOn: z.array(proofStepId).max(12).optional() });
+const objectionRef = z.object({ authorId: groupMemberId, after: z.string().min(1).max(64) }).strict();
+const reviewAction = researchText.extend({ id: proofStepId, body: z.string().trim().min(1).max(2000) });
+const proofReads = z.array(z.string().min(1).max(96)).max(2500);
 const proofAction = z.discriminatedUnion('action', [
-  researchText
+  z.object({ action: z.literal('followRoutes'), ids: z.array(proofStepId).min(1).max(500), seen: proofReads }).strict(),
+  z.object({ action: z.literal('unfollowRoute'), id: proofStepId }).strict(),
+  z.object({ action: z.literal('markRead'), seen: proofReads }).strict(),
+  z
+    .object({
+      action: z.literal('resolveGap'),
+      id: proofStepId,
+      replyId: proofStepId,
+      body: z.string().trim().min(1).max(2000),
+    })
+    .strict(),
+  z
+    .object({ action: z.literal('reopenGap'), id: proofStepId, resolutionId: z.string().regex(/^g[a-f0-9]{16}$/u) })
+    .strict(),
+  z.object({ action: z.literal('requestCheck'), id: proofStepId, body: z.string().trim().min(1).max(800) }).strict(),
+  proofCheckAction.extend({ action: z.literal('claimCheck') }).strict(),
+  proofCheckAction.extend({ action: z.literal('leaveCheck') }).strict(),
+  proofCheckAction.extend({ action: z.literal('closeCheck') }).strict(),
+  proofArgument
     .extend({ action: z.literal('approach'), title: z.string().trim().min(1).max(160), taskId: taskId.optional() })
     .strict(),
-  researchText
+  proofArgument
     .extend({
       action: z.literal('reply'),
       parentId: proofStepId,
+      checkId: proofCheckId.optional(),
       kind: z.enum(['step', 'lemma', 'gap', 'counterexample', 'reference']),
     })
     .strict(),
   z.object({ action: z.literal('helpful'), id: proofStepId, enabled: z.boolean() }).strict(),
+  proofArgument
+    .extend({
+      action: z.literal('revise'),
+      id: proofStepId,
+      summary: z.string().trim().min(1).max(400),
+      objections: z.array(objectionRef).max(500).optional(),
+      annotationIds: z.array(annotationId).max(50).optional(),
+    })
+    .strict(),
+  reviewAction
+    .extend({
+      action: z.literal('review'),
+      verdict: z.enum(['sound', 'missing', 'counterexample']),
+    })
+    .strict(),
+  reviewAction
+    .extend({ action: z.literal('recheckRevision'), ...objectionRef.shape, outcome: z.enum(['upheld', 'resolved']) })
+    .strict(),
+  reviewAction
+    .extend({
+      action: z.literal('reviewExchange'),
+      ...objectionRef.shape,
+      outcome: z.enum(['response', 'upheld', 'resolved']),
+    })
+    .strict(),
+  z.object({ action: z.literal('withdrawReview'), id: proofStepId, authorId: groupMemberId }).strict(),
+  reviewAction
+    .extend({
+      action: z.literal('annotate'),
+      intent: z.enum(['question', 'derivation', 'suggestion']),
+      start: z.number().int().nonnegative(),
+      end: z.number().int().positive(),
+      quote: z.string().min(1).max(8000),
+    })
+    .strict(),
+  reviewAction.extend({ action: z.literal('respondAnnotation'), annotationId }).strict(),
+  reviewAction
+    .extend({ action: z.literal('recheckAnnotation'), annotationId, decision: z.enum(['resolved', 'upheld']) })
+    .strict(),
+  z
+    .object({
+      action: z.literal('withdrawAnnotationCheck'),
+      id: proofStepId,
+      annotationId,
+      checkId: z.string().regex(/^v[a-f0-9]{16}$/u),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('withdrawAnnotationResponse'),
+      id: proofStepId,
+      annotationId,
+      responseId: z.string().regex(/^a[a-f0-9]{16}$/u),
+    })
+    .strict(),
+  z.object({ action: z.literal('withdrawAnnotation'), id: proofStepId, annotationId }).strict(),
   z.object({ action: z.literal('withdraw'), id: proofStepId }).strict(),
 ]);
-type StoredProofStep = Omit<ProofStep, 'mine' | 'helpful' | 'endorsed' | 'canWithdraw'> & { supporters: string[] };
+type StoredProofStep = Omit<
+  ProofStep,
+  'mine' | 'helpful' | 'endorsed' | 'canWithdraw' | 'reviews' | 'canReview' | 'supersededBy' | 'check' | 'annotations'
+> & {
+  supporters: string[];
+  annotations?: Omit<ProofAnnotation, 'canWithdraw' | 'mine'>[];
+  check?: Omit<ProofCheck, 'claimed' | 'canClaim' | 'canClose'>;
+  reviews?: Omit<ProofReview, 'mine' | 'canWithdraw'>[];
+};
+function canClaimCheck(step: StoredProofStep, viewer: string) {
+  return step.author.id !== viewer && step.check?.author.id !== viewer;
+}
+const reviewable = (step: StoredProofStep) => !!step.body && step.kind !== 'gap' && step.kind !== 'reference';
+function currentProofSteps(records: StoredProofStep[]) {
+  const current = new Map<string, string>();
+  for (const step of records) {
+    if (step.body) current.set(step.originalId ?? step.id, step.id);
+  }
+  return current;
+}
+function proofPremises(records: StoredProofStep[], ids: string[], previous?: StoredProofStep) {
+  if (!ids.length) return;
+  if (new Set(ids).size !== ids.length) fail(400, '请勿重复选择同一步推导。');
+  const current = currentProofSteps(records);
+  const blocked = new Set<string>();
+  const origin = previous?.originalId ?? previous?.id;
+  const available = new Map<string, StoredProofStep>();
+  for (const step of records) {
+    if (origin && ((step.originalId ?? step.id) === origin || step.dependsOn?.some(id => blocked.has(id)))) {
+      blocked.add(step.id);
+    }
+    if (reviewable(step) && current.get(step.originalId ?? step.id) === step.id) available.set(step.id, step);
+  }
+  for (const id of ids) {
+    if (blocked.has(id)) fail(400, '修订不能直接或间接依赖自身。');
+    if (!available.has(id)) fail(409, '请从本题仍有效的最新推导中选择前提。');
+  }
+  return ids;
+}
 const proofPath = (id: string) => {
   if (!/^[a-z0-9][a-z0-9-]{0,95}$/u.test(id)) fail(404, '未找到研究问题。');
   return ['community', 'public-proofs', `problem-${id}.json`];
 };
+const reportPicks = z
+  .array(z.object({ rootId: proofStepId, sectionId: proofStepId }).strict())
+  .min(1)
+  .max(12);
+const reportText = z.string().trim().min(1).max(2000);
+const reportTarget = z.object({
+  reportId: z.string().regex(/^r[a-f0-9]{16}$/u),
+  editionId: z.string().regex(/^v[a-f0-9]{16}$/u),
+});
+const reportReviewTarget = reportTarget.extend({ feedbackId: z.string().regex(/^f[a-f0-9]{16}$/u) });
+const reportAction = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('publishReport'),
+      title: z.string().trim().min(1).max(120),
+      body: reportText,
+      picks: reportPicks,
+    })
+    .strict(),
+  reportTarget
+    .extend({ action: z.literal('reviewReport'), kind: z.enum(['objection', 'suggestion']), body: reportText })
+    .strict(),
+  reportTarget.extend({ action: z.literal('proposeReport'), body: reportText, picks: reportPicks }).strict(),
+  reportReviewTarget.extend({ action: z.literal('decideReport'), decision: z.enum(['accepted', 'declined']) }).strict(),
+  reportReviewTarget.extend({ action: z.literal('withdrawReportFeedback') }).strict(),
+]);
+
+function validateReportSelection(records: StoredProofStep[], picks: ReportSelection[]) {
+  const roots = new Map<string, string>();
+  const available = new Set<string>();
+  for (const step of records) {
+    const origin = step.originalId ?? step.parentId;
+    const root = origin ? roots.get(origin) : step.kind === 'approach' ? step.id : undefined;
+    if (!root) continue;
+    roots.set(step.id, root);
+    if (step.body && ['lemma', 'step', 'counterexample'].includes(step.kind)) available.add(step.id);
+  }
+  for (const { rootId, sectionId } of picks) {
+    if (roots.get(sectionId) !== rootId || !available.delete(sectionId)) fail(409, '篇目重复、已撤回或不属于本路线。');
+  }
+}
+
+const archiveBulletin = z
+  .object({ action: z.literal('archiveBulletin'), source: z.string().regex(/^[a-f0-9]{16}$/u) })
+  .strict();
+const bulletinPath = (problem: string, root: string) => {
+  proofPath(problem);
+  if (!proofStepId.safeParse(root).success) fail(404, '未找到研究路线。');
+  return ['community', 'public-bulletins', `problem-${problem}`, root];
+};
+function visibleBulletin(archived: ProofStep[], current: ProofStep[]) {
+  const live = new Map(current.map(step => [step.id, step]));
+  return archived.every(step => {
+    const now = live.get(step.id);
+    if (!now || (step.body && !now.body)) return false;
+    if (step.reviews?.some(review => !now.reviews?.some(item => item.author.id === review.author.id))) return false;
+    if (
+      step.annotations?.some(
+        note =>
+          !now.annotations?.some(
+            item => item.id === note.id && (!note.response || item.response?.id === note.response.id),
+          ),
+      )
+    )
+      return false;
+    if (step.adopts?.checks?.some(check => !now.adopts?.checks?.some(item => item.id === check.id))) return false;
+    return true;
+  });
+}
+
+const reportsPath = (id: string) => ['community', 'public-reports', `problem-${id}.json`];
+
+const readingDirectory = (actor: CommunityActor) => ['community', 'people', actor.key, 'proof-reads'];
+const readingPath = (actor: CommunityActor, id: string) => [...readingDirectory(actor), `problem-${id}.json`];
+
+type ReadingInput = Extract<z.infer<typeof proofAction>, { action?: ProofReadingAction['action'] }>;
+
+function updateProofReading(records: StoredProofStep[], reading: ProofReading, input: ReadingInput) {
+  const roots = new Map<string, string>();
+  const available = new Map<string, string[]>();
+  for (const step of records) {
+    const origin = step.originalId ?? step.parentId;
+    const root = (origin && roots.get(origin)) || step.id;
+    roots.set(step.id, root);
+    if (!step.body) continue;
+    const stamps = available.get(root) ?? [];
+    stamps.push(...proofStamps(step));
+    available.set(root, stamps);
+  }
+  const added = new Set(input.action === 'followRoutes' ? input.ids : []);
+  for (const root of added) {
+    if (!available.has(root)) fail(409, '该路线已撤回或不存在。');
+  }
+  const seen = new Set(input.action === 'unfollowRoute' ? [] : input.seen);
+  const next: ProofReading = {};
+  for (const [root, stamps] of available) {
+    if (input.action === 'unfollowRoute' && input.id === root) continue;
+    const previous = reading[root];
+    if (!previous && !added.has(root)) continue;
+    const keep = new Set(previous);
+    const merge = !previous || input.action === 'markRead';
+    next[root] = stamps.filter(stamp => keep.has(stamp) || (merge && seen.has(stamp)));
+  }
+  return next;
+}
 const groupAction = z.discriminatedUnion('action', [
   researchText.extend({ action: z.literal('question'), title: z.string().trim().min(1).max(160) }).strict(),
   researchText
@@ -2700,16 +2943,51 @@ export class WebCommunity {
     this.groups.set(id, group);
     return { id };
   }
+  researchInbox(actor: CommunityActor) {
+    if (!actor.account) fail(401, '请先登录。');
+    return this.storage.listRecords(readingDirectory(actor)).flatMap(file => {
+      const id = /^problem-([a-z0-9][a-z0-9-]{0,95})\.json$/u.exec(file)?.[1];
+      if (!id) return [];
+      const proof = this.publicProof(id, actor);
+      const reading = new Map(Object.entries(proof.reading ?? {}).map(([root, seen]) => [root, new Set(seen)]));
+      return proofInboxRoutes(id, proof.steps, reading);
+    });
+  }
   publicProof(id: string, actor?: CommunityActor): PublicProof {
     const records = this.storage.getRecord<StoredProofStep[]>(proofPath(id)) ?? [];
+    const current = currentProofSteps(records);
     const viewer = actor && ratingPlayerId(actor.key);
+    const reports = this.storage.getRecord<ResearchReport[]>(reportsPath(id));
     return {
+      ...(reports?.length && { reports, ...(actor?.account && { viewerId: viewer }) }),
+      ...(actor?.account && { reading: this.storage.getRecord<ProofReading>(readingPath(actor, id)) ?? {} }),
       handle: actor && this.profile(actor.key)?.handle,
-      steps: records.map(({ supporters, ...step }) => {
+      steps: records.map(record => {
+        const { supporters, reviews, check, annotations, ...step } = record;
         const mine = !!step.body && viewer === step.author.id;
+        const latest = current.get(step.originalId ?? step.id);
+        const claimed = !!check?.participants.some(person => person.id === viewer);
         return {
           ...step,
+          check: check && {
+            ...check,
+            claimed,
+            canClaim: !!viewer && !claimed && latest === step.id && canClaimCheck(record, viewer),
+            canClose: viewer === check.author.id || !!actor?.admin,
+          },
+          supersededBy: latest === step.id ? undefined : latest,
           mine,
+          canReview: !!actor && !mine && latest === step.id && reviewable(record),
+          annotations: annotations?.map(note => ({
+            ...note,
+            mine: viewer === note.author.id,
+            canWithdraw: viewer === note.author.id || !!actor?.admin,
+          })),
+          reviews: reviews?.map(review => ({
+            ...review,
+            mine: viewer === review.author.id,
+            canWithdraw: viewer === review.author.id || !!actor?.admin,
+          })),
           canWithdraw: !!step.body && (mine || !!actor?.admin),
           helpful: supporters.length,
           endorsed: !!viewer && supporters.includes(viewer),
@@ -2717,21 +2995,363 @@ export class WebCommunity {
       }),
     };
   }
+  bulletinEditions(problem: string, root: string): BulletinEdition[] {
+    const directory = bulletinPath(problem, root);
+    return this.storage
+      .listRecords(directory)
+      .flatMap(file => {
+        const match = /^(\d{13})-([a-f0-9]{16})\.json$/u.exec(file);
+        return match ? [{ id: match[2]!, createdAt: new Date(Number(match[1])).toISOString() }] : [];
+      })
+      .reverse();
+  }
+
+  readBulletin(problem: string, root: string, id: string): BulletinArchive {
+    const stamp = this.bulletinEditions(problem, root).find(item => item.id === id) ?? fail(404, '未找到这期公报。');
+    const path = [...bulletinPath(problem, root), `${Date.parse(stamp.createdAt)}-${stamp.id}.json`];
+    const steps = this.storage.getRecord<ProofStep[]>(path);
+    if (!steps || !visibleBulletin(steps, this.publicProof(problem).steps))
+      return fail(410, '这期公报涉及已撤回的内容，无法查看。');
+    return { ...stamp, steps };
+  }
+
+  archiveBulletin(actor: CommunityActor, problem: string, root: string, raw: unknown): BulletinEdition {
+    if (!actor.account) fail(401, '请先登录。');
+    const input = parse(archiveBulletin, raw, '公报版本无效。');
+    const directory = bulletinPath(problem, root);
+    const steps = bulletinSource(this.publicProof(problem).steps, root) ?? fail(404, '未找到有效的研究路线。');
+    const source = bulletinSourceText(steps);
+    const id = crypto.createHash('sha256').update(source).digest('hex').slice(0, 16);
+    if (input.source !== id) fail(409, '讨论已有变化，请刷新公报后再归档。');
+    const editions = this.bulletinEditions(problem, root);
+    const existing = editions.find(item => item.id === id);
+    if (existing) return existing;
+    if (editions.length >= 100 || Buffer.byteLength(source) > 2000000) fail(409, '这条路线的公报已达归档上限。');
+    this.reserveProofPost(actor);
+    const timestamp = Math.max(this.now(), editions.length ? Date.parse(editions[0]!.createdAt) + 1 : 0);
+    this.storage.saveRecord([...directory, `${timestamp}-${id}.json`], steps, true);
+    return { id, createdAt: new Date(timestamp).toISOString() };
+  }
+
+  private reserveProofPost(actor: CommunityActor) {
+    const quota = ['community', 'people', actor.key, 'public-proof-window.json'];
+    const now = this.now();
+    const recent = (this.storage.getRecord<number[]>(quota) ?? []).filter(at => at > now - 3600000);
+    if (recent.length >= 20) fail(429, '每小时最多发布 20 条共证记录。');
+    this.storage.saveRecord(quota, [...recent, now]);
+  }
+
+  private changeReport(actor: CommunityActor, id: string, raw: unknown): PublicProof {
+    if (!actor.account) fail(401, '请先登录。');
+    const parsed = reportAction.safeParse(raw);
+    if (!parsed.success) return fail(400, '报告或评阅内容无效。');
+    const input = parsed.data;
+    const records = this.storage.getRecord<StoredProofStep[]>(proofPath(id)) ?? [];
+    const path = reportsPath(id);
+    const reports = this.storage.getRecord<ResearchReport[]>(path) ?? [];
+    const author = { id: ratingPlayerId(actor.key), name: this.requireProfile(actor).handle };
+    const createdAt = this.iso();
+    const identifier = (prefix: string) => prefix + crypto.randomBytes(8).toString('hex');
+    const reserve = () => {
+      const count = reports.reduce(
+        (total, report) => total + report.editions.reduce((size, edition) => size + 1 + edition.feedback.length, 0),
+        0,
+      );
+      if (count >= 250) fail(409, '本题报告与评阅记录已达上限。');
+      this.reserveProofPost(actor);
+    };
+    if (input.action === 'publishReport') {
+      validateReportSelection(records, input.picks);
+      reserve();
+      reports.push({
+        id: identifier('r'),
+        title: input.title,
+        editor: author,
+        editions: [{ id: identifier('v'), author, createdAt, body: input.body, picks: input.picks, feedback: [] }],
+      });
+    } else {
+      const report = reports.find(item => item.id === input.reportId) ?? fail(404, '报告不存在。');
+      const edition = report.editions.find(item => item.id === input.editionId) ?? fail(404, '报告版本不存在。');
+      const editor = report.editor.id === author.id;
+      if (input.action !== 'withdrawReportFeedback' && edition !== report.editions.at(-1)) {
+        fail(409, '报告已有新版，请在最新版本上评阅。');
+      }
+      if (input.action === 'reviewReport' || input.action === 'proposeReport') {
+        if (editor) fail(403, '编者不能评阅自己的报告。');
+        if (input.action === 'proposeReport') {
+          validateReportSelection(records, input.picks);
+          if (
+            input.picks.length === edition.picks.length &&
+            input.picks.every((pick, index) => pick.sectionId === edition.picks[index]?.sectionId)
+          ) {
+            fail(400, '请先修改篇目或顺序。');
+          }
+          if (
+            edition.feedback.some(item => item.author.id === author.id && item.kind === 'revision' && !item.decision)
+          ) {
+            fail(409, '本版已有你的待处理修订。');
+          }
+        }
+        reserve();
+        edition.feedback.push({
+          id: identifier('f'),
+          author,
+          createdAt,
+          body: input.body,
+          ...(input.action === 'proposeReport'
+            ? { kind: 'revision' as const, picks: input.picks }
+            : { kind: input.kind }),
+        });
+      } else {
+        const item = edition.feedback.find(entry => entry.id === input.feedbackId) ?? fail(404, '评阅记录不存在。');
+        if (item.decision) fail(409, '修订已经处理。');
+        if (input.action === 'withdrawReportFeedback') {
+          if (item.author.id !== author.id && !actor.admin) fail(403, '无权撤回这条评阅。');
+          edition.feedback = edition.feedback.filter(entry => entry !== item);
+        } else {
+          if (!editor) fail(403, '只有报告编者可以处理修订。');
+          if (!item.picks || item.kind !== 'revision') return fail(400, '请选择修订提议。');
+          if (input.decision === 'accepted') {
+            validateReportSelection(records, item.picks);
+            reserve();
+            report.editions.push({
+              id: identifier('v'),
+              author: item.author,
+              createdAt,
+              body: item.body,
+              picks: item.picks,
+              feedback: [],
+              proposalId: item.id,
+            });
+          }
+          item.decision = input.decision;
+        }
+      }
+    }
+    this.storage.saveRecord(path, reports);
+    return this.publicProof(id, actor);
+  }
+
   changeProof(actor: CommunityActor, id: string, raw: unknown): PublicProof {
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      'action' in raw &&
+      typeof raw.action === 'string' &&
+      raw.action.includes('Report')
+    ) {
+      return this.changeReport(actor, id, raw);
+    }
     const input = parse(proofAction, raw, '共证内容或操作无效。');
     const path = proofPath(id);
     const records = this.storage.getRecord<StoredProofStep[]>(path) ?? [];
+    if (input.action === 'followRoutes' || input.action === 'unfollowRoute' || input.action === 'markRead') {
+      if (!actor.account) fail(401, '请先登录。');
+      const target = readingPath(actor, id);
+      const previous = this.storage.getRecord<ProofReading>(target) ?? {};
+      const next = updateProofReading(records, previous, input);
+      if (Object.keys(next).length) this.storage.saveRecord(target, next);
+      else if (Object.keys(previous).length) this.storage.deleteRecord(target);
+      return this.publicProof(id, actor);
+    }
+    const requireCurrent = (step: StoredProofStep) => {
+      if (currentProofSteps(records).get(step.originalId ?? step.id) !== step.id) {
+        fail(409, '这一步已有新版，请先查看最新推导。');
+      }
+    };
     const viewer = ratingPlayerId(actor.key);
     const findStep = (stepId: string) =>
       records.find(step => step.id === stepId && step.body) ?? fail(404, '该步骤不存在或已撤回。');
-    if (input.action === 'withdraw') {
+    const unlinkObjections = (stepId: string, authorId?: string) => {
+      for (const step of records) {
+        const links = step.respondsTo;
+        if (links?.stepId !== stepId) continue;
+        links.objections = links.objections.filter(ref => authorId && ref.authorId !== authorId);
+        if (!links.objections.length) delete step.respondsTo;
+      }
+    };
+    const unlinkAnnotations = (stepId: string, noteId?: string) => {
+      for (const step of records) {
+        const adoption = step.adopts;
+        if (adoption?.stepId !== stepId) continue;
+        adoption.annotationIds = adoption.annotationIds.filter(id => noteId && id !== noteId);
+        if (adoption.checks) {
+          adoption.checks = adoption.checks.filter(item => item.annotationId !== noteId);
+          if (!adoption.checks.length) delete adoption.checks;
+        }
+        if (!adoption.annotationIds.length) delete step.adopts;
+      }
+    };
+    const findCheck = (step: StoredProofStep, checkId: string) => {
+      requireCurrent(step);
+      if (step.check?.id !== checkId) return fail(409, '复核邀请已变更，请刷新后再试。');
+      return step.check;
+    };
+    const reservePost = () => this.reserveProofPost(actor);
+    const unlinkGapReply = (reply: StoredProofStep) => {
+      const parent = reply.parentId && records.find(item => item.id === reply.parentId);
+      if (parent && parent.gapResolution?.replyId === reply.id) delete parent.gapResolution;
+    };
+    if (input.action === 'resolveGap' || input.action === 'reopenGap') {
+      const gap = findStep(input.id);
+      if (gap.kind !== 'gap') fail(400, '请选择论证缺口。');
+      if (input.action === 'reopenGap') {
+        if (!actor.admin && gap.author.id !== viewer) fail(403, '无权删除这条内容。');
+        if (gap.gapResolution?.id !== input.resolutionId) fail(409, '缺口确认已变更，请刷新后再试。');
+        delete gap.gapResolution;
+      } else {
+        if (gap.author.id !== viewer) fail(403, '只有缺口提出者可以确认回应。');
+        if (gap.gapResolution) fail(409, '缺口确认已变更，请刷新后再试。');
+        const reply = findStep(input.replyId);
+        if (reply.parentId !== gap.id || reply.kind === 'gap')
+          fail(400, '请选择本缺口下的直接回应，不能选择另一条缺口。');
+        requireCurrent(reply);
+        const { handle } = this.requireProfile(actor);
+        reservePost();
+        gap.gapResolution = {
+          id: `g${crypto.randomBytes(8).toString('hex')}`,
+          author: { id: viewer, name: handle },
+          createdAt: this.iso(),
+          replyId: reply.id,
+          body: input.body,
+        };
+      }
+    } else if (input.action === 'withdraw') {
       const step = findStep(input.id);
       if (!actor.admin && step.author.id !== viewer) fail(403, '无权删除这条内容。');
+      unlinkGapReply(step);
+      delete step.gapResolution;
       step.body = '';
+      delete step.annotations;
+      delete step.adopts;
+      unlinkAnnotations(step.id);
+      delete step.check;
+      delete step.checkId;
+      delete step.reviews;
+      delete step.respondsTo;
+      unlinkObjections(step.id);
+      delete step.changeSummary;
+      delete step.dependsOn;
       delete step.reference;
       delete step.title;
       step.author = { id: '', name: '' };
       step.supporters = [];
+    } else if (input.action === 'annotate') {
+      const { handle } = this.requireProfile(actor);
+      const step = findStep(input.id);
+      requireCurrent(step);
+      const { start, end } = input;
+      if (step.kind === 'gap' || proofQuote(step.body, { start, end }) !== input.quote) {
+        fail(400, '请在同一段手稿中重新选取原文。');
+      }
+      if (
+        (step.annotations?.length ?? 0) >= 50 ||
+        records.reduce((total, item) => total + (item.annotations?.length ?? 0), 0) >= 1000
+      ) {
+        fail(409, '手稿批注已达上限。');
+      }
+      reservePost();
+      (step.annotations ??= []).push({
+        id: `n${crypto.randomBytes(8).toString('hex')}`,
+        author: { id: viewer, name: handle },
+        createdAt: this.iso(),
+        start,
+        end,
+        intent: input.intent,
+        body: input.body,
+        reference: input.reference || undefined,
+      });
+    } else if (input.action === 'recheckAnnotation' || input.action === 'withdrawAnnotationCheck') {
+      const revision = findStep(input.id);
+      const adoption = revision.adopts;
+      if (!adoption?.annotationIds.includes(input.annotationId)) return fail(409, '该版本未采纳这条批注。');
+      const previous = findStep(adoption.stepId);
+      const note = previous.annotations?.find(item => item.id === input.annotationId);
+      if (!note) return fail(404, '批注不存在或已撤回。');
+      const existing = adoption.checks?.find(item => item.annotationId === note.id);
+      if (input.action === 'withdrawAnnotationCheck') {
+        if (existing?.id !== input.checkId) fail(409, '批注复核已变更，请刷新后再试。');
+        if (!actor.admin && note.author.id !== viewer) fail(403, '无权删除这条内容。');
+        adoption.checks = adoption.checks?.filter(item => item !== existing);
+        if (!adoption.checks?.length) delete adoption.checks;
+      } else {
+        requireCurrent(revision);
+        if (note.author.id !== viewer) fail(403, '只有原批注者可以复核这条批注。');
+        if (existing) fail(409, '批注复核已变更，请刷新后再试。');
+        const { handle } = this.requireProfile(actor);
+        reservePost();
+        (adoption.checks ??= []).push({
+          id: `v${crypto.randomBytes(8).toString('hex')}`,
+          annotationId: note.id,
+          decision: input.decision,
+          body: input.body,
+          reference: input.reference || undefined,
+          createdAt: this.iso(),
+          author: { id: viewer, name: handle },
+        });
+      }
+    } else if (
+      input.action === 'withdrawAnnotation' ||
+      input.action === 'respondAnnotation' ||
+      input.action === 'withdrawAnnotationResponse'
+    ) {
+      const step = findStep(input.id);
+      const note = step.annotations?.find(item => item.id === input.annotationId);
+      if (!note) return fail(404, '批注不存在或已撤回。');
+      if (input.action === 'withdrawAnnotation') {
+        if (!actor.admin && note.author.id !== viewer) fail(403, '无权删除这条内容。');
+        step.annotations = step.annotations?.filter(item => item !== note);
+        unlinkAnnotations(step.id, note.id);
+      } else if (input.action === 'withdrawAnnotationResponse') {
+        if (note.response?.id !== input.responseId) fail(409, '批注回应已变更，请刷新后再试。');
+        if (!actor.admin && step.author.id !== viewer) fail(403, '无权删除这条内容。');
+        delete note.response;
+      } else {
+        if (step.author.id !== viewer) fail(403, '只有本段作者可以回应批注。');
+        requireCurrent(step);
+        if (note.response) fail(409, '批注回应已变更，请刷新后再试。');
+        const { handle } = this.requireProfile(actor);
+        reservePost();
+        note.response = {
+          id: `a${crypto.randomBytes(8).toString('hex')}`,
+          annotationId: note.id,
+          author: { id: viewer, name: handle },
+          createdAt: this.iso(),
+          body: input.body,
+          reference: input.reference || undefined,
+        };
+      }
+    } else if (input.action === 'requestCheck') {
+      const { handle } = this.requireProfile(actor);
+      const step = findStep(input.id);
+      requireCurrent(step);
+      if (step.kind === 'reference') fail(400, '请针对推导或缺口发起复核。');
+      if (step.check) fail(409, '这一步已有复核邀请。');
+      reservePost();
+      step.check = {
+        id: `c${crypto.randomBytes(8).toString('hex')}`,
+        author: { id: viewer, name: handle },
+        createdAt: this.iso(),
+        body: input.body,
+        participants: [],
+      };
+    } else if (input.action === 'claimCheck' || input.action === 'leaveCheck' || input.action === 'closeCheck') {
+      const step = findStep(input.id);
+      const check = findCheck(step, input.checkId);
+      if (input.action === 'closeCheck') {
+        if (!actor.admin && check.author.id !== viewer) fail(403, '只有发起人可以结束复核邀请。');
+        delete step.check;
+      } else if (input.action === 'leaveCheck') {
+        check.participants = check.participants.filter(person => person.id !== viewer);
+      } else {
+        const { handle } = this.requireProfile(actor);
+        if (!canClaimCheck(step, viewer)) fail(403, '请由原作者与发起人以外的研究者独立复核。');
+        if (!check.participants.some(person => person.id === viewer)) {
+          if (check.participants.length >= 20) fail(409, '本次复核已有 20 人认领。');
+          reservePost();
+          check.participants.push({ id: viewer, name: handle });
+        }
+      }
     } else if (input.action === 'helpful') {
       const step = findStep(input.id);
       if (step.author.id === viewer) fail(403, '不能给自己的内容点赞或举报。');
@@ -2739,31 +3359,164 @@ export class WebCommunity {
       if (input.enabled) supporters.add(viewer);
       else supporters.delete(viewer);
       step.supporters = [...supporters];
+    } else if (input.action === 'reviewExchange') {
+      const step = findStep(input.id);
+      requireCurrent(step);
+      const review = step.reviews?.find(item => item.author.id === input.authorId);
+      if (!review || review.verdict === 'sound' || review.verdict === 'resolved')
+        return fail(409, '该质疑已撤回或变更。');
+      const answering = input.outcome === 'response';
+      if (viewer !== (answering ? step.author.id : review.author.id))
+        fail(403, '只有推导作者和原评议人可参与这轮复核。');
+      const last = review.exchange?.at(-1);
+      if (
+        reviewCursor(review) !== input.after ||
+        last?.outcome === 'resolved' ||
+        answering === (last?.outcome === 'response')
+      ) {
+        fail(409, '评议进度已变更，请刷新后再试。');
+      }
+      const count = records.reduce(
+        (total, item) => total + (item.reviews?.reduce((sum, entry) => sum + (entry.exchange?.length ?? 0), 0) ?? 0),
+        0,
+      );
+      if (count >= 1000) fail(409, '本题评议讨论已达上限。');
+      const { handle } = this.requireProfile(actor);
+      reservePost();
+      (review.exchange ??= []).push({
+        id: `e${crypto.randomBytes(8).toString('hex')}`,
+        author: { id: viewer, name: handle },
+        createdAt: this.iso(),
+        outcome: input.outcome,
+        body: input.body,
+        reference: input.reference || undefined,
+      });
+    } else if (input.action === 'review' || input.action === 'recheckRevision') {
+      const { handle } = this.requireProfile(actor);
+      const step = findStep(input.id);
+      if (step.author.id === viewer) fail(403, '不能评议自己的推导。');
+      if (!reviewable(step)) fail(400, '请评议具体推导、引理或候选反例。');
+      requireCurrent(step);
+      const own = step.reviews?.find(review => review.author.id === viewer);
+      let verdict: ProofReview['verdict'];
+      if (input.action === 'recheckRevision') {
+        if (viewer !== input.authorId) fail(403, '只有原评议人可以复核这条质疑。');
+        const previous = step.respondsTo && findStep(step.respondsTo.stepId);
+        const source = revisionObjections(step, previous).find(review => review.author.id === viewer);
+        if (own || !source || reviewCursor(source) !== input.after) return fail(409, '评议进度已变更，请刷新后再试。');
+        verdict = input.outcome === 'resolved' ? 'resolved' : source.verdict;
+      } else {
+        verdict = input.verdict;
+      }
+      if (own?.exchange?.length || own?.rechecked) {
+        fail(409, '已有回应的评议不能直接改写。');
+      }
+      const others = (step.reviews ?? []).filter(review => review.author.id !== viewer);
+      if (!own) {
+        const count = records.reduce((total, item) => total + (item.reviews?.length ?? 0), 0);
+        if (count >= 500) fail(409, '本题评议已达上限。');
+      }
+      reservePost();
+      step.reviews = [
+        ...others,
+        {
+          reviewId: `r${crypto.randomBytes(8).toString('hex')}`,
+          author: { id: viewer, name: handle },
+          createdAt: this.iso(),
+          verdict,
+          rechecked: input.action === 'recheckRevision' ? true : undefined,
+          body: input.body,
+          reference: input.reference || undefined,
+        },
+      ];
+    } else if (input.action === 'withdrawReview') {
+      const step = findStep(input.id);
+      if (!actor.admin && input.authorId !== viewer) fail(403, '无权删除这条内容。');
+      step.reviews = step.reviews?.filter(review => review.author.id !== input.authorId);
+      unlinkObjections(step.id, input.authorId);
     } else {
       const { handle } = this.requireProfile(actor);
-      const related = input.action === 'reply' ? findStep(input.parentId).taskId : input.taskId;
+      const previous = input.action === 'revise' ? findStep(input.id) : undefined;
+      let respondsTo: ProofStep['respondsTo'];
+      let adopts: ProofStep['adopts'];
+      if (previous) {
+        if (previous.author.id !== viewer) fail(403, '只有原作者可以修订推导。');
+        if (!reviewable(previous)) fail(400, '只能修订推导、引理或候选反例。');
+        requireCurrent(previous);
+        if (input.action === 'revise' && input.annotationIds?.length) {
+          const selected = new Set(input.annotationIds);
+          const notes = previous.annotations?.filter(note => selected.has(note.id)) ?? [];
+          if (notes.length !== input.annotationIds.length) fail(409, '请选择上一版仍有效且不重复的批注。');
+          adopts = { stepId: previous.id, annotationIds: notes.map(note => note.id) };
+        }
+        if (input.action === 'revise' && input.objections?.length) {
+          const objections = input.objections.map(({ authorId, after }) => ({ authorId, after }));
+          respondsTo = { stepId: previous.id, objections };
+          if (revisionObjections({ respondsTo }, previous).length !== input.objections.length) {
+            fail(409, '请选择上一版仍有效且不重复的质疑。');
+          }
+        }
+      }
+      const premises = input.dependsOn ?? previous?.dependsOn ?? [];
+      if (premises.length && input.action === 'reply' && (input.kind === 'gap' || input.kind === 'reference')) {
+        fail(400, '缺口与文献不能声明推导前提。');
+      }
+      const dependsOn = proofPremises(records, premises, previous);
+      if (input.action === 'reply' && input.checkId) {
+        const check = findCheck(findStep(input.parentId), input.checkId);
+        if (!check.participants.some(person => person.id === viewer)) fail(403, '请先认领本次复核。');
+        if (input.kind === 'gap' || input.kind === 'reference') fail(400, '请提交独立推导、引理或候选反例。');
+        check.participants = check.participants.filter(person => person.id !== viewer);
+      }
+      if (
+        previous &&
+        previous.body === input.body &&
+        premises.length === (previous.dependsOn?.length ?? 0) &&
+        premises.every(id => previous.dependsOn?.includes(id))
+      ) {
+        fail(400, '请修改推导正文或前提后再发布新版。');
+      }
+      const related =
+        input.action === 'reply'
+          ? findStep(input.parentId).taskId
+          : input.action === 'approach'
+            ? input.taskId
+            : previous?.taskId;
       if (related && input.action === 'approach') {
         const task = this.readTask(related);
         if (task.research?.problemId !== id || task.status === 'withdrawn') fail(404, '未找到研究问题。');
       }
       if (records.length >= 500) fail(409, '本题共证记录已达上限。');
-      const quota = ['community', 'people', actor.key, 'public-proof-window.json'];
-      const now = this.now();
-      const recent = (this.storage.getRecord<number[]>(quota) ?? []).filter(at => at > now - 3600000);
-      if (recent.length >= 20) fail(429, '每小时最多发布 20 条共证记录。');
+      reservePost();
+      if (previous) {
+        unlinkGapReply(previous);
+        delete previous.check;
+      }
       records.push({
         id: `s${crypto.randomBytes(8).toString('hex')}`,
+        checkId: input.action === 'reply' ? input.checkId : previous?.checkId,
         taskId: related,
         author: { id: viewer, name: handle },
         createdAt: this.iso(),
         ...(input.action === 'approach'
           ? { kind: 'approach', title: input.title }
-          : { kind: input.kind, parentId: input.parentId }),
+          : input.action === 'reply'
+            ? { kind: input.kind, parentId: input.parentId }
+            : {
+                kind: previous!.kind,
+                title: previous!.title,
+                parentId: previous!.parentId,
+                originalId: previous!.originalId ?? previous!.id,
+                previousId: previous!.id,
+                changeSummary: input.summary,
+                respondsTo,
+                adopts,
+              }),
         body: input.body,
         reference: input.reference || undefined,
+        dependsOn,
         supporters: [],
       });
-      this.storage.saveRecord(quota, [...recent, now]);
     }
     this.storage.saveRecord(path, records);
     return this.publicProof(id, actor);
@@ -4351,8 +5104,20 @@ export async function handleCommunityRequest(
     return { status: 202, body: community.submitContest(who, found[1]!, await context.body()) };
   }
   if (method === 'GET' && path === '/api/community/overview') return { status: 200, body: community.overview() };
+  if (method === 'GET' && path === '/api/community/research/inbox')
+    return { status: 200, body: community.researchInbox(browser(true)) };
   if (method === 'GET' && (found = match(/^\/api\/community\/research\/([a-z0-9-]+)\/desk$/u)))
     return { status: 200, body: community.researchDesk(found[1]!, context.viaToken ? undefined : actor) };
+  if ((found = match(/^\/api\/community\/research\/([a-z0-9-]+)\/bulletins\/(s[a-f0-9]{16})(?:\/([a-f0-9]{16}))?$/u))) {
+    const [, problem, root, edition] = found;
+    if (method === 'GET')
+      return {
+        status: 200,
+        body: edition ? community.readBulletin(problem!, root!, edition) : community.bulletinEditions(problem!, root!),
+      };
+    if (method === 'POST' && !edition)
+      return { status: 200, body: community.archiveBulletin(browser(), problem!, root!, await context.body()) };
+  }
   if ((found = match(/^\/api\/community\/research\/([a-z0-9-]+)\/proof$/u))) {
     const id = found[1]!;
     if (method === 'GET') return { status: 200, body: community.publicProof(id, context.viaToken ? undefined : actor) };

@@ -1,5 +1,17 @@
 import type { ResearchModulePlan, ResearchModuleSlot } from '../../src/solver/modules/policy';
 import type { WebObservation, WebArchive, WebLibraryRestart, WebPlanApproval } from './collaboration';
+import type {
+  AnnotationCheck,
+  AnnotationResponse,
+  GapResolution,
+  ProofAnnotation,
+  ProofCheck,
+  ProofExchange,
+  ProofInboxRoute,
+  ProofReview,
+  ProofStep,
+  ProofUpdate,
+} from './communityTypes';
 import type { WebFormalizationBackgroundReview } from './formalizationTypes';
 import type { ResearchLibraryProposalOrigin } from './researchLibraryProposalOrigin';
 import { webTaskEnvironment } from './environment';
@@ -100,6 +112,242 @@ export type WebSavedKey = { providerId: string; ending: string };
 /** A login identity is either a verified email or a locally provisioned username. */
 export type WebAccountIdentity = { email: string; username?: never } | { email?: never; username: string };
 export const accountLogin = (account: WebAccountIdentity): string => account.username ?? account.email;
+
+type ReviewRecord = Omit<ProofReview, 'mine' | 'canWithdraw'>;
+
+export function reviewCursor(review: ReviewRecord) {
+  return review.exchange?.at(-1)?.id ?? review.reviewId ?? review.createdAt;
+}
+
+export type BulletinEdition = { id: string; createdAt: string };
+export type BulletinArchive = BulletinEdition & { steps: ProofStep[] };
+
+export function bulletinSource(steps: ProofStep[], rootId: string): ProofStep[] | undefined {
+  const roots = new Map<string, string>();
+  const byId = new Map(steps.map(step => [step.id, step]));
+  const children = new Map<string, ProofStep[]>();
+  const selected = new Set<string>();
+  for (const step of steps) {
+    const parent = step.originalId ?? step.parentId;
+    const root = (parent && roots.get(parent)) || step.id;
+    roots.set(step.id, root);
+    if (!step.body || step.supersededBy) continue;
+    if (root === rootId) selected.add(step.id);
+    if (step.parentId) {
+      const list = children.get(step.parentId) ?? [];
+      list.push(step);
+      children.set(step.parentId, list);
+    }
+  }
+  if (![...selected].some(id => byId.get(id)?.kind === 'approach')) return;
+  for (const id of selected) {
+    const step = byId.get(id)!;
+    for (const premise of step.dependsOn ?? []) {
+      const cited = byId.get(premise);
+      if (cited?.body && !cited.supersededBy) selected.add(premise);
+    }
+    for (const child of children.get(id) ?? []) {
+      if (child.kind === 'gap' || step.kind === 'gap') selected.add(child.id);
+    }
+  }
+  for (const id of selected) {
+    const step = byId.get(id)!;
+    for (const key of [step.originalId, step.parentId, step.adopts?.stepId, step.respondsTo?.stepId]) {
+      if (key && byId.has(key)) selected.add(key);
+    }
+  }
+  return steps
+    .filter(step => selected.has(step.id))
+    .map(step => {
+      const { check, reviews, annotations } = step;
+      return {
+        ...step,
+        mine: false,
+        canWithdraw: false,
+        canReview: false,
+        helpful: 0,
+        endorsed: false,
+        check: check && { ...check, participants: [], claimed: false, canClaim: false, canClose: false },
+        reviews: reviews?.map(review => ({ ...review, mine: false, canWithdraw: false })),
+        annotations: annotations?.map(note => ({ ...note, mine: false, canWithdraw: false })),
+      } satisfies ProofStep;
+    });
+}
+
+export function bulletinSourceText(steps: ProofStep[]) {
+  return JSON.stringify(steps, (_key, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map(key => [key, value[key]]),
+    );
+  });
+}
+
+export function openObjection(review: ReviewRecord) {
+  return review.verdict !== 'sound' && review.verdict !== 'resolved' && review.exchange?.at(-1)?.outcome !== 'resolved';
+}
+
+export function revisionObjections<Review extends ReviewRecord>(
+  step: Pick<ProofStep, 'respondsTo'>,
+  previous?: { id: string; reviews?: Review[] },
+): Review[] {
+  const links = step.respondsTo;
+  if (!links || !previous || previous.id !== links.stepId) return [];
+  const cursors = new Map(links.objections.map(ref => [ref.authorId, ref.after]));
+  return (previous.reviews ?? []).filter(
+    review => openObjection(review) && cursors.get(review.author.id) === reviewCursor(review),
+  );
+}
+
+export function proofQuote(text: string, { start, end }: Pick<ProofAnnotation, 'start' | 'end'>) {
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end > text.length || start >= end) return;
+  const quote = text.slice(start, end);
+  if (quote.trim() && !/\p{Cs}|\r?\n[^\S\r\n]*\r?\n/u.test(quote)) return quote;
+}
+
+export function proofRecords<
+  Step extends { id: string; createdAt: string; adopts?: ProofStep['adopts']; gapResolution?: GapResolution },
+  Review extends ReviewRecord,
+  Check extends Pick<ProofCheck, 'id' | 'createdAt'>,
+  Annotation extends Pick<ProofAnnotation, 'id' | 'createdAt' | 'response'>,
+>(step: Step, reviews?: Review[], check?: Check, annotations?: Annotation[]) {
+  const entries: {
+    key: string;
+    record: Step | Review | ProofExchange | Check | Annotation | AnnotationResponse | AnnotationCheck | GapResolution;
+    type: 'contribution' | 'review' | 'request' | 'annotation' | 'gapResolution';
+    review?: Review;
+  }[] = [{ key: step.id, record: step, type: 'contribution' }];
+  for (const review of reviews ?? []) {
+    entries.push({ key: `${step.id}:${review.author.id}`, record: review, type: 'review', review });
+    for (const entry of review.exchange ?? []) {
+      entries.push({ key: entry.id, record: entry, type: 'review', review });
+    }
+  }
+  if (check) entries.push({ key: check.id, record: check, type: 'request' });
+  if (step.gapResolution)
+    entries.push({ key: step.gapResolution.id, record: step.gapResolution, type: 'gapResolution' });
+  for (const note of annotations ?? []) {
+    entries.push({ key: note.id, record: note, type: 'annotation' });
+    if (note.response) entries.push({ key: note.response.id, record: note.response, type: 'annotation' });
+  }
+  for (const item of step.adopts?.checks ?? []) {
+    entries.push({ key: item.id, record: item, type: 'annotation' });
+  }
+  return entries;
+}
+
+export function proofStamps(step: {
+  id: string;
+  createdAt: string;
+  gapResolution?: GapResolution;
+  adopts?: ProofStep['adopts'];
+  reviews?: ReviewRecord[];
+  check?: Pick<ProofCheck, 'id' | 'createdAt'>;
+  annotations?: Pick<ProofAnnotation, 'id' | 'createdAt' | 'response'>[];
+}) {
+  return proofRecords(step, step.reviews, step.check, step.annotations).map(
+    ({ key, record }) => `${key}@${record.createdAt}`,
+  );
+}
+
+function updateKind(
+  record:
+    | ProofStep
+    | ProofReview
+    | ProofCheck
+    | ProofExchange
+    | ProofAnnotation
+    | AnnotationResponse
+    | AnnotationCheck
+    | GapResolution,
+): ProofUpdate['kind'] {
+  if ('replyId' in record) return 'gapResolution';
+  if ('decision' in record) return record.decision === 'resolved' ? 'annotationResolved' : 'annotationUpheld';
+  if ('annotationId' in record) return 'annotationResponse';
+  if ('intent' in record) return 'annotation';
+  if ('outcome' in record) return record.outcome;
+  if ('rechecked' in record && record.rechecked && record.verdict !== 'resolved') return 'upheld';
+  if ('verdict' in record) return record.verdict === 'counterexample' ? 'challenge' : record.verdict;
+  if ('kind' in record) return record.originalId ? 'revision' : record.kind;
+  return 'request';
+}
+
+export function proofInboxRoutes(problemId: string, steps: ProofStep[], reading: Map<string, Set<string>>) {
+  const roots = new Map<string, { rootId: string; number: number }>();
+  const byId = new Map(steps.map(step => [step.id, step]));
+  const routes = new Map<string, ProofInboxRoute>();
+  const replies = new Map<string, ProofStep>();
+  for (const step of steps) {
+    if (!step.body || step.supersededBy || step.kind === 'gap' || !step.parentId) continue;
+    const parent = byId.get(step.parentId);
+    if (parent?.kind === 'gap' && parent.mine && !parent.gapResolution) replies.set(parent.id, step);
+  }
+  steps.forEach((step, index) => {
+    const origin = step.originalId ?? step.parentId;
+    const root = (origin && roots.get(origin)) || { rootId: step.id, number: index + 1 };
+    roots.set(step.id, root);
+    const seen = reading.get(root.rootId);
+    if (!seen || !step.body) return;
+    const pending =
+      step.respondsTo && !step.supersededBy && !step.reviews?.some(item => item.mine)
+        ? revisionObjections(step, byId.get(step.respondsTo.stepId)).find(item => item.mine)
+        : undefined;
+    for (const { key, record, review } of proofRecords(step, step.reviews, step.check, step.annotations)) {
+      const text = record === step ? step.changeSummary || step.body : record.body;
+      const update: ProofUpdate = {
+        stepId: step.id,
+        number: index + 1,
+        author: record.author.name,
+        createdAt: record.createdAt,
+        kind: updateKind(record),
+        ...('intent' in record && { annotationId: record.id }),
+        ...('annotationId' in record && { annotationId: record.annotationId }),
+        reviewerId: review?.author.id ?? (record === step ? pending?.author.id : undefined),
+        excerpt: text.length <= 240 ? text : undefined,
+      };
+      const route: ProofInboxRoute = routes.get(root.rootId) ?? {
+        ...root,
+        problemId,
+        latest: update,
+        unread: 0,
+        objections: [],
+      };
+      if (step.kind === 'approach' && !step.supersededBy) route.title = step.title;
+      if (update.createdAt >= route.latest.createdAt) route.latest = update;
+      if (!seen.has(`${key}@${record.createdAt}`)) {
+        route.unread++;
+        if (!route.latestUnread || update.createdAt >= route.latestUnread.createdAt) route.latestUnread = update;
+      }
+      if (review && !step.supersededBy && openObjection(review) && record === (review.exchange?.at(-1) ?? review)) {
+        if (update.kind === 'response' ? review.mine : step.mine && !review.mine) route.objections.push(update);
+      }
+      if (record === step && pending) route.objections.push(update);
+      const reply = record === step && replies.get(step.id);
+      if (reply) {
+        route.objections.push({
+          ...update,
+          kind: 'gapFollowUp',
+          author: reply.author.name,
+          createdAt: reply.createdAt,
+          excerpt: reply.body.length <= 240 ? reply.body : undefined,
+        });
+      }
+      if (record === step && step.adopts && !step.supersededBy) {
+        const { stepId, annotationIds, checks } = step.adopts;
+        for (const note of byId.get(stepId)?.annotations ?? []) {
+          if (!note.mine || !annotationIds.includes(note.id) || checks?.some(item => item.annotationId === note.id))
+            continue;
+          route.objections.push({ ...update, reviewerId: undefined, annotationId: note.id });
+        }
+      }
+      if (update.kind === 'annotationUpheld' && step.mine && !step.supersededBy) route.objections.push(update);
+      routes.set(root.rootId, route);
+    }
+  });
+  return [...routes.values()];
+}
 /** Omitted budgets normalize to 0 (unlimited); `saveKey` stays with this account and never reaches the run. */
 export type WebRunRequest = Omit<WebRunInput, 'maxTurns' | 'maxRunSeconds' | 'workers' | 'coordination'> & {
   maxTurns?: number;
