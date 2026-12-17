@@ -605,7 +605,12 @@ const proofPath = (id: string) => {
   return ['community', 'public-proofs', `problem-${id}.json`];
 };
 const reportPicks = z
-  .array(z.object({ rootId: proofStepId, sectionId: proofStepId }).strict())
+  .array(
+    z
+      .object({ rootId: proofStepId, sectionId: proofStepId })
+      .strict()
+      .transform(({ rootId, sectionId }) => ({ rootId, sectionId })),
+  )
   .min(1)
   .max(12);
 const reportText = z.string().trim().min(1).max(2000);
@@ -2649,7 +2654,15 @@ export class WebCommunity {
       statement: input.statement,
       ...built,
       basePoints: input.research ? 0 : input.basePoints,
-      ...(input.research ? { research: input.research } : {}),
+      ...(input.research
+        ? {
+            research: {
+              problemId: input.research.problemId,
+              route: input.research.route,
+              dependsOn: input.research.dependsOn,
+            },
+          }
+        : {}),
       openedAt: this.iso(),
       status: 'open',
       tags: input.tags,
@@ -2752,7 +2765,32 @@ export class WebCommunity {
     };
   }
   saveDraft(actor: CommunityActor, raw: unknown) {
-    const { id, revision: version, ...fields } = parse(draftInput, raw, '题目字段无效。');
+    const {
+      id,
+      revision: version,
+      title,
+      description,
+      topic,
+      difficulty,
+      hint,
+      source,
+      environment,
+      prelude,
+      statement,
+      proof,
+    } = parse(draftInput, raw, '题目字段无效。');
+    const fields: PracticeFields = {
+      title,
+      description,
+      topic,
+      difficulty,
+      hint,
+      source,
+      environment,
+      prelude,
+      statement,
+      proof,
+    };
     const updatedAt = this.iso();
     if (id) {
       const old = this.owned(actor, id, version ?? 0);
@@ -3657,7 +3695,7 @@ export class WebCommunity {
         group.sheets.unshift({
           id: `S${crypto.randomBytes(8).toString('hex')}`,
           title: input.title,
-          problems: input.problems,
+          problems: input.problems.map(({ id, digest }) => ({ id, digest })),
         });
       } else if (input.action === 'deleteSheet') {
         group.sheets = group.sheets.filter(sheet => sheet.id !== input.sheetId);
@@ -3722,7 +3760,7 @@ export class WebCommunity {
       title: input.title,
       startsAt: new Date(start).toISOString(),
       endsAt: new Date(start + input.minutes * 60000).toISOString(),
-      problems: input.problems,
+      problems: input.problems.map(({ id, digest }) => ({ id, digest })),
       teams,
       hosted: { visibility: input.visibility, invitees: [...invitees], revision: 1, updatedAt: this.iso() },
     });
@@ -4388,7 +4426,10 @@ export class WebCommunity {
     if (!previous && this.storedLists().filter(list => list.owner === actor.key).length >= 20)
       fail(429, '每人最多创建 20 份题单。');
     const record: StoredList = {
-      ...input,
+      title: input.title,
+      description: input.description,
+      published: input.published,
+      items: input.items.map(({ id, digest }) => ({ id, digest })),
       id: previous?.id ?? `L${crypto.randomBytes(8).toString('hex')}`,
       owner: actor.key,
       revision: (previous?.revision ?? 0) + 1,
