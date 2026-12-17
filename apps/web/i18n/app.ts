@@ -181,12 +181,6 @@ export const app: Record<string, string> = {
   '已载入确认后的 Lean 原题，配置模型后即可开始证明。':
     'The confirmed Lean problem is loaded. Configure a model to start proving it.',
   '请输入密码。': 'Enter your password.',
-  '刚通过邮箱验证，可在 10 分钟内设置或重设密码。':
-    'Your email was just verified. Set or reset your password within 10 minutes.',
-  '输入当前密码和至少 12 位的新密码。忘记密码请用邮箱验证码重新登录。':
-    'Enter your current password and a new one of at least 12 characters. If you forgot it, sign in again with an email code.',
-  '请用邮箱验证码重新登录，在 10 分钟内设置至少 12 位的密码。':
-    'Sign in again with an email code, then set a password of at least 12 characters within 10 minutes.',
   修改密码: 'Change password',
   '两次输入的密码不一致。': 'The passwords do not match.',
   '密码已更新；其他设备需要重新登录': 'Password updated; other devices need to sign in again',

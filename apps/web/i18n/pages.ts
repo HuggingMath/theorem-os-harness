@@ -4,7 +4,6 @@ export const pages: Record<string, string> = {
   将这段文字作为新原题: 'Use this text as a new problem',
   已确认的自然语言原题: 'Confirmed natural-language problem',
   修改原题并重新形式化: 'Edit the problem and formalize again',
-  'TheoremOS · 研究工作台': 'TheoremOS · Research workbench',
   跳到工作区: 'Skip to workspace',
   重新连接: 'Reconnect',
   从一道定理开始: 'Start from a theorem',
@@ -139,8 +138,6 @@ export const pages: Record<string, string> = {
   '本窗口还可开始 {0} 次研究、{1} 次形式化、{2} 份讲解；额度会在窗口结束后恢复。':
     'This window still has {0} research runs, {1} formalizations and {2} proof explanations left; the allowance returns when the window ends.',
   登录密码: 'Sign-in password',
-  '用邮箱验证码登录后，可设置至少 12 位的密码。':
-    'After signing in with an email code, you can set a password of at least 12 characters.',
   当前密码: 'Current password',
   新密码: 'New password',
   确认新密码: 'Confirm new password',
@@ -244,7 +241,6 @@ export const pages: Record<string, string> = {
   关闭: 'Close',
   关闭术语说明: 'Close glossary',
   关闭账号: 'Close account',
-  '登录 · TheoremOS 研究工作台': 'Sign in · TheoremOS research workbench',
   登录研究工作台: 'Sign in to the research workbench',
   '还没有内测资格？': 'Need beta access?',
   申请内测: 'Request access',
@@ -284,5 +280,4 @@ export const pages: Record<string, string> = {
   我已阅读并同意: 'I have read and agree to ',
   与: ' and ',
   使用条款: 'Terms of Use',
-  '用邮箱登录，新用户会自动创建账号。': 'Sign in with your email. New accounts are created automatically.',
 };
