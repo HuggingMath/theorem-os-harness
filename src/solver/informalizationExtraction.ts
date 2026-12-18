@@ -18,7 +18,11 @@ import {
   type InformalizationGoalsResult,
   type InformalizationOutline,
 } from '../math/informalizationExtraction';
-import type { InformalizationRequest, InformalizationSource } from '../math/informalization';
+import {
+  INFORMALIZATION_CONCISE_POLICY,
+  type InformalizationRequest,
+  type InformalizationSource,
+} from '../math/informalization';
 
 const frozenJson = (file: string, value: unknown) => writeMathFrozen(file, canonicalMathJson(value) + '\n');
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
@@ -174,9 +178,11 @@ export async function extractInformalizationOutline(
         return failed('informalization_goals_failed: ' + errorText(cause));
       }
     };
-    const results: InformalizationGoalsResult[] = [];
-    for (const [index, source] of sources.entries()) results.push(await goals(source, index));
-    outline = attachInformalizationGoals(outline, results, { nonce, sources });
+    if (request.explanationPolicy !== INFORMALIZATION_CONCISE_POLICY) {
+      const results: InformalizationGoalsResult[] = [];
+      for (const [index, source] of sources.entries()) results.push(await goals(source, index));
+      outline = attachInformalizationGoals(outline, results, { nonce, sources });
+    }
     frozenJson(path.join(directory, 'outline.json'), outline);
     return outline;
   } finally {

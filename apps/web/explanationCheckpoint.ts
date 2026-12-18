@@ -8,6 +8,7 @@ import { safeFailureDiagnostic } from '../../src/runtime/failureDiagnostic';
 import {
   informalizationRetryLimit,
   informalizationWriterInputUnbound,
+  informalizationWriterStalled,
   readInformalizationState,
 } from '../../src/solver/informalization';
 import type { WorkerExplanationCheckpoint, WorkerExplanationInput } from './shared';
@@ -15,7 +16,7 @@ import type { WorkerExplanationCheckpoint, WorkerExplanationInput } from './shar
 export const maxExplanationMessageBytes = 32 * 1024 * 1024;
 
 export function canCheckpointExplanation(reason: string): boolean {
-  return reason === informalizationRetryLimit || reason === informalizationWriterInputUnbound;
+  return [informalizationRetryLimit, informalizationWriterInputUnbound, informalizationWriterStalled].includes(reason);
 }
 
 const workspacePath = z

@@ -255,7 +255,15 @@ describe('web proof explanation routes', () => {
       run = await acceptedRun(alice, { autoExplain: true, explanationLanguage: 'en' });
     const base = `/api/runs/${run.id}/explanations`;
     expect(runner.explains).toHaveLength(1);
-    expect(runner.explains[0].input).toMatchObject({ proof: PROOF, target: 'target_thm', language: 'en', apiKey: KEY });
+    expect(run.effort).toBe('xhigh');
+    expect(runner.explains[0].input).toMatchObject({
+      proof: PROOF,
+      target: 'target_thm',
+      language: 'en',
+      apiKey: KEY,
+      effort: 'low',
+      auditors: 1,
+    });
     const overview = (await (await request(base, alice)).json()) as WebExplanationOverview;
     expect(overview.explanations).toMatchObject([
       { status: 'running', automatic: true, target: 'target_thm', language: 'en' },
@@ -477,7 +485,7 @@ describe('web proof explanation routes', () => {
       generation: {
         available: true,
         model: 'deepseek-flash',
-        effort: 'max',
+        effort: 'low',
         key: 'required',
         maxRunSeconds: 0,
         maxTotalTokens: 0,
@@ -506,7 +514,8 @@ describe('web proof explanation routes', () => {
       language: 'zh',
       environment: 'standard',
       model: 'deepseek-flash',
-      effort: 'max',
+      effort: 'low',
+      auditors: 1,
       apiKey: KEY,
       provider: { id: 'sub2api', baseUrl: 'http://host.docker.internal:8080/v1' },
     });

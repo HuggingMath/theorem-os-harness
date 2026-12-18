@@ -5,9 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
-  INFORMALIZATION_ALIGNMENT,
-  INFORMALIZATION_EXPLANATION_POLICY,
-  INFORMALIZATION_OUTLINE_POLICY,
+  INFORMALIZATION_CONCISE_POLICY,
   informalizationDigest,
   prepareInformalization,
   readInformalizationArtifact,
@@ -223,9 +221,7 @@ async function main() {
       target: input.target,
       environment: input.environment,
       statement: null,
-      alignment: INFORMALIZATION_ALIGNMENT,
-      explanationPolicy: INFORMALIZATION_EXPLANATION_POLICY,
-      outlinePolicy: INFORMALIZATION_OUTLINE_POLICY,
+      explanationPolicy: INFORMALIZATION_CONCISE_POLICY,
       language: input.language,
       writer,
       auditors: Array.from({ length: input.auditors }, (_, index) => ({ ...writer, id: `auditor-${index + 1}` })),
