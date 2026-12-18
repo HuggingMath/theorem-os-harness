@@ -33,6 +33,33 @@ export type WebSkillLoading = 'native' | 'file';
 export type WebTeamProfile = { id: string; name: string; kind: 'work' | 'domain'; nameZh?: string; alias?: string };
 export type WebRunStatus = 'queued' | 'running' | 'completed' | 'cancelled' | 'error';
 export type WebEnvironment = 'standard' | 'mathlib';
+export type WebLeanProject = {
+  target: string;
+  dependencies: { file: string; source: string }[];
+  toolchain?: string;
+  lakefile?: string;
+  manifest?: string;
+};
+export const projectLimits = {
+  modules: 512,
+  moduleBytes: 4 * 1024 * 1024,
+  bytes: 16 * 1024 * 1024,
+  metadataBytes: 256 * 1024,
+} as const;
+export function projectTargetPath(file: string) {
+  return projectSourcePath(file) && !file.slice(0, -5).includes('.');
+}
+export function projectSourcePath(file: string) {
+  return (
+    file.length <= 512 &&
+    !file.endsWith('/lakefile.lean') &&
+    file !== 'lakefile.lean' &&
+    /^(?:[\p{L}\p{N}_][\p{L}\p{M}\p{N}_'!? .-]*\/)*[\p{L}\p{N}_][\p{L}\p{M}\p{N}_'!? .-]*\.lean$/u.test(file) &&
+    !/^(?:Init|Lean|Std|Lake|Mathlib|Batteries|Qq|Aesop|ProofWidgets|Plausible|LeanSearchClient|ImportGraph|Cli)(?:\/|\.lean$)/u.test(
+      file,
+    )
+  );
+}
 /** What one web run may ask for; the server enforces these, and the workbench reads them to know when a limit is already at its highest. */
 /** `maxRuns` is how many run records one owner may keep; the composer warns before the server refuses the next one. */
 export const webLimits = Object.freeze({
@@ -589,6 +616,7 @@ export type WebSession = {
  * `message` is Lean's own text. Lines count from 1, columns are code points from 0, as Lean reports them.
  */
 export type WebPrecheckDiagnostic = {
+  file?: string;
   severity: 'error' | 'warning';
   line: number;
   column: number;
@@ -600,11 +628,12 @@ export type WebPrecheckDiagnostic = {
 };
 /**
  * `invalid`: a structural check failed, Lean was not started. `errors`: Lean rejected the statement. `ready`: it compiles
- * and leaves `sorries` to prove. `complete`: it compiles with nothing left to prove. The rest say nothing about the
- * statement and never block a submission.
+ * with visible sorry warnings. `complete`: it compiles without such warnings. Neither certifies a proof.
+ * The remaining statuses say nothing about the statement and never block a submission.
  */
 export type WebPrecheckStatus = 'invalid' | 'errors' | 'ready' | 'complete' | 'timeout' | 'busy' | 'unavailable';
 export type WebPrecheck = {
+  modules?: number;
   status: WebPrecheckStatus;
   environment: WebEnvironment;
   targets: number;

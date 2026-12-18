@@ -2,13 +2,25 @@ import { queueCounts } from './queueCounts';
 import crypto from 'node:crypto';
 import { inspectScopedLeanDeclarations } from '../../src/math/leanSource';
 import { LEAN_TASK_DECLARATIONS_MAX } from '../../src/math/leanTask';
-import { maskLeanCommentsAndStrings } from '../../src/math/leanSyntax';
-import type { WebEnvironment, WebPrecheck, WebPrecheckDiagnostic } from './shared';
+import { localModuleFile, maskLeanCommentsAndStrings, projectImportSpans } from '../../src/math/leanSyntax';
+import {
+  projectLimits,
+  projectSourcePath,
+  projectTargetPath,
+  type WebLeanProject,
+  type WebEnvironment,
+  type WebPrecheck,
+  type WebPrecheckDiagnostic,
+} from './shared';
+import { getLeanTaskEnvironment } from '../../src/math/leanTaskEnvironment';
+import { parse as parseToml } from 'smol-toml';
+import { z } from 'zod';
 import { libraryPackDigest, type LibraryPack } from '../../src/math/libraryPacks';
 
 /** What the runner reports for one compile of the statement; `output` is Lean's `--json` stream. */
 export type WebPrecheckOutput = {
   output: string;
+  projectDiagnostics?: ReturnType<typeof leanDiagnostics>;
   exitCode: number | null;
   timedOut: boolean;
   /** Set only after the host's isolated query checked this declaration and its transitive axioms. */
@@ -19,7 +31,7 @@ export type WebPrecheckRunner = (
     environment: WebEnvironment;
     source: string;
     libraryPack?: LibraryPack;
-    /** Host-selected immutable candidate context; ordinary editor checks do not supply files. */
+    projectCheck?: boolean;
     sourceFile?: string;
     dependencySources?: { file: string; source: string }[];
     candidateTarget?: { name: string; expectedType?: string };
@@ -97,48 +109,92 @@ const place = (value: unknown) =>
     ? { line: Number(value.line), column: Number(value.column) }
     : undefined;
 
-/** Reads `lean --json` lines. Sorry warnings become the target count; `#eval` output and silent messages are dropped. */
-export function leanDiagnostics(output: string) {
+/** Reads `lean --json` lines, counting reported sorry warnings, not proof goals. */
+export function leanDiagnostics(output: string, files?: Set<string>) {
+  const stream = leanDiagnosticStream(files);
+  stream.write(output);
+  return stream.finish();
+}
+
+export function leanDiagnosticStream(files?: Set<string>) {
   const diagnostics: WebPrecheckDiagnostic[] = [];
+  const sorryLocations: WebPrecheckDiagnostic[] = [];
   let sorries = 0,
-    errors = 0;
-  for (const line of output.split('\n')) {
+    errors = 0,
+    pending = '';
+  function accept(line: string) {
     let value: unknown;
     try {
       value = JSON.parse(line);
     } catch {
-      continue;
+      return;
     }
-    if (!isRecord(value) || value.isSilent === true || typeof value.data !== 'string') continue;
+    if (!isRecord(value) || value.isSilent === true || typeof value.data !== 'string') return;
     const severity = value.severity,
       at = place(value.pos);
-    if ((severity !== 'error' && severity !== 'warning') || !at) continue;
-    if (severity === 'warning' && (value.kind === 'hasSorry' || /^declaration uses [`']sorry[`']$/u.test(value.data))) {
+    if ((severity !== 'error' && severity !== 'warning') || !at) return;
+    const sorry =
+      severity === 'warning' && (value.kind === 'hasSorry' || /^declaration uses [`']sorry[`']$/u.test(value.data));
+    if (sorry) {
       sorries++;
-      continue;
+      if (!files || sorryLocations.length >= maxDiagnostics) return;
     }
     if (severity === 'error') errors++;
-    if (diagnostics.length >= maxDiagnostics) continue;
+    if (!sorry && diagnostics.length >= maxDiagnostics) {
+      if (severity !== 'error') return;
+      const warning = diagnostics.findLastIndex(item => item.severity === 'warning');
+      if (warning < 0) return;
+      diagnostics.splice(warning, 1);
+    }
     const end = place(value.endPos);
-    diagnostics.push({
+    const file = typeof value.fileName === 'string' ? value.fileName.replace(/^(?:\/tmp\/|\.\/)/u, '') : '';
+    const locations = sorry ? sorryLocations : diagnostics;
+    locations.push({
       severity,
+      ...(files?.has(file) ? { file } : {}),
       ...at,
       ...(end ? { endLine: end.line, endColumn: end.column } : {}),
       message: value.data.length > maxMessage ? `${value.data.slice(0, maxMessage)}…` : value.data,
     });
   }
-  // Errors first, each group in source order, so the first entry is the one to fix.
-  diagnostics.sort(
-    (a, b) =>
-      Number(a.severity === 'warning') - Number(b.severity === 'warning') || a.line - b.line || a.column - b.column,
-  );
-  return { diagnostics, sorries, errors };
+  return {
+    write(chunk: string) {
+      const lines = chunk.split('\n');
+      if (lines.length === 1) {
+        pending += chunk;
+        return;
+      }
+      accept(pending + lines[0]);
+      for (let index = 1; index < lines.length - 1; index++) accept(lines[index]);
+      pending = lines.at(-1)!;
+    },
+    finish() {
+      if (pending) accept(pending);
+      pending = '';
+      diagnostics.sort(
+        (left, right) =>
+          Number(left.severity === 'warning') - Number(right.severity === 'warning') ||
+          left.line - right.line ||
+          left.column - right.column,
+      );
+      if (sorryLocations.length) {
+        diagnostics.splice(Math.min(errors, maxDiagnostics), 0, ...sorryLocations);
+        diagnostics.length = Math.min(diagnostics.length, maxDiagnostics);
+      }
+      return { diagnostics, sorries, errors };
+    },
+  };
 }
 
 /** Turns one compile into a result. A crash without a diagnostic is the service's problem, not the statement's. */
-export function precheckResult(environment: WebEnvironment, run: WebPrecheckOutput, targets: number): WebPrecheck {
-  const { diagnostics, sorries, errors } = leanDiagnostics(run.output);
-  const base = { environment, targets, sorries, diagnostics };
+export function precheckResult(
+  environment: WebEnvironment,
+  run: WebPrecheckOutput,
+  targets: number,
+  files?: Set<string>,
+): WebPrecheck {
+  const { diagnostics, sorries, errors } = run.projectDiagnostics ?? leanDiagnostics(run.output, files);
+  const base = { environment, targets, sorries, diagnostics, ...(files ? { modules: files.size } : {}) };
   if (run.timedOut) return { ...base, status: 'timeout' };
   if (errors) return { ...base, status: 'errors' };
   if (run.exitCode !== 0) return { ...base, status: 'unavailable' };
@@ -146,6 +202,117 @@ export function precheckResult(environment: WebEnvironment, run: WebPrecheckOutp
 }
 
 export class PrecheckSuperseded extends Error {}
+
+const projectFile = z.string().refine(projectSourcePath);
+const metadata = z
+  .string()
+  .refine(text => Buffer.byteLength(text) <= projectLimits.metadataBytes)
+  .optional();
+export const projectSchema = z
+  .object({
+    target: z.string().refine(projectTargetPath),
+    dependencies: z
+      .array(z.object({ file: projectFile, source: z.string().max(projectLimits.moduleBytes) }).strict())
+      .max(projectLimits.modules - 1),
+    toolchain: z.string().max(256).optional(),
+    lakefile: metadata,
+    manifest: metadata,
+  })
+  .strict();
+
+function checkProjectVersions(project: WebLeanProject): string | undefined {
+  const trusted = getLeanTaskEnvironment('mathlib');
+  if (project.toolchain !== undefined && project.toolchain.trim() !== trusted.toolchain)
+    return `lean-toolchain: expected ${trusted.toolchain}, received ${project.toolchain.trim()}`;
+  const installed = new Map<string, string>(
+    JSON.parse(trusted.files['lake-manifest.json']).packages.map((pkg: { name: string; rev: string }) => [
+      pkg.name,
+      pkg.rev,
+    ]),
+  );
+  const lockedInputs = new Map<string, string | undefined>();
+  if (project.manifest !== undefined) {
+    try {
+      const manifest = JSON.parse(project.manifest);
+      if (!Array.isArray(manifest.packages)) return 'Invalid lake-manifest.json';
+      for (const pkg of manifest.packages) {
+        if (typeof pkg.name !== 'string' || typeof pkg.rev !== 'string' || lockedInputs.has(pkg.name))
+          return 'Invalid lake-manifest.json package';
+        if (installed.has(pkg.name) && installed.get(pkg.name) !== pkg.rev)
+          return `lake-manifest.json: ${pkg.name} @ ${pkg.rev} is unavailable in this environment`;
+        lockedInputs.set(pkg.name, typeof pkg.inputRev === 'string' ? pkg.inputRev : undefined);
+      }
+    } catch {
+      return 'Invalid lake-manifest.json';
+    }
+  }
+  if (project.lakefile !== undefined) {
+    try {
+      const config = parseToml(project.lakefile);
+      const requirements = config.require ?? [];
+      if (!Array.isArray(requirements)) return 'Invalid lakefile.toml requirements';
+      for (const pkg of requirements) {
+        if (!isRecord(pkg) || typeof pkg.name !== 'string') return 'Invalid lakefile.toml requirement';
+        const revision = installed.get(pkg.name);
+        if (!revision) continue;
+        if (pkg.path !== undefined) return `lakefile.toml: unsupported dependency ${pkg.name}`;
+        if (pkg.rev === undefined || pkg.rev === revision) continue;
+        if (typeof pkg.rev !== 'string') return `Invalid lakefile.toml revision for ${pkg.name}`;
+        const release = pkg.name === 'mathlib' && pkg.rev === trusted.toolchain.split(':').at(-1);
+        const pinnedRef = pkg.rev === lockedInputs.get(pkg.name) && !/^[a-f0-9]{40}$/iu.test(pkg.rev);
+        if (!release && !pinnedRef) return `lakefile.toml: ${pkg.name} @ ${pkg.rev} does not match ${revision}`;
+      }
+    } catch {
+      return 'Invalid lakefile.toml';
+    }
+  }
+}
+
+function inspectProject(project: WebLeanProject, source: string): WebPrecheckDiagnostic[] {
+  const problem = (message: string, file = project.target, line = 1, column = 0): WebPrecheckDiagnostic[] => [
+    { severity: 'error', file, line, column, message },
+  ];
+  const version = checkProjectVersions(project);
+  if (version) return problem(version);
+  const sources = new Map<string, string>();
+  let total = 0;
+  for (const item of [{ file: project.target, source }, ...project.dependencies]) {
+    if (sources.has(item.file)) return problem(`Duplicate module: ${item.file}`, item.file);
+    const size = Buffer.byteLength(item.source);
+    total += size;
+    if (size > projectLimits.moduleBytes || total > projectLimits.bytes)
+      return problem('Project source limit exceeded', item.file);
+    if (/[\0\ud800-\udfff]/u.test(item.source)) return problem('Invalid Lean source encoding', item.file);
+    sources.set(item.file, item.source);
+  }
+  const complete = new Set<string>(),
+    active = new Set<string>();
+  function visit(file: string): WebPrecheckDiagnostic[] | undefined {
+    if (complete.has(file)) return;
+    active.add(file);
+    const text = sources.get(file)!;
+    try {
+      for (const span of projectImportSpans(text)) {
+        const dependency = localModuleFile(span.name);
+        if (!sources.has(dependency)) continue;
+        if (active.has(dependency)) {
+          const at = position(text, span.start);
+          return problem(`Import cycle: ${span.name}`, file, at.line, at.column);
+        }
+        const error = visit(dependency);
+        if (error) return error;
+      }
+    } catch {
+      return problem('Invalid Lean import header', file);
+    }
+    active.delete(file);
+    complete.add(file);
+  }
+  const errors = visit(project.target);
+  if (errors) return errors;
+  for (const file of sources.keys()) if (!complete.has(file)) return problem(`Unused project module: ${file}`, file);
+  return [];
+}
 
 /**
  * Compiles statements for the editor. Each editor scope has at most one check in flight (a newer one replaces it), the
@@ -170,13 +337,20 @@ export class WebPrechecker {
   }
   async check(
     owner: string,
-    input: { environment: WebEnvironment; source: string; checkScope?: string; libraryPack?: LibraryPack },
+    input: {
+      environment: WebEnvironment;
+      source: string;
+      checkScope?: string;
+      libraryPack?: LibraryPack;
+      project?: WebLeanProject;
+    },
     signal: AbortSignal,
   ): Promise<WebPrecheck> {
     signal.throwIfAborted();
     const scope = JSON.stringify([owner, input.checkScope ?? 'legacy']);
     this.inflight.get(scope)?.abort(new PrecheckSuperseded());
-    const structural = inspectStatement(input.source);
+    const { project } = input;
+    const structural = project ? inspectProject(project, input.source) : inspectStatement(input.source);
     const targets = structural.some(item => item.code === 'lean_task_input_invalid')
       ? 0
       : inspectScopedLeanDeclarations(input.source).filter(item => item.kind === 'theorem').length;
@@ -184,7 +358,14 @@ export class WebPrechecker {
       return { status: 'invalid', environment: input.environment, targets, sorries: 0, diagnostics: structural };
     const key = crypto
       .createHash('sha256')
-      .update(`${input.environment}\0${input.source}\0${input.libraryPack ? libraryPackDigest(input.libraryPack) : ''}`)
+      .update(
+        JSON.stringify([
+          input.environment,
+          input.source,
+          input.libraryPack && libraryPackDigest(input.libraryPack),
+          project,
+        ]),
+      )
       .digest('hex');
     const cached = this.cache.get(key);
     if (cached) {
@@ -237,14 +418,26 @@ export class WebPrechecker {
         controller.signal.throwIfAborted();
         let output: WebPrecheckOutput | undefined;
         try {
-          output = await this.runner(input, controller.signal);
+          output = await this.runner(
+            project
+              ? {
+                  environment: input.environment,
+                  source: input.source,
+                  sourceFile: project.target,
+                  dependencySources: project.dependencies,
+                  projectCheck: true,
+                }
+              : input,
+            controller.signal,
+          );
         } catch {
           if (controller.signal.aborted) throw controller.signal.reason;
         }
         controller.signal.throwIfAborted();
         if (!output)
           return { status: 'unavailable', environment: input.environment, targets, sorries: 0, diagnostics: [] };
-        const result = precheckResult(input.environment, output, targets);
+        const files = project && new Set([project.target, ...project.dependencies.map(item => item.file)]);
+        const result = precheckResult(input.environment, output, targets, files);
         // Only a finished compile describes the statement; timeouts and failures may pass on the next try.
         if (['errors', 'ready', 'complete'].includes(result.status)) {
           this.cache.set(key, result);

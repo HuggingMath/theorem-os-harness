@@ -28,6 +28,7 @@ import { DockerWebRunner, type WebRunner } from './runner';
 import { WebJobs } from './jobs';
 import {
   accountLogin,
+  projectLimits,
   retiredResearchCoordinationCode,
   retiredResearchCoordinationMessage,
   webAgentActionLimits,
@@ -69,7 +70,7 @@ import { checkWebProvider, WebProviderCheckError } from './providerCheck';
 import { shareSnapshot, webShareToken, type WebShareLink } from './share';
 import { productStatus, readProductBuild } from './productStatus';
 import { loadWebSample, webSampleResponse, webSampleRunId, type WebSampleFile } from './sample';
-import { PrecheckSuperseded, WebPrechecker } from './precheck';
+import { PrecheckSuperseded, WebPrechecker, projectSchema } from './precheck';
 import { proofOutline, verificationKit, zip } from './verificationKit';
 import { WebPaperDrafts } from './paperDrafts';
 import { WebPaperPdf, WebPaperPdfError } from './paperPdf';
@@ -239,19 +240,22 @@ const explainSchema = z
   .strict();
 const precheckSchema = z
   .object({
+    project: projectSchema.optional(),
     nativeTeam: z.boolean().optional(),
     checkScope: z
       .string()
       .regex(/^[A-Za-z0-9_-]{1,128}$/u)
       .optional(),
     environment: z.enum(['standard', 'mathlib']).default(webDefaults.environment),
-    source: z
-      .string()
-      .min(1)
-      .refine(value => Buffer.byteLength(value) <= webLimits.maxSourceBytes),
+    source: z.string().max(projectLimits.moduleBytes),
     researchSelection: researchSelectionSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(input =>
+    input.project
+      ? input.environment === 'mathlib' && input.researchSelection === undefined && input.nativeTeam === undefined
+      : input.source.length > 0 && Buffer.byteLength(input.source) <= webLimits.maxSourceBytes,
+  );
 const explanationLanguage = z.enum(['zh', 'en']);
 const explanationSchema = z
   .object({
@@ -1200,7 +1204,7 @@ export function createWebService(
     response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     response.setHeader(
       'Content-Security-Policy',
-      `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${huggingMathOrigin}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+      `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${huggingMathOrigin} https://raw.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
     );
     if (secure) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
     try {
@@ -1428,7 +1432,10 @@ export function createWebService(
           if (cookieSession(request) !== session) throw new HttpError(401, '会话已过期，请刷新页面。');
         };
         const readBody = async () => {
-          const body = await readJson(request);
+          const body = await readJson(
+            request,
+            url.pathname === '/api/precheck' ? 2 * projectLimits.bytes + 1024 * 1024 : undefined,
+          );
           // A request may still be uploading when another request revokes its session.
           requireSession();
           return body;

@@ -176,12 +176,10 @@ export const editor: Record<string, string> = {
   '原题需要先能编译，Agent 才能开始证明。': 'The statement has to compile before agents can start proving it.',
   '{0} 处错误': 'Errors: {0}',
   原题可以编译: 'The statement compiles',
-  '{0} 处 sorry 待证明。': 'sorry left to prove: {0}.',
+  'Lean 报告了 {0} 条 sorry 警告。': 'Lean reported sorry warnings: {0}.',
   可编译: 'Compiles',
-  '原题可以编译，且没有 sorry': 'The statement compiles and has no sorry',
-  '没有需要证明的部分；如需研究，请把待证部分写成 sorry。':
-    'There is nothing left to prove; write the parts to prove as sorry.',
-  '无 sorry': 'No sorry',
+  'Lean 未报告 sorry 警告。编译通过不代表证明已验收。':
+    'Lean reported no sorry warnings. Compilation alone does not verify the proof.',
   检查超时: 'Check timed out',
   '运行时有更长的时间预算，仍可提交。': 'A run has a longer time budget; you can still submit.',
   '检查服务繁忙，本次未检查': 'The check service is busy; this version was not checked',
