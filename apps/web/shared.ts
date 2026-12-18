@@ -9,6 +9,7 @@ import type {
   ProofExchange,
   ProofInboxRoute,
   ProofReview,
+  PremiseIssue,
   ProofStep,
   ProofUpdate,
 } from './communityTypes';
@@ -195,6 +196,10 @@ export function bulletinSource(steps: ProofStep[], rootId: string): ProofStep[] 
         helpful: 0,
         endorsed: false,
         check: check && { ...check, participants: [], claimed: false, canClaim: false, canClose: false },
+        premiseChecks: step.premiseChecks?.map(note => ({
+          ...note,
+          replies: note.replies?.map(reply => ({ ...reply, mine: false, canWithdraw: false })),
+        })),
         reviews: reviews?.map(review => ({ ...review, mine: false, canWithdraw: false })),
         annotations: annotations?.map(note => ({ ...note, mine: false, canWithdraw: false })),
       } satisfies ProofStep;
@@ -214,6 +219,51 @@ export function bulletinSourceText(steps: ProofStep[]) {
 
 export function openObjection(review: ReviewRecord) {
   return review.verdict !== 'sound' && review.verdict !== 'resolved' && review.exchange?.at(-1)?.outcome !== 'resolved';
+}
+
+export function premiseIssues(step: ProofStep, byId: ReadonlyMap<string, ProofStep>) {
+  const issues: PremiseIssue[] = [];
+  const visited = new Set([step.id]);
+  for (const current of visited) {
+    const argument = byId.get(current);
+    if (!argument?.body) continue;
+    for (const id of argument.dependsOn ?? []) {
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const direct = current === step.id;
+      const cited = byId.get(id);
+      if (!cited?.body) {
+        issues.push({ id, direct, state: cited ? 'withdrawn' : 'unavailable' });
+        continue;
+      }
+      const latest = cited.supersededBy;
+      const objections = cited.reviews?.filter(openObjection).map(reviewCursor).sort();
+      if (latest || objections?.length) {
+        issues.push({
+          id,
+          direct,
+          state: latest ? 'outdated' : 'disputed',
+          ...(latest && byId.get(latest)?.body && { latest }),
+          ...(objections?.length && { objections }),
+        });
+      }
+    }
+  }
+  return issues;
+}
+
+function premiseKey(issues: PremiseIssue[]) {
+  return issues.map(item => [item.id, item.direct, item.state, item.latest, item.objections]);
+}
+
+export function premiseCheckSource(step: ProofStep, issues: PremiseIssue[]) {
+  return JSON.stringify([step.id, step.premiseChecks?.at(-1)?.id, premiseKey(issues)]);
+}
+
+export function currentPremiseCheck(step: ProofStep, issues: PremiseIssue[]) {
+  const latest = step.premiseChecks?.at(-1);
+  if (latest && issues.length && JSON.stringify(premiseKey(latest.issues)) === JSON.stringify(premiseKey(issues)))
+    return latest;
 }
 
 export function revisionObjections<Review extends ReviewRecord>(
