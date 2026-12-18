@@ -3643,7 +3643,7 @@ export class WebCommunity {
     const { steps } = this.publicProof(problemId);
     const current = (id: string) => steps.find(item => item.id === id && item.body && !item.supersededBy);
     const target = current(stepId);
-    const source = cross && { ...cross, stepId: evidenceId, checkId };
+    const source = cross && { problemId: cross.problemId, review: cross.review, stepId: evidenceId, checkId };
     const key = this.memberKeys.get(recipientId);
     if (
       !key ||
@@ -4539,7 +4539,14 @@ export class WebCommunity {
         }
       }
       const premises = input.dependsOn ?? previous?.dependsOn ?? [];
-      const lemmaUse = input.lemmaUse === undefined ? previous?.lemmaUse : (input.lemmaUse ?? undefined);
+      const citation = input.lemmaUse === undefined ? previous?.lemmaUse : input.lemmaUse;
+      const lemmaUse: LemmaUse | undefined = citation
+        ? {
+            problemId: citation.problemId,
+            stepId: citation.stepId,
+            conditions: citation.conditions.map(({ assumption, basis, checked }) => ({ assumption, basis, checked })),
+          }
+        : undefined;
       if (lemmaUse) {
         const kind = input.action === 'reply' ? input.kind : previous?.kind;
         if (lemmaUse.problemId === id || kind === 'gap' || kind === 'reference')
@@ -4550,7 +4557,10 @@ export class WebCommunity {
         fail(400, '缺口与文献不能声明推导前提。');
       }
       const dependsOn = proofPremises(records, premises, previous);
-      const opinions = input.action === 'approach' ? undefined : input.checkOpinions;
+      const opinions =
+        input.action === 'approach'
+          ? undefined
+          : input.checkOpinions?.map(({ verdict, reason }) => ({ verdict, reason }));
       if (opinions) {
         const parentId = input.action === 'reply' ? input.parentId : previous?.parentId;
         const round = input.action === 'reply' ? input.checkId : previous?.checkId;
@@ -4708,10 +4718,10 @@ export class WebCommunity {
       const entry = { author, body: change.body, createdAt: now, version };
       if (change.kind === 'ask') {
         if (author.id === writer.id) return fail(403, '请由其他组员评议这段论证。');
-        if (change.version !== version || proofQuote(source, change) !== change.quote)
+        const { target, section, start, end, quote } = change;
+        if (change.version !== version || proofQuote(source, { start, end }) !== quote)
           return fail(409, '选段与当前原文不符，请重新选取。');
         if (threads.length >= 100) return fail(409, '评议或回复已达上限。');
-        const { target, section, start, end, quote } = change;
         threads.push({ ...entry, number: threads.length + 1, target, section, start, end, quote, replies: [] });
       } else {
         if (!thread) return fail(409, '评议已更新，请核对当前版本。');
@@ -4852,7 +4862,7 @@ export class WebCommunity {
         routes.push({
           number: routes.length + 1,
           base: lemma.versions.length,
-          ...(continuation ? { continuation } : {}),
+          ...(continuation ? { continuation: { route: continuation.route, summary: continuation.summary } } : {}),
           author,
           title: change.title,
           body: change.body,
@@ -4948,15 +4958,21 @@ export class WebCommunity {
         }
       } else if (change.kind === 'saveAssembly') {
         if (group.offer) return fail(403, '仅研究组可以编辑合稿。');
+        const submitted = change.blocks.map(({ route, step, body, clarifications }) => ({
+          route,
+          step,
+          body,
+          clarifications,
+        }));
         if (
           lemma.versions.length >= 20 ||
-          assembledText(change.blocks).length > 8000 ||
-          new Set(change.blocks.map(block => block.route)).size > 8
+          assembledText(submitted).length > 8000 ||
+          new Set(submitted.map(block => block.route)).size > 8
         )
           return fail(400, '合稿最多采用 8 条路线、8000 字，请检查版本上限。');
         const previous = lemma.assembly?.base === lemma.versions.length ? lemma.assembly.blocks : [];
         const used = new Set<string>();
-        const blocks = change.blocks.map(block => {
+        const blocks = submitted.map(block => {
           const route = lemma.routes?.[block.route - 1];
           if (!route || route.base !== lemma.versions.length) return fail(409, '合稿只能选用本版路线。');
           const original = routeSteps(route.body)[block.step - 1];
@@ -5113,7 +5129,10 @@ export class WebCommunity {
     if (manuscript.publication || input.generation !== manuscript.generation)
       return fail(409, '手稿或署名已更新，请刷新后核对。');
     const previous = current?.sources ?? [];
-    const sources = change.kind === 'edit' && change.sources ? change.sources : previous;
+    const sources =
+      change.kind === 'edit' && change.sources
+        ? change.sources.map(({ number, version }) => ({ number, version }))
+        : previous;
     if (
       change.kind !== 'unsign' &&
       (new Set(sources.map(source => source.number)).size !== sources.length ||
