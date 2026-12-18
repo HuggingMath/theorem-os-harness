@@ -595,7 +595,7 @@ export type WebRun = {
   libraryProposalOrigin?: ResearchLibraryProposalOrigin;
   events: WebEvent[];
   /** How many Agent actions are stored (read them from /actions) and how many arrived past the per-run limit. */
-  actions?: { count: number; dropped?: number };
+  actions?: { count: number; dropped?: number; partial?: boolean };
   modules?: Partial<Record<WebModuleId, WebModuleSnapshot>>;
   moduleApplications?: Record<string, WebModuleSnapshot>;
   artifact?: WebArtifact;

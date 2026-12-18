@@ -10,6 +10,7 @@ import { directSolverModules, type SolverModules } from '../src/solver/modules';
 import { committedSource, git } from '../src/solver/problem';
 import { readSolverRunState, writeSolverRunState } from '../src/solver/archive';
 import { runResearchLead, type WorkerAccess } from '../src/solver/research';
+import { queueLeadGuidance, readLeadGuidance } from '../src/solver/humanGuidance';
 import { DeclarationArtifactCheckError } from '../src/solver/declarationArtifacts';
 import { VerificationCheckpointError, withVerificationCheckpoints } from '../src/solver/verificationCheckpoint';
 import { VerifierFailureError } from '../src/solver/verifierFailure';
@@ -241,6 +242,49 @@ describe('skill research runtime', () => {
     fixtures.push(result);
     return result;
   }
+
+  it.each([
+    { nativeTeam: true, full: false },
+    { nativeTeam: false, full: false },
+    { nativeTeam: false, full: true },
+  ])(
+    'delivers owner guidance once to the next normal skill turn ($nativeTeam, $full)',
+    async ({ nativeTeam, full }) => {
+      const text = 'Offline owner note: inspect this branch.';
+      const current = fixture(
+        [
+          async run => {
+            const file = path.join(run.directory, 'state.json');
+            writeSolverRunState(file, run.state);
+            const guidance = {
+              id: 'from-node',
+              solverRunId: run.state.runId,
+              text,
+              observationRef: { sequence: 1, stateDigest: mathDigest('fixture') },
+            };
+            const receipts = await Promise.all([queueLeadGuidance(file, guidance), queueLeadGuidance(file, guidance)]);
+            expect(receipts.map(item => item.status)).toEqual(['queued', 'queued']);
+            expect(readLeadGuidance(run.directory, run.state.runId)).toMatchObject([{ status: 'queued' }]);
+            expect(run.interrupt).not.toHaveBeenCalled();
+          },
+          run => {
+            const [record] = readLeadGuidance(run.directory, run.state.runId);
+            expect(record).toMatchObject({ status: 'delivered', deliveredTo: ['lead'], text });
+            expect(record?.decision).toBeUndefined();
+          },
+          () => {},
+        ],
+        'confirmed',
+        undefined,
+        full,
+        nativeTeam,
+      );
+      await current.completion;
+      expect(current.messages.map(message => message.includes(text))).toEqual([false, true, false]);
+      expect(current.state.turns).toBe(3);
+      expect(current.state.check?.passed).not.toBe(true);
+    },
+  );
 
   it('reuses a solo writer for drafts and freezes the completed proof only after stopping it', async () => {
     const stopped = deferred<{ status: 'stopped' }>();

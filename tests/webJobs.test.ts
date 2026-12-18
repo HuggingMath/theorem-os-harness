@@ -4,6 +4,7 @@ import { decodeTaskDraft } from '../apps/web/client/draft';
 import type { WebRunner } from '../apps/web/runner';
 import type { WebObservation } from '../apps/web/collaboration';
 import {
+  webAgentActionLimits,
   webLimits,
   type WebProvider,
   type WebResult,
@@ -870,6 +871,41 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
     expect(run.result?.report).toEqual({ message: 'Receipt [REDACTED]', nested: [{ token: '[REDACTED]' }] });
     expect(run.result?.proof).toContain('[REDACTED]');
     expect(runner.calls[0].input.input.apiKey).toBe('');
+  });
+
+  it('keeps solving after an optional roadmap write fails and records the next public update', async () => {
+    const { jobs, runner } = setup();
+    const run = jobs.create('owner', { ...input(), researchMode: 'skill', coordination: 'independent' }, provider);
+    await tick();
+    run.actions = { count: webAgentActionLimits.perRun };
+    const send = (itemId: string) =>
+      runner.calls[0].send({
+        type: 'action',
+        action: {
+          itemId,
+          workerId: 'solver',
+          phase: 'completed',
+          kind: 'message',
+          status: 'done',
+          textSource: 'commentary',
+          text: `report ${itemId} sk-test-job-secret`,
+        },
+      });
+    const save = vi.spyOn(jobs.storage, 'saveResearchTail').mockImplementationOnce(() => {
+      throw new Error('storage unavailable');
+    });
+    try {
+      send('one');
+      send('two');
+      expect(run.actions).toEqual({ count: webAgentActionLimits.perRun, dropped: 2, partial: true });
+      expect(jobs.storage.researchTail('owner', run.id)?.entries).toMatchObject([
+        { sequence: webAgentActionLimits.perRun + 2, text: 'report two [REDACTED]' },
+      ]);
+      expect(run.status).toBe('running');
+      expect(jobs.storage.listActionsAfter('owner', run.id, 0, 10)).toEqual([]);
+    } finally {
+      save.mockRestore();
+    }
   });
 
   it("stores Agent actions apart from the activity log and saves the run's count at most every two seconds", async () => {
