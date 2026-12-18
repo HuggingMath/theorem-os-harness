@@ -166,6 +166,8 @@ docker exec theorem-os-web-1 bun scripts/web-operations.ts monitor \
 
 ## 容量验收
 
+启用 `THEOREMOS_WEB_UNLIMITED_JOB_SLOTS=1` 后，证明研究和讲解不设固定名额。此时 `capacity` 只能估算给定并发的示例负载，不代表服务上限。每个同时执行的研究或讲解仍会启动独立 worker，实际容量取决于主机资源和模型网关。
+
 ```bash
 bun scripts/web-operations.ts capacity --research-concurrency 1
 ```

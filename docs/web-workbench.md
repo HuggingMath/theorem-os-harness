@@ -249,7 +249,8 @@ docker compose -f apps/web/compose.yml up -d web
 | --- | --- | --- |
 | `THEOREMOS_WEB_PUBLIC_URL` | `http://127.0.0.1:8787` | 浏览器实际访问的 origin，不带子路径 |
 | `THEOREMOS_WEB_PROVIDERS` | Sub2API 宿主机 `:8080/v1`、OpenAI `/v1` | 可选服务商 JSON 数组；留空使用默认列表 |
-| `THEOREMOS_WEB_CONCURRENCY` | `1` | 同时运行任务数，1–8 |
+| `THEOREMOS_WEB_UNLIMITED_JOB_SLOTS` | `0` | `1` 取消证明研究和证明讲解的并发及队列名额，包括讲解的单账号名额；`0` 使用下方限制 |
+| `THEOREMOS_WEB_CONCURRENCY` | `1` | 同时运行的证明研究数，1–8 |
 | `THEOREMOS_WEB_QUEUE_LIMIT` | `8` | 排队与运行中的任务总数，1–32；直接启动时可配置 |
 | `THEOREMOS_WEB_WORKER_IMAGE` | `theorem-os-worker:local` | 运行镜像；Compose 使用固定本地标签 |
 | `THEOREMOS_WEB_TEX_IMAGE` | `theorem-os-tex:local` | 论文 PDF 编译镜像；Compose 使用固定本地标签 |
@@ -542,7 +543,7 @@ Web 容器是 Docker supervisor，挂载 Docker socket，有权限创建和删�
 
 ### 有效容量
 
-各队列互相独立，数字均为服务端硬限制：
+各队列互相独立。默认限制如下。设置 `THEOREMOS_WEB_UNLIMITED_JOB_SLOTS=1` 后，独立的证明研究和讲解只要满足启动条件即可执行，不受下表中这两行的并发和接收名额限制。单账号用量配额、运行记录保留上限、原题审核和同一证明的自动讲解目标顺序仍然有效。仅在任务排空后切换配置。
 
 | 队列 | 同时执行 | 等待+执行上限 | 每账号 |
 | --- | --- | --- | --- |

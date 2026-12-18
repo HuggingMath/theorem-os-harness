@@ -72,7 +72,7 @@ export class WebJobs {
   private readonly onStatementReview?: (owner: string, run: WebRun) => void;
   constructor(
     private readonly runner: WebRunner,
-    private readonly config: Pick<WebConfig, 'concurrency' | 'queueLimit'>,
+    private readonly config: Pick<WebConfig, 'concurrency' | 'queueLimit' | 'unlimitedJobSlots'>,
     options: {
       storage?: WebStorage;
       knowledge?: WebKnowledgeService;
@@ -220,11 +220,15 @@ export class WebJobs {
     const previous = this.replay(owner, creationInput, provider, requestId);
     if (previous) return previous;
     if (this.closing) throw new Error('服务正在停止，请稍后重试。');
-    const count = (status: string) => [...this.jobs.values()].filter(job => job.run.status === status).length;
-    const active = count('running'),
-      waiting = count('queued');
-    if (active + waiting >= this.config.queueLimit)
-      throw new Error(`运行队列已满：${active} 个任务正在运行，${waiting} 个在排队。草稿已保留，请等几分钟后再提交。`);
+    if (!this.config.unlimitedJobSlots) {
+      const count = (status: string) => [...this.jobs.values()].filter(job => job.run.status === status).length;
+      const active = count('running'),
+        waiting = count('queued');
+      if (active + waiting >= this.config.queueLimit)
+        throw new Error(
+          `运行队列已满：${active} 个任务正在运行，${waiting} 个在排队。草稿已保留，请等几分钟后再提交。`,
+        );
+    }
     if (this.list(owner).length >= webLimits.maxRuns)
       throw new Error(`已达到 ${webLimits.maxRuns} 条运行记录的上限。请先下载需要的档案，删除已结束的记录后重试。`);
     const now = new Date().toISOString();
@@ -739,7 +743,7 @@ export class WebJobs {
   }
   private pump() {
     if (this.closing) return;
-    while (!this.closing && this.running < this.config.concurrency) {
+    while (!this.closing && (this.config.unlimitedJobSlots || this.running < this.config.concurrency)) {
       const job = [...this.jobs.values()].find(job => job.run.status === 'queued');
       if (!job) break;
       this.startWorker(job);
@@ -758,6 +762,7 @@ export class WebJobs {
   }
   /** Queue positions are global and first-in first-out; only counts are shown, never other owners' runs. */
   private reindex() {
+    if (this.config.unlimitedJobSlots) return;
     const queued = [...this.jobs.values()].filter(job => job.run.status === 'queued');
     queued.forEach((job, index) => {
       const queue = {
