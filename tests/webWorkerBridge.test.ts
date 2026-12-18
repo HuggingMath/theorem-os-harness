@@ -9,6 +9,7 @@ import {
   writeWebActiveRun,
 } from '../apps/web/workerBridge';
 import { writeSolverRunState } from '../src/solver/archive';
+import { pendingLeadGuidance } from '../src/solver/humanGuidance';
 import { taskVersion } from '../src/solver/tasks';
 import { readKnowledgeCatalog } from '../src/solver/theoremKnowledgeStore';
 import { WebKnowledgeService } from '../apps/web/knowledgeService';
@@ -717,6 +718,47 @@ describe('isolated Web worker bridge', () => {
     fs.rmSync(f.worktree, { force: true, recursive: true });
     expect(captured.observation!.sources.some(source => source.source === f.oldSource)).toBe(true);
     expect(readKnowledgeCatalog(file).base.sources).toEqual(captured.catalog!.sources);
+  });
+
+  it('binds queued notes to a skill run and reports only the dispatch acknowledged by its Lead', async () => {
+    const current = fixture();
+    const send = (command: unknown) => handleWebWorkerCommand(command, { activeRunFile: current.activeRunFile });
+    const capture = async () => (await send({ type: 'capture' })).observation!;
+    const observation = await capture();
+    const input = {
+      id: 'owner-note',
+      solverRunId: current.state.runId,
+      text: 'Revisit the latest check.',
+      observationRef: { sequence: observation.sequence, stateDigest: observation.snapshot.stateDigest },
+    };
+    const queue = (guidance = input) => send({ type: 'lead-guidance', guidance });
+    await expect(queue()).resolves.toMatchObject({ status: 'rejected' });
+    current.state.researchMode = 'skill';
+    current.state.researchSkill = { name: 'theoremos-research', loading: 'native', digest: mathDigest('fixture') };
+    current.save();
+    const checkpoint = fs.readFileSync(current.stateFile);
+    await expect(queue({ ...input, solverRunId: 'stale' })).resolves.toMatchObject({ status: 'rejected' });
+    await expect(queue()).resolves.toMatchObject({ status: 'queued' });
+    await expect(queue({ ...input, text: 'Another note' })).resolves.toMatchObject({ status: 'rejected' });
+    const pending = () => pendingLeadGuidance(path.dirname(current.stateFile), current.state.runId);
+    const first = pending()!;
+    expect(first.prepare([])).toBeUndefined();
+    expect((await capture()).guidance).toMatchObject([{ id: input.id, status: 'queued' }]);
+    const confirm = first.prepare(first.sections);
+    expect((await capture()).guidance).toMatchObject([{ status: 'deferred' }]);
+    expect(pending()).toBeUndefined();
+    await queue({ ...input, id: 'later-note' });
+    confirm!();
+    await expect(queue()).resolves.toMatchObject({ status: 'delivered' });
+    expect((await capture()).guidance).toMatchObject([
+      { id: input.id, status: 'delivered', deliveredTo: ['lead'] },
+      { id: 'later-note', status: 'queued' },
+    ]);
+    expect(fs.readFileSync(current.stateFile)).toEqual(checkpoint);
+    current.state.phase = 'finished';
+    current.save();
+    expect((await capture()).guidance.at(-1)).toMatchObject({ status: 'failed' });
+    await expect(queue({ ...input, id: 'too-late' })).resolves.toMatchObject({ status: 'rejected' });
   });
 
   it('captures historical guidance and rejects retired commands before modifying the run', async () => {

@@ -19,7 +19,7 @@ import { normalizeWebTeamPreferences } from './nativeTeamProfiles';
 import { personalExpertCardsDigest } from '../../src/solver/personalExperts';
 import { isProgressEvent, parseWebFailure, webAgentActionLimits, webLimits, webRunEventLimit } from './shared';
 import { recordWebModuleEvent, sanitizeWebEventDetails } from './moduleTelemetry';
-import type { WebCommand, WebCommandResult, WebLibraryRestart, WebObservation } from './collaboration';
+import type { WebCommand, WebCommandResult, WebLeadGuidance, WebLibraryRestart, WebObservation } from './collaboration';
 import { canonicalMathJson, mathDigest } from '../../src/math/mathRuntimeIo';
 import { currentResearchModulePlan } from '../../src/solver/modules/policy';
 import { WebStorage, type WebCreation } from './storage';
@@ -632,13 +632,16 @@ export class WebJobs {
   async command(
     owner: string,
     runId: string,
-    command: Extract<WebCommand, { type: 'plan-approval' }>,
+    command: Extract<WebCommand, { type: 'plan-approval' }> | { type: 'lead-guidance'; guidance: WebLeadGuidance },
   ): Promise<WebCommandResult> {
     const job = this.jobs.get(runId);
     if (!job || job.owner !== owner) throw new Error('运行不存在或不属于当前会话。');
-    if (command.type !== 'plan-approval' || !job.run.nativeTeamCapacity || !job.run.planApproval)
+    if (
+      command.type !== 'lead-guidance' &&
+      (command.type !== 'plan-approval' || !job.run.nativeTeamCapacity || !job.run.planApproval)
+    )
       throw new WebStorageError(409, '此研究安排不支持计划审批。');
-    const { id } = command.approval;
+    const { id } = command.type === 'lead-guidance' ? command.guidance : command.approval;
     const key = `${runId}/${id}`;
     const digest = crypto.createHash('sha256').update(canonicalMathJson(command)).digest('hex');
     const previous = this.commandReceipt(owner, runId, id);
@@ -646,7 +649,20 @@ export class WebJobs {
       if (previous.commandDigest !== digest) throw new Error('命令 ID 已用于另一份内容，请使用新的 ID。');
       return previous;
     }
-    if (terminal(job.run) || job.run.status !== 'running') throw new Error('仅可干预正在执行且已建立计划的运行。');
+    if (terminal(job.run) || job.run.status !== 'running') throw new Error('仅可向正在执行的运行发送命令。');
+    let outbound: WebCommand;
+    if (command.type === 'lead-guidance') {
+      const observation = job.run.observation;
+      if (job.run.researchMode !== 'skill' || !observation || observation.solverRunId !== command.guidance.solverRunId)
+        throw new Error('当前求解轮次不可用或已变化，请刷新后再试。');
+      outbound = {
+        type: 'lead-guidance',
+        guidance: {
+          ...command.guidance,
+          observationRef: { sequence: observation.sequence, stateDigest: observation.snapshot.stateDigest },
+        },
+      };
+    } else outbound = command;
     if (!this.runner.command) throw new Error('当前运行器未提供人工介入通道。');
     const pending = this.commands.get(key);
     if (pending) {
@@ -657,13 +673,13 @@ export class WebJobs {
     const apiKey = job.input.apiKey;
     const run = async (): Promise<WebCommandResult> => {
       try {
-        const receipt = clean(await this.runner.command!(runId, command), apiKey);
+        const receipt = clean(await this.runner.command!(runId, outbound), apiKey);
         if (this.jobs.get(runId) !== job) throw new WebStorageError(404, '运行不存在或不属于当前会话。');
         if (receipt.id !== id) throw new Error('命令回执身份不匹配。');
         if (receipt.observation) this.observe(job, receipt.observation);
         if (job.run.observation) receipt.observation = job.run.observation;
         this.storage.saveCommand(owner, runId, id, { ...receipt, commandDigest: digest });
-        if (receipt.status === 'queued') {
+        if (command.type === 'plan-approval' && receipt.status === 'queued') {
           try {
             this.event(
               job.run,
@@ -826,10 +842,21 @@ export class WebJobs {
               /* Telling the owner never changes the run. */
             }
         } else if (message.type === 'action') {
-          // Kept apart from the 200-event activity log; past the per-run limit only the count grows.
           const tally = (job.run.actions ??= { count: 0 });
-          if (tally.count >= webAgentActionLimits.perRun) tally.dropped = (tally.dropped ?? 0) + 1;
-          else {
+          if (tally.count >= webAgentActionLimits.perRun) {
+            tally.dropped = (tally.dropped ?? 0) + 1;
+            if (job.run.researchMode === 'skill') {
+              try {
+                this.storage.saveResearchTail(job.owner, job.run.id, {
+                  ...message.action,
+                  sequence: tally.count + tally.dropped,
+                  at: new Date().toISOString(),
+                });
+              } catch {
+                tally.partial = true;
+              }
+            }
+          } else {
             const sequence = tally.count + 1;
             this.storage.saveAction(job.owner, job.run.id, {
               ...message.action,

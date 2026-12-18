@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { VerificationCheckpointError } from './verificationCheckpoint';
+import { pendingLeadGuidance } from './humanGuidance';
 import type { MathAgentFailureDiagnostic, MathAgentSession } from '../runtime/agentSession';
 import { safeFailureDiagnostic } from '../runtime/failureDiagnostic';
 import { confirmHarnessProcessStopped } from '../runtime/harnessProcess';
@@ -914,7 +915,16 @@ export async function runResearchLead(input: {
         state.threadId && state.contextCheckpoint?.threadId === state.threadId && !currentCheckpointNotesDigest()
           ? contextCheckpointInstruction
           : undefined;
-      Object.assign(currentContext, finalizeResearchDispatch(currentContext, { continuation, checkpointInstruction }));
+      const guidance =
+        skillMode && mayStartProofWork() ? pendingLeadGuidance(path.dirname(worktree), state.runId) : undefined;
+      Object.assign(
+        currentContext,
+        finalizeResearchDispatch(currentContext, {
+          continuation,
+          checkpointInstruction,
+          leadGuidance: guidance?.sections,
+        }),
+      );
       if (nativePlanReview && !deliveredApprovedPlan) {
         const approval = state.cooperation?.planApproval;
         currentContext.message =
@@ -969,6 +979,7 @@ export async function runResearchLead(input: {
             emit,
           });
           checkpoint = activeCheckpoint = turnCheckpoint;
+          const acknowledge = guidance?.prepare(currentContext.manifest?.included ?? []);
           candidate = await modules.M1.execute(
             problem,
             currentContext,
@@ -978,6 +989,7 @@ export async function runResearchLead(input: {
             signal,
             turnId => {
               usage.turnStarted(turnId);
+              acknowledge?.();
               if (nativePlanReview && mayStartProofWork()) deliveredApprovedPlan = true;
               dispatched =
                 responsibility === undefined ? undefined : { responsibility, threadId: turnSession.threadId };
