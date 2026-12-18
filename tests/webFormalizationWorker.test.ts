@@ -386,7 +386,11 @@ main().catch(() => process.exit(1));
             maxTotalTokens: 200_000,
             provider: { id: 'compatible', name: 'Fixture', baseUrl: 'https://models.example.test/v1' },
           });
-        const operation = new DockerWebRunner(readWebConfig({})).formalize(
+        const config = readWebConfig({
+          THEOREMOS_WEB_WORKER_IMAGE: 'fixture-worker:tested',
+          THEOREMOS_WEB_EXPLANATION_WORKER_IMAGE: 'fixture-explanation:tested',
+        });
+        const operation = new DockerWebRunner(config).formalize(
           request,
           message => {
             messages.push(message);
@@ -405,7 +409,7 @@ main().catch(() => process.exit(1));
           .split('\n')
           .map(line => JSON.parse(line));
         expect(calls.map(args => args[0])).toEqual(['create', 'start', 'rm']);
-        expect(calls[0].slice(-2)).toEqual(['standard', 'formalize']);
+        expect(calls[0].slice(-3)).toEqual(['fixture-worker:tested', 'standard', 'formalize']);
         expect(calls[0]).toContain('--log-driver=none');
         expect(calls[0]).toContain('--read-only');
         expect(calls[0]).toContain('--cap-drop=ALL');

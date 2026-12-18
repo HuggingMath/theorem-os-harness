@@ -5,10 +5,19 @@ import { informalizationDigest } from '../../src/math/informalization';
 import { mathDigest, readMathText } from '../../src/math/mathRuntimeIo';
 import { assertMathCanonicalPath } from '../../src/math/paths';
 import { safeFailureDiagnostic } from '../../src/runtime/failureDiagnostic';
-import { readInformalizationState } from '../../src/solver/informalization';
+import {
+  informalizationRetryLimit,
+  informalizationWriterInputUnbound,
+  readInformalizationState,
+} from '../../src/solver/informalization';
 import type { WorkerExplanationCheckpoint, WorkerExplanationInput } from './shared';
 
 export const maxExplanationMessageBytes = 32 * 1024 * 1024;
+
+export function canCheckpointExplanation(reason: string): boolean {
+  return reason === informalizationRetryLimit || reason === informalizationWriterInputUnbound;
+}
+
 const workspacePath = z
   .string()
   .regex(/^batches\/[0-9]+\/round-[0-9]+\/(?:retry-[a-f0-9-]{36}\/)?(?:write|audit-[A-Za-z0-9_-]{1,80}-[0-9]+)$/u);
