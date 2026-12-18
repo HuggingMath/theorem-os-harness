@@ -56,6 +56,35 @@ for (const item of cases) {
     JSON.stringify(result.diagnostics.slice(0, 2)).slice(0, 300),
   );
 }
+for (const [name, base, expected] of [
+  ['shared imports', 'def commonValue := 1', 'complete'],
+  ['dependency error', 'def commonValue : Nat := "bad"', 'errors'],
+  ['dependency sorry', 'def commonValue : Nat := by sorry', 'ready'],
+] as const) {
+  const result = await checker.check(
+    'smoke-project',
+    {
+      environment: 'mathlib',
+      source: 'import Demo.Left\nimport Demo.Right\ndef total := leftValue + rightValue',
+      project: {
+        target: 'Main.lean',
+        dependencies: [
+          { file: 'Demo/Left.lean', source: 'import Demo.«Base»\ndef leftValue := commonValue' },
+          { file: 'Demo/Right.lean', source: 'import Demo.Base\ndef rightValue := commonValue' },
+          { file: 'Demo/Base.lean', source: base },
+        ],
+      },
+    },
+    new AbortController().signal,
+  );
+  const ok =
+    result.status === expected &&
+    result.modules === 4 &&
+    result.sorries === (expected === 'ready' ? 1 : 0) &&
+    (expected === 'complete' || result.diagnostics[0]?.file === 'Demo/Base.lean');
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'} project ${name}: ${result.status}`, result.diagnostics[0]?.file ?? '');
+}
 const aborted = new AbortController();
 const pending = checker.check(
   'smoke-abort',

@@ -3,6 +3,13 @@ import path from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { isAllowedMathProofSource } from './mathProofSourcePolicy';
 import { mathDigest } from './mathRuntimeIo';
+import { mathConstructionImports, localModuleFile } from './leanSyntax';
+export {
+  mathConstructionImports,
+  mathConstructionHeader,
+  mathConstructionImportSpans,
+  localModuleFile,
+} from './leanSyntax';
 
 /** Lake project configuration, in the order recorded by every environment digest. */
 export const LAKE_CONFIGURATION_FILES: readonly string[] = [
@@ -12,114 +19,6 @@ export const LAKE_CONFIGURATION_FILES: readonly string[] = [
   'lake-manifest.json',
   '.lake/package-overrides.json',
 ];
-
-/** Read the Lean header only: comments nest and quoted identifiers are single tokens. */
-export function mathConstructionImports(source: string): string[] {
-  return mathConstructionImportSpans(source).map(span => span.name);
-}
-
-/** Header import module names with their source offsets, for exact rewrites. */
-export function mathConstructionImportSpans(source: string): { name: string; start: number; end: number }[] {
-  return mathConstructionHeader(source).imports;
-}
-
-/** Read the optional module/prelude directives and imports at the beginning of a file. */
-export function mathConstructionHeader(source: string): {
-  directivesEnd: number;
-  imports: { name: string; start: number; end: number }[];
-} {
-  let offset = 0,
-    tokenStart = 0;
-  const next = (sameLine = false): string | undefined => {
-    for (;;) {
-      while (offset < source.length && (sameLine ? /[^\S\r\n]/u : /\s/u).test(source[offset]!)) offset++;
-      if (sameLine && (source[offset] === '\r' || source[offset] === '\n')) break;
-      if (source.startsWith('--', offset)) {
-        const end = source.indexOf('\n', offset);
-        offset = end < 0 ? source.length : end;
-      } else if (source.startsWith('/-', offset)) {
-        let depth = 1;
-        offset += 2;
-        while (offset < source.length && depth) {
-          if (source.startsWith('/-', offset)) {
-            depth++;
-            offset += 2;
-          } else if (source.startsWith('-/', offset)) {
-            depth--;
-            offset += 2;
-          } else offset++;
-        }
-        if (depth) throw new Error('math_construction_unclosed_header_comment');
-      } else break;
-    }
-    const token = source
-      .slice(offset)
-      .match(/^(?:[\p{L}_][\p{L}\p{M}\p{N}_']*|«[^»\n]+»)(?:\.(?:[\p{L}_][\p{L}\p{M}\p{N}_']*|«[^»\n]+»))*/u)?.[0];
-    tokenStart = offset;
-    if (token) offset += token.length;
-    return token;
-  };
-  const imports: { name: string; start: number; end: number }[] = [];
-  const boundaries = new Set([
-    'import',
-    'public',
-    'private',
-    'meta',
-    'namespace',
-    'section',
-    'end',
-    'theorem',
-    'lemma',
-    'def',
-    'example',
-    'abbrev',
-    'opaque',
-    'instance',
-    'inductive',
-    'structure',
-    'class',
-    'axiom',
-    'constant',
-    'variable',
-    'universe',
-    'open',
-    'export',
-    'set_option',
-    'attribute',
-    'noncomputable',
-    'unsafe',
-    'syntax',
-    'macro',
-    'elab',
-    'notation',
-    'infix',
-    'infixl',
-    'infixr',
-    'prefix',
-    'postfix',
-    'initialize',
-    'builtin_initialize',
-  ]);
-  let token = next(),
-    directivesEnd = 0;
-  while (token === 'prelude' || token === 'module') {
-    const nextToken = next(true);
-    // Retain inline comments, stopping before later comments such as declaration documentation.
-    directivesEnd = tokenStart;
-    token = nextToken ?? next();
-  }
-  while (token === 'import' || token === 'public' || token === 'private' || token === 'meta') {
-    while (token === 'public' || token === 'private' || token === 'meta') token = next();
-    if (token !== 'import') break;
-    token = next();
-    if (!token || boundaries.has(token)) throw new Error('math_construction_invalid_import');
-    while (token && !boundaries.has(token)) {
-      imports.push({ name: token, start: tokenStart, end: tokenStart + token.length });
-      token = next();
-    }
-  }
-  return { directivesEnd, imports };
-}
 
 const assertRegularSource = (root: string, relative: string): string => {
   if (!isAllowedMathProofSource(relative)) throw new Error(`math_construction_source_excluded: ${relative}`);
@@ -152,12 +51,6 @@ function localSourceDirectories(root: string): Set<string> {
   return directories;
 }
 
-export const localModuleFile = (name: string): string => {
-  const parts = (name.match(/«[^»]+»|[^.]+/gu) ?? []).map(part => part.replaceAll('«', '').replaceAll('»', ''));
-  if (parts.some(part => !part || part === '.' || part === '..' || /[/\\\0]/u.test(part)))
-    throw new Error('math_local_module_import_invalid');
-  return `${parts.join('/')}.lean`;
-};
 const localImportFiles = (root: string, directories: Iterable<string>, moduleFile: string) => {
   return [...directories]
     .map(directory => ({ file: directory ? `${directory}/${moduleFile}` : moduleFile, sourceRoot: directory }))

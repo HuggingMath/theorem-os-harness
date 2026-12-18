@@ -1,5 +1,129 @@
 export const MAX_LEAN_EXPECTED_TYPE_BYTES = 24_000;
 
+export function mathConstructionImports(source: string): string[] {
+  return mathConstructionImportSpans(source).map(span => span.name);
+}
+
+export function mathConstructionImportSpans(source: string): { name: string; start: number; end: number }[] {
+  return mathConstructionHeader(source).imports;
+}
+
+export function projectImportSpans(source: string) {
+  return mathConstructionHeader(source, true).imports;
+}
+
+export function mathConstructionHeader(
+  source: string,
+  project = false,
+): {
+  directivesEnd: number;
+  imports: { name: string; start: number; end: number }[];
+} {
+  let offset = 0,
+    tokenStart = 0;
+  const identifier = project
+    ? /^(?:[\p{L}_][\p{L}\p{M}\p{N}_'?!]*|«[^»\n]+»)(?:\.(?:[\p{L}_][\p{L}\p{M}\p{N}_'?!]*|«[^»\n]+»))*/u
+    : /^(?:[\p{L}_][\p{L}\p{M}\p{N}_']*|«[^»\n]+»)(?:\.(?:[\p{L}_][\p{L}\p{M}\p{N}_']*|«[^»\n]+»))*/u;
+  const next = (sameLine = false): string | undefined => {
+    for (;;) {
+      while (offset < source.length && (sameLine ? /[^\S\r\n]/u : /\s/u).test(source[offset]!)) offset++;
+      if (sameLine && (source[offset] === '\r' || source[offset] === '\n')) break;
+      if (source.startsWith('--', offset)) {
+        const end = source.indexOf('\n', offset);
+        offset = end < 0 ? source.length : end;
+      } else if (source.startsWith('/-', offset)) {
+        if (project && (source.startsWith('/-!', offset) || source.startsWith('/--', offset))) break;
+        let depth = 1;
+        offset += 2;
+        while (offset < source.length && depth) {
+          if (source.startsWith('/-', offset)) {
+            depth++;
+            offset += 2;
+          } else if (source.startsWith('-/', offset)) {
+            depth--;
+            offset += 2;
+          } else offset++;
+        }
+        if (depth) throw new Error('math_construction_unclosed_header_comment');
+      } else break;
+    }
+    const token = source.slice(offset).match(identifier)?.[0];
+    tokenStart = offset;
+    if (token) offset += token.length;
+    return token;
+  };
+  const imports: { name: string; start: number; end: number }[] = [];
+  const boundaries = new Set([
+    'import',
+    'public',
+    'private',
+    'meta',
+    'namespace',
+    'section',
+    'end',
+    'theorem',
+    'lemma',
+    'def',
+    'example',
+    'abbrev',
+    'opaque',
+    'instance',
+    'inductive',
+    'structure',
+    'class',
+    'axiom',
+    'constant',
+    'variable',
+    'universe',
+    'open',
+    'export',
+    'set_option',
+    'attribute',
+    'noncomputable',
+    'unsafe',
+    'syntax',
+    'macro',
+    'elab',
+    'notation',
+    'infix',
+    'infixl',
+    'infixr',
+    'prefix',
+    'postfix',
+    'initialize',
+    'builtin_initialize',
+  ]);
+  if (project && source.startsWith('\uFEFF')) return { directivesEnd: 0, imports };
+  if (project) boundaries.delete('lemma');
+  let token = next(),
+    directivesEnd = 0;
+  while (token === 'prelude' || token === 'module') {
+    const nextToken = next(true);
+    directivesEnd = tokenStart;
+    token = nextToken ?? next();
+  }
+  while (token === 'import' || token === 'public' || token === 'private' || token === 'meta') {
+    while (token === 'public' || (!project && token === 'private') || token === 'meta') token = next();
+    if (token !== 'import') break;
+    token = next();
+    if (project && token === 'all') token = next();
+    if (!token || boundaries.has(token)) throw new Error('math_construction_invalid_import');
+    while (token && !boundaries.has(token)) {
+      imports.push({ name: token, start: tokenStart, end: tokenStart + token.length });
+      token = next();
+      if (project) break;
+    }
+  }
+  return { directivesEnd, imports };
+}
+
+export const localModuleFile = (name: string): string => {
+  const parts = (name.match(/«[^»]+»|[^.]+/gu) ?? []).map(part => part.replaceAll('«', '').replaceAll('»', ''));
+  if (parts.some(part => !part || part === '.' || part === '..' || /[/\\\0]/u.test(part)))
+    throw new Error('math_local_module_import_invalid');
+  return `${parts.join('/')}.lean`;
+};
+
 /** Ordinary unquoted declaration names, consistent with the source inspector. */
 export const isSimpleLeanName = (value: unknown): value is string =>
   typeof value === 'string' && /^[\p{L}_][\p{L}\p{M}\p{N}_'?!]*(?:\.[\p{L}_][\p{L}\p{M}\p{N}_'?!]*)*$/u.test(value);

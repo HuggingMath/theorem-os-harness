@@ -213,7 +213,7 @@ SMTP 密码只放在环境变量或 `.env` 中，不要写进仓库。服务在�
 | `GET /api/knowledge/catalogs`、`GET /api/knowledge/search` | 不可变目录版本和检索 |
 | `GET /api/knowledge/:entryId` | metadata/source/dependencies/consumers/finding 视图，保留分页范围 |
 | `GET /api/modules` | 实际可用模块注册表 |
-| `POST /api/precheck` | 提交前编译原题：`{ environment, source }` → 状态、待证 sorry 数与诊断；被同一会话的新检查取代时返回 409 |
+| `POST /api/precheck` | 提交前编译原题：`{ environment, source }`；项目预检另传 `project: { target, dependencies: [{ file, source }], toolchain?, lakefile?, manifest? }`。返回状态、sorry 数与诊断；项目诊断附文件路径。同一检查范围被新请求取代时返回 409。 |
 | `GET /api/runs/:id/outline` | 候选证明的结构：原题目标与求解新增的辅助声明、各目标的阐释后类型与公理、已记录的引用关系；没有候选证明时 409 |
 | `GET /api/runs/:id/verification-kit` | 本地复核压缩包（ZIP）：固定版本的 `lean-toolchain` / `lakefile.toml` / `lake-manifest.json`、`Submission.lean`、`Original.lean`、逐目标 `#print axioms` 的 `Check.lean`、中英文 README 与 `report.json`；找不到原题目标时 409 |
 
@@ -284,6 +284,14 @@ bun run web
 ```
 
 ## 功能范围与数据
+
+如果 `.lean` 文件导入同一项目的其他模块，在 Lean 编辑器打开「检查 Lean 项目」，选择 Lake 根目录并搜索目标文件的相对路径；也可以在公开 GitHub 文件页按 `Y`，粘贴含 40 位提交哈希的永久链接。浏览器只发送目标文件、递归导入的项目源码以及可用的 `lean-toolchain`、`lakefile.toml`、`lake-manifest.json`，不上传整个目录或 `.lake` 缓存。最多 512 个模块（含目标），单文件 4 MiB，源码合计 16 MiB。
+
+对于 `lakefile.toml` 项目，库和可执行入口的 `srcDir` 相对于包的 `srcDir` 解析。目标和导入按库的 `roots`（默认是库名）、`globs` 和可执行入口的 `root` 定位。没有归属声明的导入只在包源码目录下查找，不从其他库或包源码目录外取同名文件。本地依赖修改后，请重新选择目录以读取最新文件。
+
+服务用固定的 Lean 和 Mathlib 环境按依赖顺序编译，核对工具链和预装包的版本，不运行 `lakefile.lean` 或安装外部包。清单中未使用的额外工具不会阻止检查；目标或依赖实际导入了不可用的包时，Lean 会在对应文件报错。项目预检不会改写单文件草稿、启动求解或产生 S3 验收结果。
+
+单文件和项目预检的 `sorries` 统计 Lean 实际报告的 `sorry` 警告，项目检查包含依赖模块并显示警告位置。同一声明有多个占位符时可能只有一条警告，`#guard_msgs` 等也能隐藏警告。`ready` 表示编译通过且有此类警告，`complete` 表示编译通过且未收到此类警告；两者都不能证明没有 `sorryAx` 或其他公理依赖。
 
 - 提供 Mathlib 和 Lean 标准库两种固定环境。新网页任务默认 Mathlib，可使用 `import Mathlib` 和对应版本提供的 tactic；标准库环境不提供 Mathlib。单份源码最多 32 KiB，至少包含一个命名 theorem / lemma；保留原题声明，模型修改证明。暂不支持上传仓库或自定义 Lake 依赖。
 - 提交前检查原题：源码或环境停止变化约 1 秒后，服务在一次性容器（无网络、只读镜像、2 CPU、标准库 30 秒 / Mathlib 90 秒）里用固定 Lean 单独编译 `Submission.lean`，不启动模型、不创建工作区。先做与运行时相同的结构检查（控制字符、声明数量、同名声明、缺少 theorem / lemma、无法识别的定理声明），不通过时不启动 Lean。输入框上方显示状态，研究配置的源码下方列出错误与警告，点击即在编辑器中选中对应范围（行从 1 计、列按 Unicode 字符计，与 Lean 一致）。当前文本有 Lean 错误时，提交会停在第一个错误处；用户可选择“忽略检查结果，仍然提交”，仅对这份文本有效。结构检查不通过无法忽略，因为运行时同样会拒绝。超时、服务繁忙或检查不可用时不阻止提交。服务端每个会话同时只保留一个检查（新的取代旧的），全局同时 2 个、排队 6 个，每会话每分钟最多 20 次编译；相同环境与源码的已完成结果缓存 200 条。没有 Docker 检查能力的部署不提供此功能（`session.precheck` 缺省）。
@@ -426,6 +434,8 @@ bun run frontend -- bun scripts/e2e/test-web-runtime.ts
 `test:web-a11y` 以中英文界面检查欢迎页、示例运行的每个标签页、研究配置 / 术语 / 研究记录对话框、命令面板和 375 像素布局：控件都有可读名称，label 与 ARIA 引用指向真实元素，id 不重复，无正 tabindex、嵌套控件或 aria-hidden 内的可聚焦元素；第一个 Tab 落在跳转链接，后续焦点都有可见焦点环；详情标签页支持方向键、Home 和 End；对话框（包括顶栏搜索按钮打开的命令面板）按 Esc 关闭并把焦点还给打开它的按钮；强制颜色模式下当前对话、输入框焦点、命令面板当前项和选中的标签页都有 Highlight 描边，Lean 源码不做语法着色，退出后恢复。同一套规则（`scripts/e2e/web-a11y.ts`）也用于 `test:web-login` 的登录页与账号对话框和 `test:web-share` 的分享对话框与分享页。
 
 `test:web-precheck` 使用不启动 Docker 的编译夹具，在中英文下检查：编辑后自动检查；Lean 错误按行列出、点击及提交时在编辑器中选中原范围（含宽字符前的列）；有错误时不创建运行，忽略后可提交；结构检查不调用编译且不可忽略；新编辑取代并停止慢检查；检查不可用时不阻止提交；375 / 320 像素下不溢出并通过无障碍规则。`bun run smoke:web-precheck` 需本机 Docker 和 `theorem-os-worker:local`，用真实 Lean 编译几道标准库与 Mathlib 题目，并验证取消后容器被删除。
+
+项目预检测试需要先执行 `bun run build:web`。`bun scripts/frontend.ts run bun scripts/e2e/test-web-lean-project.ts` 用中英文界面验证本地目录、GitHub 固定提交、失败重试与草稿隔离。`bun scripts/frontend.ts run bun scripts/e2e/smoke-web-lean-project.ts` 通过 Chromium 和本地 HTTP 服务调用真实 Docker 编译，验证共享依赖变更、缓存、双标签页并发、取消与重试；可用 `THEOREMOS_WEB_WORKER_IMAGE` 指定本机镜像。
 `test:web-readable-results` 用不调用模型和 Lean 的运行夹具检查：通过的运行列出目标、辅助声明、引用与公理（只标出含非标准公理的目标），下载的复核包可解压且证明逐字一致，结构只读取一次；结构读取失败后可重试，未记录引用时不推断用法；卡住的运行列出前沿子目标、转义模型文本，并在研究协作中聚焦该任务；英文界面；375 / 320 像素下不溢出。
 `test:web-key-memory` 检查记住 Key：默认不记住且不落任何存储；勾选后后续提交与同标签页刷新沿用、另一个标签页拿不到、只有记忆条目含 Key；换服务商地址不带 Key、用户自己填的 Key 不被覆盖；取消勾选、清除按钮、认证失败后更换 Key 都会立即清除；英文与 375/320 宽度。
 
