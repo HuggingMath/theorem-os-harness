@@ -53,6 +53,7 @@ import { WebStorage, WebStorageError } from './storage';
 import { WebKnowledgeService, type WebKnowledgeDetailOptions } from './knowledgeService';
 import { WebModuleRegistry } from './moduleRegistry';
 import { webPlanApprovalSchema } from './collaborationValidation';
+import { leadGuidanceSchema } from '../../src/solver/humanGuidance';
 import { WebAuth, WebAuthError, type WebAccount, type WebMailer, type WebMilestone } from './auth';
 import { HuggingMathLogin } from './huggingMathLogin';
 import {
@@ -2444,14 +2445,23 @@ export function createWebService(
         if (operation === 'trajectory' && request.method === 'GET') {
           const query = trajectoryQuery(url.searchParams);
           if (!query) throw new HttpError(400, '轨迹游标无效。');
-          json(response, 200, { trajectory: trajectories.page(owner, run.id, query) });
+          const actions = run.researchMode === 'skill' ? run.actions : undefined;
+          json(response, 200, { trajectory: trajectories.page(owner, run.id, query, actions) });
           return;
         }
         if (operation === 'actions' && request.method === 'GET') {
           const after = Number(url.searchParams.get('after') ?? 0);
           if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, '动作游标无效。');
           const actions = storage.listActionsAfter(owner, run.id, after, webAgentActionLimits.page);
-          json(response, 200, { actions, count: run.actions?.count ?? 0, dropped: run.actions?.dropped ?? 0 });
+          const { count = 0, dropped = 0 } = run.actions ?? {};
+          const researchTail =
+            run.researchMode === 'skill' &&
+            dropped > 0 &&
+            url.searchParams.get('knownDropped') !== String(dropped) &&
+            (actions.at(-1)?.sequence ?? after) >= count
+              ? storage.researchTail(owner, run.id)
+              : undefined;
+          json(response, 200, { actions, count, dropped, researchTail });
           return;
         }
         if (operation === 'trajectory/version' && request.method === 'GET') {
@@ -2554,6 +2564,20 @@ export function createWebService(
         }
         if (request.method === 'POST' && ['guidance', 'edits/preview', 'edits'].includes(operation ?? ''))
           rejectRetiredCoordination();
+        if (operation === 'lead-guidance' && request.method === 'POST') {
+          const parsed = leadGuidanceSchema.safeParse(await readBody());
+          if (!parsed.success) throw new HttpError(400, '请提供当前求解轮次和 1–2000 字的指导。');
+          try {
+            const { id, status, reason, guidance } = await jobs.command(owner, run.id, {
+              type: 'lead-guidance',
+              guidance: { id: parsed.data.id, solverRunId: parsed.data.solverRunId, text: parsed.data.text },
+            });
+            json(response, 200, { receipt: { id, status, reason, guidance } });
+          } catch (error) {
+            throw new HttpError(409, error instanceof Error ? error.message : '指导未能提交。');
+          }
+          return;
+        }
         if (operation === 'plan-approval' && request.method === 'POST') {
           if (!run.nativeTeamCapacity && run.planApproval) rejectRetiredCoordination();
           if (!run.nativeTeamCapacity || !run.planApproval) throw new HttpError(409, '此研究安排不支持计划审批。');

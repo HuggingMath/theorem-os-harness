@@ -8,7 +8,7 @@ import type {
   WebProofRoute,
   WebTaskSource,
 } from './collaboration';
-import type { WebEvent } from './shared';
+import type { WebAgentAction, WebEvent, WebRun } from './shared';
 
 /**
  * The run's mathematical trajectory, kept apart from the 200-event activity log: milestone events, every checked proof
@@ -22,7 +22,70 @@ import trajectoryConfig from './trajectory.json';
 export const trajectoryEventTypes = new Set(trajectoryConfig.events);
 export const trajectoryLimits = trajectoryConfig.limits;
 const textLimits = { guidance: 2_000, headline: 160 } as const;
-const readLimits = { events: 5_000, observations: 40 } as const;
+const readLimits = { events: 5_000, observations: 40, actions: 128 } as const;
+
+export type ResearchEntry = {
+  sequence: number;
+  at: string;
+  workerId: string;
+  kind: 'plan' | 'update' | 'notes' | 'file' | 'check' | 'search';
+  text?: string;
+  file?: string;
+  result?: 'passed' | 'failed' | 'timeout';
+  digest?: string;
+};
+export type ResearchTrail = { entries: ResearchEntry[]; partial: boolean };
+const entryLimits = { plan: 6, update: 32, notes: 8, file: 12, check: 32, search: 8 };
+
+export function researchEntry(action: WebAgentAction): ResearchEntry | undefined {
+  if (action.phase !== 'completed' || action.withheld || action.status === 'declined') return;
+  const { sequence, at, workerId, kind, lean } = action;
+  const base = { sequence, at, workerId };
+  if (kind === 'command' && lean) {
+    const diagnostic = lean.firstBlocking ?? lean.messages.find(message => message.severity === 'error');
+    return {
+      ...base,
+      kind: 'check',
+      file: clip(lean.checkedSource?.file ?? diagnostic?.file, 240),
+      result: lean.timedOut ? 'timeout' : lean.passed ? 'passed' : 'failed',
+      text: clip(diagnostic?.text ?? lean.messages.find(message => message.severity === 'warning')?.text, 600),
+      digest: lean.sourceDigest,
+    };
+  }
+  if (action.status !== 'done') return;
+  if (kind === 'plan' || (kind === 'message' && action.textSource === 'commentary')) {
+    const text = action.text?.trim();
+    if (text) return { ...base, kind: kind === 'plan' ? 'plan' : 'update', text: clip(text, 800) };
+  }
+  if (kind === 'command' && action.found?.length)
+    return { ...base, kind: 'search', text: clip(action.found.map(item => item.query).join(' · '), 300) };
+  if (kind === 'edit') {
+    const changes = action.changes?.filter(change => change.change !== 'delete' && !change.path.includes('…'));
+    const notes = changes?.find(change => /(?:^|\/)RESEARCH\.md$/u.test(change.path));
+    if (notes) return { ...base, kind: 'notes', file: 'RESEARCH.md' };
+    const file = changes?.find(change => change.path.endsWith('.lean'))?.path;
+    if (file) return { ...base, kind: 'file', file: clip(file, 240) };
+  }
+}
+
+export function appendResearchEntry(trail: ResearchTrail, entry: ResearchEntry) {
+  const previous = trail.entries.at(-1);
+  if (previous && entry.sequence <= previous.sequence) return;
+  if (
+    previous &&
+    (entry.kind === 'update' || entry.kind === 'plan') &&
+    previous.kind === entry.kind &&
+    previous.workerId === entry.workerId &&
+    previous.text === entry.text
+  )
+    trail.entries.pop();
+  const sameKind = trail.entries.filter(item => item.kind === entry.kind);
+  if (sameKind.length >= entryLimits[entry.kind]) {
+    trail.entries.splice(trail.entries.indexOf(sameKind[1]!), 1);
+    trail.partial = true;
+  }
+  trail.entries.push(entry);
+}
 
 /** One Lean check of a task version. An original-problem check separately records the outcome of the whole batch. */
 export type TrajectoryCheck = {
@@ -111,6 +174,10 @@ export type TrajectoryIndex = {
   revision: number;
   eventCursor: number;
   observationCursor: number;
+  actionCursor: number;
+  research?: ResearchTrail;
+  researchRevision?: number;
+  researchTail?: number;
   lastObservedAt?: number;
   events: WebEvent[];
   versions: Map<string, TrajectoryVersion>;
@@ -140,6 +207,7 @@ export function createTrajectoryIndex(): TrajectoryIndex {
     revision: 0,
     eventCursor: 0,
     observationCursor: 0,
+    actionCursor: 0,
     events: [],
     versions: new Map(),
     sources: new Map(),
@@ -533,6 +601,7 @@ export type TrajectoryPage = {
   guidance: TrajectoryGuidance[];
   edits: TrajectoryEdit[];
   context?: TrajectoryContext;
+  research?: ResearchTrail;
   dropped: TrajectoryIndex['dropped'];
 };
 export type TrajectoryQuery = { after: number; since: number; instance?: string };
@@ -569,6 +638,9 @@ export function trajectoryPage(
     deliveries: changed(index.deliveries.values()),
     guidance: changed(index.guidance.values()),
     edits: changed(index.edits.values()),
+    ...(index.research && (fresh || (index.researchRevision ?? 0) > since)
+      ? { research: { ...index.research, entries: [...index.research.entries] } }
+      : {}),
     ...(fresh || index.contextRevision > since
       ? { context: { workers: [...index.workers].map(([id, role]) => ({ id, role })), targets: index.targets } }
       : {}),
@@ -714,6 +786,8 @@ export function recordedTrajectory(events: readonly WebEvent[], observations: re
 }
 
 export type TrajectoryReader = {
+  listActionsAfter?(owner: string, runId: string, after: number, limit: number): WebAgentAction[];
+  researchTail?(owner: string, runId: string): ResearchTrail | undefined;
   listEventsAfter(owner: string, runId: string, after: number, limit: number): WebEvent[];
   listObservationsAfter(owner: string, runId: string, after: number, limit: number): WebObservation[];
   getObservation(owner: string, runId: string, sequence: number): WebObservation | undefined;
@@ -730,8 +804,35 @@ export class WebTrajectories {
     private readonly limit = 32,
   ) {}
 
-  page(owner: string, runId: string, query: TrajectoryQuery): TrajectoryPage {
+  page(owner: string, runId: string, query: TrajectoryQuery, actions?: WebRun['actions']): TrajectoryPage {
     const { index, behind } = this.read(owner, runId);
+    if (actions && this.reader.listActionsAfter) {
+      const trail = (index.research ??= { entries: [], partial: false });
+      const before = trail.entries.at(-1)?.sequence;
+      const partial = trail.partial;
+      if (index.actionCursor < actions.count) {
+        const page = this.reader.listActionsAfter(owner, runId, index.actionCursor, readLimits.actions);
+        for (const action of page) {
+          if (action.sequence !== index.actionCursor + 1) trail.partial = true;
+          index.actionCursor = action.sequence;
+          const entry = researchEntry(action);
+          if (entry) appendResearchEntry(trail, entry);
+        }
+        if (page.length < readLimits.actions && index.actionCursor < actions.count) {
+          trail.partial = true;
+          index.actionCursor = actions.count;
+        }
+      }
+      if (actions.dropped && index.actionCursor >= actions.count && index.researchTail !== actions.dropped) {
+        trail.partial = true;
+        const tail = this.reader.researchTail?.(owner, runId);
+        for (const entry of tail?.entries ?? []) appendResearchEntry(trail, entry);
+        index.researchTail = actions.dropped;
+      }
+      if (before !== trail.entries.at(-1)?.sequence || partial !== trail.partial)
+        index.researchRevision = ++index.revision;
+      return trajectoryPage(index, query, behind || index.actionCursor < actions.count);
+    }
     return trajectoryPage(index, query, behind);
   }
   version(

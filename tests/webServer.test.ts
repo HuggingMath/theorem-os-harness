@@ -934,6 +934,38 @@ describe('web HTTP boundary with disposable local servers and no model calls', (
     expect(runner.calls[0].value.input.apiKey).toBe('');
   });
 
+  it('includes retained public updates only on the final action page for the owner when the count changes', async () => {
+    const alice = await session();
+    const bob = await session();
+    const owner = alice.cookie.slice('theoremos_session='.length);
+    const { run } = await (await request('/api/runs', alice, { body: { ...input(), researchMode: 'skill' } })).json();
+    await tick();
+    const stored = service.jobs.get(owner, run.id)!;
+    stored.actions = { count: 3000, dropped: 2 };
+    const base = { workerId: 'solver', phase: 'completed', status: 'done', at: run.createdAt } as const;
+    service.storage.saveResearchTail(owner, run.id, {
+      ...base,
+      kind: 'reasoning',
+      text: 'private',
+      itemId: 'reasoning',
+      sequence: 3001,
+    });
+    service.storage.saveResearchTail(owner, run.id, {
+      ...base,
+      kind: 'message',
+      textSource: 'commentary',
+      text: 'progress',
+      itemId: 'comment',
+      sequence: 3002,
+    });
+    const endpoint = `/api/runs/${run.id}/actions?after=`;
+    expect(await (await request(`${endpoint}0`, alice)).json()).not.toHaveProperty('researchTail');
+    const page = await (await request(`${endpoint}3000`, alice)).json();
+    expect(page.researchTail.entries).toEqual([expect.objectContaining({ text: 'progress', sequence: 3002 })]);
+    expect(await (await request(`${endpoint}3000&knownDropped=2`, alice)).json()).not.toHaveProperty('researchTail');
+    expect((await request(`${endpoint}3000`, bob)).status).toBe(404);
+  });
+
   it("pages a run's Agent actions and its whole event history to its owner only, and keeps actions off shared pages", async () => {
     const alice = await session(),
       bob = await session();

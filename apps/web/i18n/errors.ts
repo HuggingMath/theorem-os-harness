@@ -328,7 +328,6 @@ export const errors: Record<string, string> = {
   '所选知识目录不存在或不属于当前会话。':
     'The chosen knowledge catalog does not exist or does not belong to this session.',
   '命令 ID 已用于另一份内容，请使用新的 ID。': 'This command ID was already used for different content; use a new ID.',
-  '仅可干预正在执行且已建立计划的运行。': 'Only a running run with a plan can take interventions.',
   '当前运行器未提供人工介入通道。': 'This runner has no channel for interventions.',
   '命令回执身份不匹配。': 'The command receipt does not match.',
   '没有收到运行结果。': 'No run result was received.',

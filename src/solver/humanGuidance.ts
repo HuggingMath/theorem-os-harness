@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { mathDigest, readMathText } from '../math/mathRuntimeIo';
+import { mathDigest, readMathText, withMathRuntimeLease, writeMathJsonDurable } from '../math/mathRuntimeIo';
+import type { ContextSection } from './contextCompiler';
+import { readRunInspection } from './inspection';
 import { isAllowedMathProofSource } from '../math/mathProofSourcePolicy';
 import { repositoryRelativePath } from '../math/paths';
 
@@ -146,11 +148,117 @@ const maxBytes = 12 * 1024 * 1024;
 
 /** Read historical guidance receipts for the workbench. */
 export function readHumanGuidance(stateFile: string, runId: string): HumanGuidanceRecord[] {
-  const file = guidanceFile(stateFile);
+  return readRecords(guidanceFile(stateFile), runId);
+}
+
+function readRecords(file: string, runId: string): HumanGuidanceRecord[] {
   if (!fs.existsSync(file)) return [];
   const parsed = storeSchema.safeParse(JSON.parse(readMathText(file, maxBytes)));
   if (!parsed.success || parsed.data.runId !== runId) throw new Error('math_guidance_store_invalid');
   if (new Set(parsed.data.records.map(record => record.id)).size !== parsed.data.records.length)
     throw new Error('math_guidance_store_invalid');
   return parsed.data.records as HumanGuidanceRecord[];
+}
+
+export const leadGuidanceSchema = z
+  .object({
+    id: identity,
+    solverRunId: z.string().min(1).max(128),
+    text: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2_000)
+      .refine(value => !value.includes('\0')),
+  })
+  .strict();
+export const leadGuidanceCommandSchema = leadGuidanceSchema.extend({
+  observationRef: recordSchema.shape.observationRef,
+});
+
+const queueFile = (directory: string) => path.join(directory, 'lead-guidance.json');
+const receiptsFile = (directory: string) => path.join(directory, 'lead-guidance-receipts.json');
+const store = (runId: string, records: HumanGuidanceRecord[]) => ({
+  schema: 'theorem-os.human-guidance.v1',
+  runId,
+  records,
+});
+
+export function readLeadGuidance(directory: string, runId: string): HumanGuidanceRecord[] {
+  const queued = readRecords(queueFile(directory), runId);
+  if (!queued.length) return [];
+  const receipts = new Map(readRecords(receiptsFile(directory), runId).map(item => [item.id, item]));
+  return queued.map(item => receipts.get(item.id) ?? item);
+}
+
+export async function queueLeadGuidance(output: string, input: z.infer<typeof leadGuidanceCommandSchema>) {
+  const { id, solverRunId, text, observationRef } = input;
+  const directory = path.dirname(readRunInspection(output).stateFile);
+  const reject = (reason: string) => ({ id, status: 'rejected', reason });
+  return withMathRuntimeLease(
+    { lockPath: path.join(directory, 'lead-guidance.lock'), flockExecutable: '/usr/bin/flock', waitMs: 5_000 },
+    async lease => {
+      const { state, stateFile } = readRunInspection(output);
+      if (solverRunId !== state.runId || state.researchMode !== 'skill')
+        return reject('求解轮次已变化，请刷新后再试。');
+      const records = readRecords(queueFile(directory), solverRunId);
+      const previous = records.find(item => item.id === id);
+      if (previous) {
+        if (previous.text !== text) return reject('该指导 ID 已用于其他内容。');
+        const guidance = readLeadGuidance(directory, solverRunId).find(item => item.id === id)!;
+        return { id, status: guidance.status, guidance };
+      }
+      if (state.phase === 'finished' || state.phase === 'evaluating') return reject('本轮求解已结束。');
+      if (readHumanGuidance(stateFile, solverRunId).some(item => item.id === id)) return reject('该指导 ID 已存在。');
+      if (records.length >= 512) return reject('本轮指导记录已满。');
+      const createdAt = new Date().toISOString();
+      const guidance: HumanGuidanceRecord = {
+        id,
+        text,
+        observationRef: { sequence: observationRef.sequence, stateDigest: observationRef.stateDigest },
+        recipient: { kind: 'lead' },
+        status: 'queued',
+        createdAt,
+        updatedAt: createdAt,
+      };
+      lease.assertHeld();
+      writeMathJsonDurable(queueFile(directory), store(solverRunId, [...records, guidance]));
+      return { id, status: guidance.status, guidance };
+    },
+  );
+}
+
+export function pendingLeadGuidance(directory: string, runId: string) {
+  const records = readLeadGuidance(directory, runId);
+  const pending = records.filter(record => record.status === 'queued');
+  if (!pending.length) return;
+  const sections: ContextSection[] = pending.map(({ id, text }) => ({
+    id: `lead-guidance:${id}`,
+    kind: 'feedback',
+    priority: 0,
+    text:
+      'Run owner suggestion for the Lead. Consider it as advice, verify claims independently, and keep the frozen problem and acceptance rules unchanged.\n' +
+      JSON.stringify({ id, text }),
+  }));
+  const receipts = records.filter(record => record.status !== 'queued');
+  return {
+    sections,
+    prepare(included: readonly { id: string }[]) {
+      const selected = new Set(included.map(item => item.id));
+      const sending = pending.filter(item => selected.has(`lead-guidance:${item.id}`));
+      if (!sending.length) return;
+      const save = (status: 'deferred' | 'delivered') => {
+        const updatedAt = new Date().toISOString();
+        const batch = sending.map(record => ({
+          ...record,
+          status,
+          updatedAt,
+          ...(status === 'delivered' ? { deliveredTo: ['lead'] } : { reason: '等待 Lead 确认本轮已开始。' }),
+        }));
+        writeMathJsonDurable(receiptsFile(directory), store(runId, [...receipts, ...batch]));
+      };
+      save('deferred');
+      return () => save('delivered');
+    },
+  };
 }

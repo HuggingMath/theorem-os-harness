@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { canonicalMathJson, mathDigest, syncMathDirectory, writeMathFrozen } from '../../src/math/mathRuntimeIo';
 import type { WebArchive, WebCheckReceipt, WebCommandResult, WebObservation, WebTaskSource } from './collaboration';
+import { appendResearchEntry, researchEntry, type ResearchTrail } from './trajectory';
 import type {
   WebAccountIdentity,
   WebAgentAction,
@@ -595,6 +596,18 @@ export class WebStorage {
     if (!Number.isSafeInteger(action.sequence) || action.sequence < 1)
       throw new Error('web_storage_invalid_action_sequence');
     this.saveRecord([...this.runPath(owner, runId), 'actions', `${action.sequence}.json`], action, true);
+  }
+  researchTail(owner: string, runId: string) {
+    return this.getRecord<ResearchTrail>([...this.runPath(owner, runId), 'research-tail.json']);
+  }
+  saveResearchTail(owner: string, runId: string, action: WebAgentAction) {
+    const entry = researchEntry(action);
+    if (!entry) return;
+    const trail = this.researchTail(owner, runId) ?? { entries: [], partial: true };
+    const latest = trail.entries.at(-1);
+    if (latest && latest.sequence >= entry.sequence) entry.sequence = latest.sequence + 1;
+    appendResearchEntry(trail, entry);
+    this.saveRecord([...this.runPath(owner, runId), 'research-tail.json'], trail);
   }
   /** Agent actions after a sequence, oldest first, at most `limit`. */
   listActionsAfter(owner: string, runId: string, after: number, limit: number): WebAgentAction[] {

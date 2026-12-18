@@ -648,7 +648,7 @@ export class DockerWebRunner implements WebRunner {
   };
 
   async command(id: string, command: WebCommand): Promise<WebCommandResult> {
-    if (command.type !== 'capture' && command.type !== 'plan-approval')
+    if (command.type !== 'capture' && command.type !== 'plan-approval' && command.type !== 'lead-guidance')
       throw new Error(retiredResearchCoordinationCode);
     if (!this.active.has(id)) throw new Error('运行环境尚未就绪或已结束。');
     return new Promise((resolve, reject) => {

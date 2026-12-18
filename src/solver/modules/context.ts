@@ -92,6 +92,7 @@ export type ContextBundle = Readonly<{
 export type ResearchDispatchOptions = Readonly<{
   continuation?: boolean;
   checkpointInstruction?: string;
+  leadGuidance?: readonly ContextSection[];
 }>;
 const dispatchPrefix = (text?: string): ContextSection[] =>
   text
@@ -124,8 +125,9 @@ function compileCustomDispatch(
       ...dispatchPrefix(options.checkpointInstruction),
       { id: 'dispatch-message', kind: 'continuation', text: message },
     ],
+    optional: options.leadGuidance,
     maxContextBytes: previous?.maxBytes,
-    maxOptionalContextBytes: previous?.maxOptionalBytes,
+    maxOptionalContextBytes: previous ? previous.maxOptionalBytes - (sourceManifest?.optionalBytes ?? 0) : undefined,
     requiredTaskIds: sourceManifest?.requiredTaskIds,
     omitted: sourceManifest?.omitted,
     inlineManifest: false,
@@ -135,12 +137,13 @@ function compileCustomDispatch(
       ...compiled,
       manifest: {
         ...compiled.manifest,
+        maxOptionalBytes: sourceManifest.maxOptionalBytes,
         included: [
-          ...compiled.manifest.included.filter(item => item.id === 'dispatch-checkpoint-instruction'),
+          ...compiled.manifest.included.filter(item => item.id !== 'dispatch-message'),
           ...sourceManifest.included,
         ],
-        optionalBytes: sourceManifest.optionalBytes,
-        mandatoryBytes: compiled.manifest.usedBytes - sourceManifest.optionalBytes,
+        optionalBytes: sourceManifest.optionalBytes + compiled.manifest.optionalBytes,
+        mandatoryBytes: compiled.manifest.mandatoryBytes - sourceManifest.optionalBytes,
       },
     };
   return compiled;
@@ -372,9 +375,10 @@ ${access.corpusFile ? `For library lookup, run ${command} search-lean --workspac
     ],
     optional: reference ? [...currentHints, reference] : currentHints,
   };
-  const compileFull = (checkpointInstruction?: string) =>
+  const compileFull = ({ checkpointInstruction, leadGuidance }: ResearchDispatchOptions = {}) =>
     compileResearchContext({
       ...compilation,
+      optional: leadGuidance ? [...leadGuidance, ...compilation.optional] : compilation.optional,
       soloWorkspace,
       instructions,
       mandatory: [
@@ -383,7 +387,10 @@ ${access.corpusFile ? `For library lookup, run ${command} search-lean --workspac
         ...(compilation.mandatory ?? []),
       ],
     });
-  const compileSingleContinuation = (mandatory: readonly ContextSection[], checkpointInstruction?: string) =>
+  const compileSingleContinuation = (
+    mandatory: readonly ContextSection[],
+    { checkpointInstruction, leadGuidance }: ResearchDispatchOptions = {},
+  ) =>
     compileContextSections({
       instructions,
       mandatory: [
@@ -393,7 +400,7 @@ ${access.corpusFile ? `For library lookup, run ${command} search-lean --workspac
         ...mandatory,
         ...(!soloWorkspace && attachments ? [attachments] : []),
       ],
-      optional: soloWorkspace ? currentHints : compilation.optional,
+      optional: [...(leadGuidance ?? []), ...(soloWorkspace ? currentHints : compilation.optional)],
       maxContextBytes: access.maxContextBytes,
       maxOptionalContextBytes: access.maxOptionalContextBytes,
       inlineManifest: false,
@@ -405,10 +412,10 @@ ${access.corpusFile ? `For library lookup, run ${command} search-lean --workspac
     ...initial,
     ...(continued ? { continuationMessage: continued.message, continuationManifest: continued.manifest } : {}),
     compileDispatch: (options: ResearchDispatchOptions) =>
-      options.checkpointInstruction || access.executionLimits
+      options.checkpointInstruction || options.leadGuidance || access.executionLimits
         ? options.continuation && singleSkill
-          ? compileSingleContinuation(singleSkill.mandatory, options.checkpointInstruction)
-          : compileFull(options.checkpointInstruction)
+          ? compileSingleContinuation(singleSkill.mandatory, options)
+          : compileFull(options)
         : options.continuation && continued
           ? continued
           : initial,
