@@ -944,10 +944,19 @@ describe('web HTTP boundary with disposable local servers and no model calls', (
     stored.actions = { count: 3000, dropped: 2 };
     const base = { workerId: 'solver', phase: 'completed', status: 'done', at: run.createdAt } as const;
     service.storage.saveResearchTail(owner, run.id, {
-      ...base, kind: 'reasoning', text: 'private', itemId: 'reasoning', sequence: 3001,
+      ...base,
+      kind: 'reasoning',
+      text: 'private',
+      itemId: 'reasoning',
+      sequence: 3001,
     });
     service.storage.saveResearchTail(owner, run.id, {
-      ...base, kind: 'message', textSource: 'commentary', text: 'progress', itemId: 'comment', sequence: 3002,
+      ...base,
+      kind: 'message',
+      textSource: 'commentary',
+      text: 'progress',
+      itemId: 'comment',
+      sequence: 3002,
     });
     const endpoint = `/api/runs/${run.id}/actions?after=`;
     expect(await (await request(`${endpoint}0`, alice)).json()).not.toHaveProperty('researchTail');
