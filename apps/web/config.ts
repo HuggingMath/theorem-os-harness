@@ -34,6 +34,7 @@ export type WebConfig = {
   staticRoot: string;
   dataRoot?: string;
   workerImage: string;
+  explanationWorkerImage?: string;
   texImage: string;
   /** The git commit the image was built from (Dockerfile ARG), reported by /healthz; absent when unknown. */
   sourceCommit?: string;
@@ -271,6 +272,7 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     staticRoot: path.resolve(env.THEOREMOS_WEB_STATIC_ROOT || 'out/web'),
     ...(env.THEOREMOS_WEB_DATA_ROOT ? { dataRoot: path.resolve(env.THEOREMOS_WEB_DATA_ROOT) } : {}),
     workerImage: env.THEOREMOS_WEB_WORKER_IMAGE || 'theorem-os-worker:local',
+    explanationWorkerImage: env.THEOREMOS_WEB_EXPLANATION_WORKER_IMAGE?.trim() || undefined,
     texImage: env.THEOREMOS_WEB_TEX_IMAGE || 'theorem-os-tex:local',
     ...(/^[0-9a-f]{7,40}$/u.test(env.THEOREMOS_SOURCE_COMMIT ?? '')
       ? { sourceCommit: env.THEOREMOS_SOURCE_COMMIT }

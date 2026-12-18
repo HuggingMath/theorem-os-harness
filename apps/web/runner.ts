@@ -535,7 +535,10 @@ export class DockerWebRunner implements WebRunner {
     imageId?: string;
   };
   private active = new Set<string>();
-  constructor(private readonly config: Pick<WebConfig, 'workerImage'> & Partial<Pick<WebConfig, 'texImage'>>) {}
+  constructor(
+    private readonly config: Pick<WebConfig, 'workerImage' | 'explanationWorkerImage'> &
+      Partial<Pick<WebConfig, 'texImage'>>,
+  ) {}
 
   /**
    * Compile only the saved template and body. The TeX image is separate from the Lean worker and the container has no
@@ -1217,7 +1220,7 @@ export class DockerWebRunner implements WebRunner {
           '--mount',
           'type=volume,destination=/var/tmp',
           ...(mathlib ? ['--device=/dev/fuse:/dev/fuse:rw'] : []),
-          this.config.workerImage,
+          explains && this.config.explanationWorkerImage ? this.config.explanationWorkerImage : this.config.workerImage,
           input.environment,
           operation,
         ],

@@ -17,7 +17,6 @@ import { readMathJson } from '../../src/math/mathRuntimeIo';
 import { createCodexMathSession } from '../../src/runtime/codexSession';
 import { prepareSub2apiProfile, SUB2API_PROVIDER } from '../../src/runtime/sub2api';
 import {
-  informalizationRetryLimit,
   isRetryableInformalizationFailure,
   readInformalizationState,
   runInformalization,
@@ -31,6 +30,7 @@ import {
   type WorkerExplanationMessage,
 } from './shared';
 import {
+  canCheckpointExplanation,
   captureExplanationCheckpoint,
   explanationCheckpointSchema,
   maxExplanationMessageBytes,
@@ -311,7 +311,7 @@ async function main() {
         input.maxRunSeconds > 0 && Date.now() - startedAt >= input.maxRunSeconds * 1_000,
       );
       let checkpoint: WorkerExplanationCheckpoint | undefined;
-      if (outcome.reason === informalizationRetryLimit) {
+      if (canCheckpointExplanation(outcome.reason)) {
         try {
           checkpoint = captureExplanationCheckpoint(directory, key);
         } catch {

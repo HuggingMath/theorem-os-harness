@@ -498,7 +498,8 @@ main().catch(() => process.exit(1));
     const controller = new AbortController();
     let outcome: Promise<Error | undefined> | undefined;
     try {
-      const config = readWebConfig({}),
+      const dedicatedImage = mode === 'complete' ? 'fixture-explanation:tested' : undefined;
+      const config = readWebConfig({ THEOREMOS_WEB_EXPLANATION_WORKER_IMAGE: dedicatedImage }),
         request: WorkerExplanationInput = {
           id: 'unlimited-explanation-fixture',
           proof: 'theorem goal : True := by trivial',
@@ -559,7 +560,7 @@ main().catch(() => process.exit(1));
         .split('\n')
         .map(line => JSON.parse(line) as string[]);
       expect(calls.map(args => args[0])).toEqual(['create', 'start', 'rm']);
-      expect(calls[0]!.slice(-3)).toEqual([config.workerImage, environment, 'explain']);
+      expect(calls[0]!.slice(-3)).toEqual([dedicatedImage ?? config.workerImage, environment, 'explain']);
       expect(calls[0]).toContain(`--memory=${environment === 'mathlib' ? '12g' : '4g'}`);
       expect(calls[0]!.includes('--device=/dev/fuse:/dev/fuse:rw')).toBe(environment === 'mathlib');
       expect(calls[2]).toEqual(['rm', '--force', '--volumes', `theoremos-explain-${request.id}`]);

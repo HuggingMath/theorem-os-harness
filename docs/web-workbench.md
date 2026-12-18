@@ -253,6 +253,7 @@ docker compose -f apps/web/compose.yml up -d web
 | `THEOREMOS_WEB_CONCURRENCY` | `1` | 同时运行的证明研究数，1–8 |
 | `THEOREMOS_WEB_QUEUE_LIMIT` | `8` | 排队与运行中的任务总数，1–32；直接启动时可配置 |
 | `THEOREMOS_WEB_WORKER_IMAGE` | `theorem-os-worker:local` | 运行镜像；Compose 使用固定本地标签 |
+| `THEOREMOS_WEB_EXPLANATION_WORKER_IMAGE` | 跟随 `THEOREMOS_WEB_WORKER_IMAGE` | 仅新启动的证明讲解使用；求解、预检和形式化仍使用运行镜像 |
 | `THEOREMOS_WEB_TEX_IMAGE` | `theorem-os-tex:local` | 论文 PDF 编译镜像；Compose 使用固定本地标签 |
 | `THEOREMOS_WEB_HOST` | `127.0.0.1` | 直接启动时的监听地址；容器内为 `0.0.0.0` |
 | `THEOREMOS_WEB_PORT` | `8787` | 直接启动时的端口 |

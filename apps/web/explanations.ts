@@ -1,10 +1,9 @@
 import { queueCounts } from './queueCounts';
 import crypto from 'node:crypto';
 import { mathDigest } from '../../src/math/mathRuntimeIo';
-import { informalizationRetryLimit } from '../../src/solver/informalization';
 import { webExplanationLimits } from './config';
 import { savedExplanationDocument, verifyExplanationEvidence } from './explanation';
-import { explanationCheckpointBinding } from './explanationCheckpoint';
+import { canCheckpointExplanation, explanationCheckpointBinding } from './explanationCheckpoint';
 import type { WebRunner } from './runner';
 import type {
   WebExplanation,
@@ -405,7 +404,7 @@ export class WebExplanations {
       if (!this.current(job) || !active(job.explanation)) return;
       if (!result) throw new Error('explanation_worker_no_result');
       if (result.status !== 'approved') {
-        if (result.status === 'error' && result.reason === informalizationRetryLimit && result.checkpoint) {
+        if (result.status === 'error' && canCheckpointExplanation(result.reason) && result.checkpoint) {
           this.storage.saveExplanationCheckpoint(job.owner, job.run.id, job.key, {
             binding: checkpointBinding,
             checkpoint: result.checkpoint,
