@@ -132,12 +132,15 @@ describe('web proof explanation routes', () => {
       staticRoot: root,
     };
     runner = new ExplainHttpRunner();
+    await startService();
+  });
+  async function startService() {
     service = createWebService(config, runner);
     await new Promise<void>((resolve, reject) => {
       service.server.once('error', reject);
-      service.server.listen(port, '127.0.0.1', resolve);
+      service.server.listen(config.port, '127.0.0.1', resolve);
     });
-  });
+  }
   afterEach(async () => {
     runner?.releaseReadiness?.();
     await service?.close();
@@ -199,6 +202,53 @@ describe('web proof explanation routes', () => {
     return ((await (await request(`/api/runs/${run.id}`, client)).json()) as { run: WebRun }).run;
   }
   const query = (target: string, language = 'zh') => `target=${encodeURIComponent(target)}&language=${language}`;
+
+  it('starts independent solves and explanations beyond both queue limits without bypassing ownership or deduplication', async () => {
+    await service.close();
+    config.unlimitedJobSlots = readWebConfig({ THEOREMOS_WEB_UNLIMITED_JOB_SLOTS: '1' }).unlimitedJobSlots;
+    await startService();
+    const alice = await session();
+    const bob = await session();
+    const body = {
+      providerId: 'sub2api',
+      apiKey: KEY,
+      model: 'deepseek-flash',
+      effort: 'high',
+      environment: 'standard',
+      source: SOURCE,
+      task: 'Prove the target',
+      autoExplain: true,
+      maxTurns: 1,
+      maxRunSeconds: 60,
+      workers: 1,
+      coordination: 'cooperative',
+    };
+    const clients = [...Array<Client>(9).fill(alice), bob];
+    const runs = await Promise.all(
+      clients.map(async client => {
+        const response = await request('/api/runs', client, { body });
+        expect(response.status).toBe(201);
+        const { run } = (await response.json()) as { run: WebRun };
+        expect(run.queue).toBeUndefined();
+        return run;
+      }),
+    );
+    await settle();
+    expect(service.jobs.counts()).toMatchObject({ running: 10, queued: 0 });
+    expect(runner.runs).toHaveLength(10);
+    for (const call of runner.runs) call.finish({ status: 'evaluated_passed', proof: PROOF, report: {} });
+    await settle();
+    expect(service.explanations.counts()).toMatchObject({ running: 10, queued: 0 });
+    expect(runner.explains).toHaveLength(10);
+    const route = `/api/runs/${runs[0]!.id}/explanations`;
+    expect((await request(route, bob)).status).toBe(404);
+    const manual = { target: 'target_thm', language: 'en', apiKey: KEY };
+    expect((await request(route, alice, { body: manual })).status).toBe(201);
+    expect((await request(route, alice, { body: manual })).status).toBe(409);
+    await settle();
+    expect(runner.explains).toHaveLength(11);
+    expect(service.explanations.counts()).toMatchObject({ running: 11, queued: 0 });
+  });
 
   it('automatically generates and serves an audited explanation without a generation request or a static catalog', async () => {
     const alice = await session(),

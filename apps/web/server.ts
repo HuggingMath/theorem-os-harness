@@ -645,7 +645,8 @@ export function createWebService(
         console.error(`[${kind} mail] run ${run.id}: delivery failed`);
       });
   };
-  const explanations = new WebExplanations(runner, storage, webExplanationLimits, owner => {
+  const explanationLimits = { ...webExplanationLimits, unlimitedJobSlots: config.unlimitedJobSlots };
+  const explanations = new WebExplanations(runner, storage, explanationLimits, owner => {
     if (!auth || !quota || !owner.startsWith('account:')) return;
     const account = auth.listAccounts().find(item => item.id === owner.slice(8));
     if (!account) throw new Error('explanation_account_unavailable');
