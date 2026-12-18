@@ -317,10 +317,11 @@ export const webDefaults = Object.freeze({
  * Mathlib smoke run of 2026-10-29: 14 declarations, about 4.5 hours and 10.75 million provider tokens.
  */
 export const webExplanationLimits = Object.freeze({
+  effort: 'low' as const,
   maxRunSeconds: 0,
   maxTotalTokens: 0,
   maxRoundsPerBatch: 0,
-  auditors: 2,
+  auditors: 1,
   concurrency: 1,
   queueLimit: 4,
   perOwner: 2,

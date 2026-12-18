@@ -145,7 +145,7 @@ function prepare(flags: ReadonlyMap<string, string>, directory: string) {
   const policy = informalizationRequestSchema.shape.explanationPolicy.safeParse(
     policyFlag === 'none' ? undefined : policyFlag,
   );
-  if (!policy.success)
+  if (!policy.success || (policy.data && !INFORMALIZATION_EXPLANATION_POLICIES.some(item => item === policy.data)))
     throw new Error('--explanation-policy must be ' + [...INFORMALIZATION_EXPLANATION_POLICIES, 'none'].join(', '));
   const explanationPolicy = policy.data;
   const outlinePolicy = flags.get('outline-policy') ?? INFORMALIZATION_OUTLINE_POLICY;

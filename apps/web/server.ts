@@ -36,7 +36,6 @@ import {
   type WebAccountIdentity,
   type WebAdminOverview,
   type WebContinuation,
-  type WebEffort,
   type WebExplanationLanguage,
   type WebExplanationOverview,
   type WebProvider,
@@ -333,9 +332,6 @@ const paperRequest = paperQuery
     apiKey: conversationMessageSchema.shape.apiKey,
   })
   .strict();
-// Explanation roles accept only these Codex efforts (src/runtime/sub2api.ts).
-const explanationEffort = (effort: WebEffort): 'low' | 'high' | 'max' =>
-  effort === 'low' ? 'low' : effort === 'medium' || effort === 'high' ? 'high' : 'max';
 const gatewayProvider = (provider: WebProvider | undefined) => {
   if (provider?.id !== SUB2API_PROVIDER.id || (provider.harness && provider.harness !== 'codex')) return false;
   const url = new URL(provider.baseUrl);
@@ -595,7 +591,7 @@ export function createWebService(
     return {
       available: true,
       model: run.model,
-      effort: explanationEffort(run.effort),
+      effort: webExplanationLimits.effort,
       key,
       maxRunSeconds: webExplanationLimits.maxRunSeconds,
       maxTotalTokens: webExplanationLimits.maxTotalTokens,
@@ -674,7 +670,7 @@ export function createWebService(
         targets: explanationTargets(run).map(target => target.name),
         language: run.explanationLanguage ?? 'zh',
         model: run.model,
-        effort: explanationEffort(run.effort),
+        effort: webExplanationLimits.effort,
       });
     },
     onStatementReview: (owner, run) => explanations.review(owner, run),

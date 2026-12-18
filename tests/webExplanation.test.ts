@@ -11,7 +11,11 @@ import {
 } from '../apps/web/explanation';
 import { explanationKey, WebExplanations } from '../apps/web/explanations';
 import { informalizationAuditInput, informalizationBatches } from '../src/math/informalization';
-import { informalizationRetryLimit, informalizationWriterInputUnbound } from '../src/solver/informalization';
+import {
+  informalizationRetryLimit,
+  informalizationWriterInputUnbound,
+  informalizationWriterStalled,
+} from '../src/solver/informalization';
 import { explanationStopReason, startGatewayForwarder } from '../apps/web/explanationWorker';
 import { parseExplanationMessage, type WebRunner } from '../apps/web/runner';
 import type { WebExplanation, WebRun, WorkerExplanationInput, WorkerExplanationMessage } from '../apps/web/shared';
@@ -517,6 +521,8 @@ describe('web explanation jobs', () => {
     [informalizationRetryLimit, 'changed'],
     [informalizationWriterInputUnbound, 'same'],
     [informalizationWriterInputUnbound, 'changed'],
+    [informalizationWriterStalled, 'same'],
+    [informalizationWriterStalled, 'changed'],
   ] as const)(
     'releases the slot after %s and checks private work on retry with the %s gateway',
     async (reason, configuration) => {
@@ -609,7 +615,7 @@ describe('web explanation jobs', () => {
       environment: 'standard',
       apiKey: 'sk-explain-test-key',
       provider,
-      auditors: 2,
+      auditors: 1,
       maxRoundsPerBatch: 0,
       maxRunSeconds: 0,
       maxTotalTokens: 0,
