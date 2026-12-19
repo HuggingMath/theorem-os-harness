@@ -138,6 +138,20 @@ function replaceMathTextDurable(file: string, contents: string, mode: MathTextFi
   return identity;
 }
 
+export function mathStorageFailure(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return;
+  const { code, syscall } = error as NodeJS.ErrnoException;
+  if ((code === 'ENOSPC' || code === 'EDQUOT') && syscall !== 'watch') return 'math_workspace_full';
+  if (code === 'EIO' || code === 'EROFS' || code === 'EFBIG') return 'math_persistence_failed';
+  if (
+    code &&
+    ['EACCES', 'EPERM', 'EMFILE', 'ENFILE', 'ENOENT'].includes(code) &&
+    syscall &&
+    /^(?:open|write|pwrite|fsync|fdatasync|fchmod|rename|mkdir|copyfile|close|unlink)$/u.test(syscall)
+  )
+    return 'math_persistence_failed';
+}
+
 function commitMathText(file: string, contents: string, mode: MathTextFileMode): string {
   const temporary = `${file}.${crypto.randomUUID()}.tmp`;
   const descriptor = fs.openSync(
@@ -146,14 +160,20 @@ function commitMathText(file: string, contents: string, mode: MathTextFileMode):
     0o600,
   );
   try {
-    fs.writeFileSync(descriptor, contents, 'utf8');
-    fs.fchmodSync(descriptor, mode);
-    fs.fsyncSync(descriptor);
-  } finally {
-    fs.closeSync(descriptor);
+    try {
+      fs.writeFileSync(descriptor, contents, 'utf8');
+      fs.fchmodSync(descriptor, mode);
+      fs.fsyncSync(descriptor);
+    } finally {
+      fs.closeSync(descriptor);
+    }
+    fs.renameSync(temporary, file);
+  } catch (error) {
+    try {
+      fs.unlinkSync(temporary);
+    } catch {}
+    throw error;
   }
-  // On failure retain the temporary file as diagnostic evidence, not a successful commit.
-  fs.renameSync(temporary, file);
   syncMathDirectory(path.dirname(file));
   return mathFileIdentity(fs.lstatSync(file, { bigint: true }));
 }

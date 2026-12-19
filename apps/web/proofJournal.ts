@@ -4,7 +4,13 @@ import type { WorkerMessage } from './shared';
 import { standaloneObservationFrame, type WorkerObservationFrame } from './observationSources';
 
 export const webProofJournalDirectory = '/var/theoremos-proof';
-export const webProofJournalFiles = ['transitions.json', 'observation.json', 'artifact.json', 'terminal.json'] as const;
+export const webProofJournalFiles = [
+  'transitions.json',
+  'observation.json',
+  'recovery.json',
+  'artifact.json',
+  'terminal.json',
+] as const;
 
 /** Keep the latest public evidence on disk even when no process is reading stdout. */
 export function webProofMessageSink(
@@ -34,6 +40,9 @@ export function webProofMessageSink(
           break;
         case 'observation':
           file = 'observation.json';
+          break;
+        case 'recovery':
+          file = 'recovery.json';
           break;
         case 'artifact':
           file = 'artifact.json';

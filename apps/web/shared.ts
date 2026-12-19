@@ -600,6 +600,8 @@ export type WebRun = {
   };
   /** Host-declared solver attempt; observation sequences continue across library restarts. */
   solverAttempt?: { solverRunId: string; round: number; sequence: number };
+  recoveryPoint?: WebRecoveryPoint;
+  lastResume?: string;
   /** Approval recorded by the first solver, retained when the Web run installs a library and continues. */
   initialPlanApproval?: { solverRunId: string; receipt: WebPlanApproval };
   observation?: WebObservation;
@@ -734,8 +736,11 @@ export type WebProofOutline = {
   omitted: number;
 };
 /** Catalog payloads are opaque on the Web transport; worker/service consumers validate the full knowledge schema. */
+export type WebRecoveryPoint = { digest: string; solverRunId: string; turns: number; sequence: number };
+
 export type WorkerInput = {
   id: string;
+  resume?: { point: WebRecoveryPoint; sequence: number };
   input: WebRunInput;
   provider: WebWorkerProvider;
   knowledgeCatalog?: unknown;
@@ -886,6 +891,7 @@ export const webAgentActionLimits = Object.freeze({
   name: 200,
 });
 export type WorkerMessage =
+  | { type: 'recovery'; point: WebRecoveryPoint }
   | { type: 'progress'; event: string; message: string; details?: WebEventDetails }
   | { type: 'action'; action: WebAgentActionBody }
   | { type: 'artifact'; artifact: WebArtifact }

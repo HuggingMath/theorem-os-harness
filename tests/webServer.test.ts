@@ -1090,6 +1090,36 @@ describe('web HTTP boundary with disposable local servers and no model calls', (
     expect((await request(`/api/runs/${run.id}/archives/${summary.id}`, bob)).status).toBe(404);
   });
 
+  it('admits a single owner-authorized resume without duplicating the run or its observations', async () => {
+    const alice = await session(),
+      bob = await session();
+    const { run } = await (await request('/api/runs', alice, { body: { ...input(), researchMode: 'legacy' } })).json();
+    await tick();
+    const observed = structuredClone(loadWebSample()!.observations[0]);
+    observed.webRunId = run.id;
+    observed.inspection.turns = 1;
+    const point = { digest: 'a'.repeat(64), solverRunId: observed.solverRunId, sequence: observed.sequence, turns: 1 };
+    runner.calls[0].send({ type: 'observation', observation: observed });
+    runner.calls[0].send({ type: 'recovery', point });
+    runner.calls[0].fail(Object.assign(new Error('/private/workspace'), { code: 'ENOSPC' }));
+    await tick();
+    const route = `/api/runs/${run.id}/resume`;
+    const body = { digest: point.digest, apiKey: key };
+    expect((await request(route, bob, { body })).status).toBe(404);
+    expect((await request(route, alice, { body: { ...body, digest: 'b'.repeat(64) } })).status).toBe(409);
+    expect((await request(route, alice, { body: { ...body, model: 'other' } })).status).toBe(400);
+    const responses = await Promise.all([request(route, alice, { body }), request(route, alice, { body })]);
+    expect(responses.map(response => response.status)).toEqual([202, 202]);
+    await tick();
+    expect(runner.calls).toHaveLength(2);
+    expect(runner.calls[1].value).toMatchObject({ id: run.id, resume: { point, sequence: observed.sequence } });
+    runner.calls[1].finish();
+    await tick();
+    const archive = await (await request(`/api/runs/${run.id}/download`, alice)).json();
+    expect(archive.observations).toHaveLength(1);
+    expect(JSON.stringify(archive)).not.toContain(key);
+  });
+
   it('redacts provider failures and exports their archive without inventing a result', async () => {
     const alice = await session();
     const response = await request('/api/runs', alice, { body: input() });
@@ -1102,7 +1132,8 @@ describe('web HTTP boundary with disposable local servers and no model calls', (
     expect(text).not.toContain(key);
     const data = JSON.parse(text);
     expect(data.run.status).toBe('error');
-    expect(data.run.error).toContain('[REDACTED]');
+    expect(data.run.error).not.toContain('Provider refused');
+    expect(data.run.failure).toHaveProperty('kind');
     const download = await request(`/api/runs/${run.id}/download`, alice);
     expect(download.status).toBe(200);
     expect(await download.json()).toMatchObject({
@@ -1156,7 +1187,7 @@ describe('web HTTP boundary with disposable local servers and no model calls', (
         true,
       );
       if (status !== 'completed') expect(archive.run).not.toHaveProperty('result');
-      if (status === 'error') expect(archive.run.error).toBe('Provider failed [REDACTED]');
+      if (status === 'error') expect(JSON.stringify(archive)).not.toContain('Provider failed');
       expect(runner.calls[0].value.input.apiKey).toBe('');
     },
   );

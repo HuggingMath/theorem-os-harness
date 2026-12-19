@@ -1156,7 +1156,8 @@ describe('real collaboration HTTP and job boundaries without model calls', () =>
     expect(isAcceptedRun(current.runs[0])).toBe(false);
     runner.calls[0].send({ type: 'error', message: 'Fixture error received while worker cleanup is pending' });
     current = await changed(alice.cookie, current.etag);
-    expect(current.runs[0].error).toBe('Fixture error received while worker cleanup is pending');
+    expect(current.runs[0].error).toBe('运行未能完成，请检查运行环境和存储服务。');
+    expect(current.runs[0].error).not.toContain('Fixture error received while worker cleanup is pending');
     expect(current.runs[0].result).toEqual(result);
     expect(current.runs[0].status).toBe('running');
     expect(current.runs[0].finishedAt).toBeUndefined();

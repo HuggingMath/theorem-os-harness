@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { proofRecovery } from '../apps/web/proofRecovery';
+import type { WorkerInput } from '../apps/web/shared';
 import type { MathAgentFailureDiagnostic, MathAgentOptions, MathAgentSession } from '../src/runtime/codexSession';
 import type { ModelRequestStopReason } from '../src/runtime/modelRequest';
 import { canonicalMathProblemStatementPayloads } from '../src/math/contracts';
@@ -143,7 +145,7 @@ describe('bounded role session recovery', () => {
     host.prepare.mockReset().mockResolvedValue({ exitCode: 0, timedOut: false, phases: [] });
     host.official.mockReset().mockResolvedValue({ comparison: { status: 'official_verified' } });
     vi.spyOn(console, 'log').mockImplementation(() => {});
-    directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-role-recovery-')));
+    directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'run-')));
     workspace = path.join(directory, 'public');
     output = path.join(directory, 'result.json');
     const project = path.join(workspace, 'generated/p');
@@ -232,6 +234,110 @@ describe('bounded role session recovery', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('resumes an offline solver after removing its entire working directory, without replaying the first turn', async () => {
+    const volume = fs.mkdtempSync(path.join(os.tmpdir(), 'offline-recovery-'));
+    const history = path.join(directory, 'codex/runtime/sessions/rollout-001-thread-1.jsonl');
+    let calls = 0;
+    host.open.mockImplementation(async (options: MathAgentOptions) =>
+      session(options, async (_text, id, _workspace, started) => {
+        started?.(id);
+        calls++;
+        options.onUsage({ totalTokens: calls * 11 });
+        if (calls === 1) {
+          fs.mkdirSync(path.dirname(history), { recursive: true });
+          fs.writeFileSync(history, '{"type":"session_meta","payload":{"id":"thread-1"}}\n{"turn":1}\n');
+          fs.writeFileSync(proof(options), partial);
+          return 'completed';
+        }
+        expect(options.threadId).toBe('thread-1');
+        expect(fs.readFileSync(history, 'utf8').split('\n').filter(Boolean)).toHaveLength(2);
+        expect(fs.readFileSync(proof(options), 'utf8')).toBe(partial);
+        fs.appendFileSync(history, '{"turn":2}\n');
+        fs.writeFileSync(proof(options), completed);
+        return 'completed';
+      }),
+    );
+    try {
+      const limited = args.map((value, index) => (args[index - 1] === '--max-turns' ? '1' : value));
+      expect(await runSolver(limited, directory)).toBe(4);
+      const first = state();
+      expect(first.turns).toBe(1);
+      const request: WorkerInput = {
+        id: 'offline-web',
+        provider: { id: 'offline', name: 'offline', baseUrl: 'https://example.invalid' },
+        input: {
+          apiKey: 'fixture-secret',
+          providerId: 'offline',
+          model: first.model,
+          effort: first.effort,
+          source: original,
+          task: 'Prove the original claim',
+          maxRunSeconds: 0,
+          maxTurns: 0,
+          workers: 1,
+          coordination: 'independent',
+        },
+      };
+      const seed = {
+        workspaceRoot: workspace,
+        taskFile: path.join(directory, 'task.md'),
+        activeProblemPath: path.join(workspace, 'active-problem.json'),
+      };
+      fs.writeFileSync(
+        path.join(directory, 'web-bridge.json'),
+        JSON.stringify({ webRunId: request.id, solverRunId: first.runId, sequence: 1 }),
+      );
+      const recovery = proofRecovery(volume, path.dirname(directory), request);
+      request.resume = { point: recovery.save(directory, seed, first, 50), sequence: 1 };
+      fs.rmSync(directory, { recursive: true });
+      recovery.restore();
+      expect(await runSolver([...args, '--resume'], directory)).toBe(0);
+      expect(calls).toBe(2);
+      expect(state()).toMatchObject({ runId: first.runId, turns: 2, usage: { totalTokens: 22 } });
+      expect(result().status).toBe('evaluated_passed');
+      expect(fs.readFileSync(history, 'utf8').split('\n').filter(Boolean)).toHaveLength(3);
+    } finally {
+      fs.rmSync(volume, { recursive: true, force: true });
+    }
+  });
+
+  it('stops a long-lived writer and checkpoints before low space can start a second billed turn', async () => {
+    let stopped = false,
+      admitted = 0;
+    const settled: number[] = [];
+    host.open.mockImplementation(async (options: MathAgentOptions) => ({
+      ...session(options, async (_text, id, _workspace, started) => {
+        started?.(id);
+        fs.writeFileSync(proof(options), partial);
+        return 'completed';
+      }),
+      stopForFreeze: async () => ({ status: 'stopped' }),
+      close: async () => {
+        stopped = true;
+      },
+    }));
+    const code = await runSolver(args, directory, undefined, undefined, {
+      onRejected: reason => {
+        throw new Error(reason);
+      },
+      persistence: {
+        release() {},
+        beforeSave() {},
+        beforeDispatch() {
+          if (++admitted > 1) throw new Error('math_workspace_full');
+        },
+        async settled(saved) {
+          expect(stopped).toBe(true);
+          settled.push(saved.turns);
+        },
+      },
+    });
+    expect(code).toBe(1);
+    expect(result()).toMatchObject({ status: 'runtime_error', reason: 'math_workspace_full', turns: 1 });
+    expect(settled).toEqual([1]);
+    expect(host.open).toHaveBeenCalledTimes(1);
   });
 
   it('saves an independent proof verification deadline as a resumable checkpoint', async () => {

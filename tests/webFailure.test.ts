@@ -146,6 +146,23 @@ describe('web failure classification from solver results', () => {
       expect(parseWebFailure(value)).toBeUndefined();
   });
 
+  it('distinguishes structured local write failures from quoted upstream text', () => {
+    for (const code of ['ENOSPC', 'EDQUOT', 'EROFS', 'EIO', 'EACCES']) {
+      const error = Object.assign(new Error('/work/private/key sk-test HTTP 401'), { syscall: 'write', code });
+      const reason = ['ENOSPC', 'EDQUOT'].includes(code) ? 'math_workspace_full' : 'math_persistence_failed';
+      const failure = { kind: 'environment' as const, reason };
+      expect(classifyWebError(error)).toEqual(failure);
+      expect(classifyWebResult({ status: 'runtime_error', reason })).toEqual(failure);
+      expect(failureGuide(run({ status: 'error', failure }))?.detail).toContain(
+        code === 'EDQUOT' || code === 'ENOSPC' ? '容量' : '写入权限',
+      );
+    }
+    expect(classifyWebError(new Error('upstream quoted ENOSPC /work/private/key sk-test'))).toEqual({
+      kind: 'environment',
+    });
+    expect(classifyWebError(new Error('math_model_request_timeout')).kind).toBe('network');
+  });
+
   it('names why an unfinished search stopped from the solver counters and the request limits', () => {
     const input = { maxTurns: 5, maxRunSeconds: 30 };
     expect(webIncompleteReason({ status: 'incomplete', turns: 5, solveWallMs: 12_000 }, input)).toBe(

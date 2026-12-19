@@ -10,7 +10,7 @@ import { confirmHarnessProcessStopped } from '../runtime/harnessProcess';
 import { VerifierFailureError, verifierFailureDiagnostic } from './verifierFailure';
 import { readMathBuildManifest } from '../math/mathBuildManifest';
 import { MathGitError } from '../math/mathGit';
-import { canonicalMathJson, mathDigest, writeMathJsonDurable } from '../math/mathRuntimeIo';
+import { canonicalMathJson, mathDigest, mathStorageFailure, writeMathJsonDurable } from '../math/mathRuntimeIo';
 import { PANTOGRAPH_MANIFEST_ENV } from '../math/pantographSession';
 import type { SolverRunState } from './archive';
 import { commitSolverSources, committedSource, git, pinSolverResearchSkill } from './problem';
@@ -113,6 +113,8 @@ export async function runResearchLead(input: {
   executionBudget?: { remainingMs(): number; setWaiting(waiting: boolean): void };
   softSlice?: SoftSliceSettings;
   onTailStop?: () => void;
+  settled?: () => Promise<void>;
+  beforeDispatch?: () => void;
   save: () => void;
   emit: (event: string, details?: Record<string, unknown>) => void;
 }): Promise<{ worktree: string; check: ProofCheck } | undefined> {
@@ -1247,6 +1249,11 @@ export async function runResearchLead(input: {
       await driveResearch(async step => {
         switch (step) {
           case 'poll':
+            if (input.settled && !session && state.turns && !state.writerProcess && !signal.aborted) {
+              updateUsage();
+              save();
+              await input.settled();
+            }
             return { after: 'poll', aborted: signal.aborted, review: Boolean(nativePlanReview) };
           case 'approve':
             return {
@@ -1290,6 +1297,17 @@ export async function runResearchLead(input: {
             return { after: 'admit', tokens, turns, time: remainingMs > 0 };
           }
           case 'dispatch': {
+            try {
+              input.beforeDispatch?.();
+            } catch (error) {
+              if (session && error instanceof Error && error.message === 'math_workspace_full') {
+                await stopWriter(session);
+                updateUsage();
+                save();
+                await input.settled?.();
+              }
+              throw error;
+            }
             const result = await dispatchTurn();
             if (typeof result !== 'string') dispatchedTurn = result;
             return { after: 'dispatch', outcome: typeof result === 'string' ? result : 'candidate' };
@@ -1311,7 +1329,7 @@ export async function runResearchLead(input: {
           emit('worker_checkpoint', { reason: error.message, key: error.checkpoint.key });
         else if (error instanceof LibraryInstallationRequested) emit('worker_checkpoint', { reason: error.message });
         else {
-          state.error = error instanceof Error ? error.message : 'math_worker_failed';
+          state.error = mathStorageFailure(error) ?? (error instanceof Error ? error.message : 'math_worker_failed');
           const verification =
             verifierFailureDiagnostic(error) ??
             (state.error === 'math_verifier_unavailable'
@@ -1342,6 +1360,8 @@ export async function runResearchLead(input: {
       unreserveTurn();
       updateUsage();
       save();
+      if (liveDraft && !session && !state.writerProcess && !cleanupFailure && !signal.aborted && !winner)
+        await input.settled?.();
     }
     input.signal.throwIfAborted();
     // Quarantine is the actionable failure even if ordinary session cleanup also failed.

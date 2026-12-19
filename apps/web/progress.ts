@@ -153,6 +153,10 @@ const descriptions: Record<string, string> = {
   rejected: '运行请求被拒绝',
 };
 const failureDescriptions: Record<string, string> = {
+  math_workspace_full: '求解工作区空间不足，请检查存储容量后再续跑',
+  math_persistence_failed: '进度写入失败，请检查存储服务和写入权限',
+  math_recovery_invalid: '恢复点与当前任务或历史不匹配，已停止恢复',
+  math_recovery_unavailable: '无法确认恢复点完整或请求已结算，已停止恢复',
   math_total_token_limit: '已达到模型用量门槛，后续调用已停止',
   math_model_usage_unavailable: '模型用量回执不完整，后续调用已停止',
   math_initial_planning_limit: '初始规划已达到限额，正在交接研究任务',

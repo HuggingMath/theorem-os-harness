@@ -281,6 +281,15 @@ main().catch(() => process.exit(1));
       const detached = once(output, 'error');
       sink({ type: 'progress', event: 'ready', message: 'Ready' });
       await detached;
+      const point = {
+        digest: 'a'.repeat(64),
+        solverRunId: '11111111-1111-4111-8111-111111111111',
+        turns: 2,
+        sequence: 4,
+      };
+      sink({ type: 'recovery', point });
+      const packet = JSON.parse(fs.readFileSync(path.join(directory, 'recovery.json'), 'utf8'));
+      expect(parseWorkerMessage(JSON.stringify(packet.messages[0]))).toEqual({ type: 'recovery', point });
       sink({ type: 'result', result: { status: 'incomplete', proof: '', report: { fixture: apiKey } } });
       const saved = fs.readFileSync(path.join(directory, 'terminal.json'), 'utf8');
       expect(JSON.parse(saved)).toMatchObject({

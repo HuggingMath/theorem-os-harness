@@ -1,3 +1,4 @@
+import { mathStorageFailure } from '../../src/math/mathRuntimeIo';
 import { researchFailureCategory, researchFailureReason } from '../../src/solver/modules/search';
 import { webFailureKinds, webFailureReason, type WebFailure, type WebFailureKind } from './shared';
 
@@ -15,6 +16,12 @@ const priority: WebFailureKind[] = [
 const reasonCode = (value: string) => (webFailureReason.test(value) ? value : undefined);
 
 function categoryOf(error: string): WebFailureKind {
+  if (
+    ['math_workspace_full', 'math_persistence_failed', 'math_recovery_invalid', 'math_recovery_unavailable'].includes(
+      error,
+    )
+  )
+    return 'environment';
   const category = researchFailureCategory(error);
   return category && category !== 'proof' && (webFailureKinds as readonly string[]).includes(category)
     ? (category as WebFailureKind)
@@ -35,6 +42,7 @@ export function classifyWebResult(raw: Record<string, unknown>): WebFailure | un
   const status = String(raw.status ?? 'runtime_error'),
     reason = typeof raw.reason === 'string' ? raw.reason : undefined;
   if (!['limit_reached', 'runtime_error', 'incomplete'].includes(status)) return;
+  if (reason === 'math_workspace_full' || reason === 'math_persistence_failed') return failure('environment', reason);
   if (reason === 'math_run_stopped' || reason === 'math_preparation_stopped') return failure('time_limit', reason);
   if (reason === 'math_total_token_limit' || reason === 'math_model_usage_unavailable')
     return failure('budget', reason);
@@ -54,6 +62,14 @@ export function classifyWebResult(raw: Record<string, unknown>): WebFailure | un
 
 /** Classify an exception thrown before the solver wrote a result. */
 export function classifyWebError(error: unknown): WebFailure {
+  const storage = mathStorageFailure(error);
+  if (storage) return failure('environment', storage);
+  if (error instanceof Error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ETIMEDOUT') return failure('network', 'math_model_request_timeout');
+    if (code && ['ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH'].includes(code))
+      return failure('network', 'math_model_request_failed');
+  }
   const message = error instanceof Error ? error.message : String(error);
   if (/^lean_task_/u.test(message)) return failure('source', message);
   const kind = categoryOf(message);

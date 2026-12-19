@@ -402,6 +402,10 @@ const guides: Record<WebFailureKind, FailureGuide> = {
   },
 };
 const reasonDetails: Record<string, string> = {
+  math_workspace_full: t('求解工作区空间不足。请联系管理员检查容量，并确认可用恢复点后再续跑。'),
+  math_persistence_failed: t('进度写入失败。请联系管理员检查存储服务和写入权限，再核对最近保存的进度。'),
+  math_recovery_invalid: t('恢复点与任务或历史不匹配。请核对原任务和运行版本，避免重复运行。'),
+  math_recovery_unavailable: t('无法确认恢复点完整或请求已结算。请先核对最近的进度和用量。'),
   math_model_usage_unavailable: t(
     '服务商没有返回完整的用量回执，为避免超出用量上限，后续调用已停止。已检查的成果保存在报告中。',
   ),

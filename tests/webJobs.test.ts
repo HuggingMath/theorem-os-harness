@@ -220,6 +220,63 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
     expect(run.formalization?.evidenceSha256).toBeUndefined();
   });
 
+  it('resumes only an owned, recorded checkpoint once and continues the existing history', async () => {
+    const { jobs, runner } = setup();
+    const run = jobs.create('owner', input(), provider);
+    await tick();
+    const observed = observation(run.id, 'solver-first', 3);
+    observed.inspection.turns = 1;
+    const point = { digest: 'a'.repeat(64), solverRunId: 'solver-first', turns: 1, sequence: 3 };
+    const first = runner.calls[0];
+    first.send({ type: 'observation', observation: observed });
+    first.send({ type: 'recovery', point: { ...point, solverRunId: 'other' } });
+    expect(run.recoveryPoint).toBeUndefined();
+    first.send({ type: 'recovery', point });
+    first.fail(Object.assign(new Error('private'), { code: 'ENOSPC' }));
+    await tick();
+    expect(run.failure?.reason).toBe('math_workspace_full');
+    expect(() => jobs.resume('other', run.id, point.digest, provider, 'fake-key')).toThrow();
+    expect(() => jobs.resume('owner', run.id, 'wrong', provider, 'fake-key')).toThrow();
+    const resume = () => jobs.resume('owner', run.id, point.digest, provider, 'fake-key');
+    const resumed = resume();
+    expect(resume()).toBe(resumed);
+    await tick();
+    expect(runner.calls).toHaveLength(2);
+    expect(runner.calls[1].input.resume).toEqual({ point, sequence: 3 });
+    expect(resumed.observation?.sequence).toBe(3);
+    runner.calls[1].send({ type: 'observation', observation: observation(run.id, 'solver-first', 1) });
+    expect(resumed.observation?.sequence).toBe(3);
+    runner.calls[1].send({ type: 'observation', observation: observation(run.id, 'solver-first', 4) });
+    runner.calls[1].finish();
+    await tick();
+    expect(resume().observation?.sequence).toBe(4);
+    expect(jobs.list('owner')).toHaveLength(1);
+    expect(runner.calls).toHaveLength(2);
+    expect(JSON.stringify(resumed)).not.toContain('fake-key');
+  });
+
+  it('keeps the last settled receipt when a detached worker exits after the final observation', async () => {
+    const { jobs, runner } = setup();
+    const run = jobs.create('owner', input(), provider);
+    await tick();
+    const observed = observation(run.id, 'solver-first', 5);
+    observed.inspection.turns = 1;
+    const point = { digest: 'b'.repeat(64), solverRunId: 'solver-first', turns: 1, sequence: 4 };
+    runner.calls[0].send({ type: 'observation', observation: observed });
+    runner.calls[0].send({ type: 'recovery', point });
+    runner.calls[0].finish({
+      status: 'limit_reached',
+      proof: '',
+      report: { failure: { kind: 'network', reason: 'math_host_disconnected' } },
+    });
+    await tick();
+    expect(run.recoveryPoint).toEqual(point);
+    jobs.resume('owner', run.id, point.digest, provider, 'offline-key');
+    await tick();
+    expect(runner.calls[1].input.resume).toEqual({ point, sequence: 5 });
+    runner.calls[1].finish();
+  });
+
   it('accepts only host-declared solver transitions and preserves observation history without granting acceptance', async () => {
     const { jobs, runner } = setup(),
       run = jobs.create('owner', input(), provider);
@@ -1056,7 +1113,7 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
       }
       await tick();
       expect(run.status).toBe('error');
-      expect(run.error).toContain('[REDACTED]');
+      expect(run.error).not.toContain('Request failed with');
       expect(JSON.stringify(run)).not.toContain(key);
       expect(runner.calls[0].input.input.apiKey).toBe('');
     },

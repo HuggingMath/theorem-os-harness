@@ -14,6 +14,7 @@ import {
   withMathRuntimeLease,
   writeMathJsonDurable,
   type MathLease,
+  mathStorageFailure,
 } from '../math/mathRuntimeIo';
 import {
   projectMathematicsRuntimeEnvironment,
@@ -114,6 +115,13 @@ function runResultFields(stateFile: string, state: SolverRunState | undefined, c
   };
 }
 
+export type SolverPersistence = {
+  beforeSave(stateFile: string): void;
+  release(): void;
+  settled(state: SolverRunState, executionMs: number): Promise<void>;
+  beforeDispatch(): void;
+};
+
 export async function runSolver(
   args: string[],
   root: string,
@@ -123,10 +131,11 @@ export async function runSolver(
     | 'internal'
     | 'cli'
     | { expectedBuild: { digest: string; mismatch: string }; leanOnly: boolean }
-    | { onRejected: (reason: string) => void } = 'internal',
+    | { onRejected: (reason: string) => void; persistence?: SolverPersistence } = 'internal',
 ): Promise<number> {
   const autoLibrary = typeof launch === 'object' && 'expectedBuild' in launch ? launch : undefined;
   const onRejected = typeof launch === 'object' && 'onRejected' in launch ? launch.onRejected : undefined;
+  const persistence = typeof launch === 'object' && 'onRejected' in launch ? launch.persistence : undefined;
   const entryPoint = typeof launch === 'string' ? launch : 'internal';
   const values = parseRunOptions(args, entryPoint);
   if (values.help) {
@@ -264,7 +273,7 @@ export async function runSolver(
       }),
     );
   const reportRejection = (error: unknown) => {
-    const reason = error instanceof Error ? error.message : 'math_runtime_error';
+    const reason = mathStorageFailure(error) ?? (error instanceof Error ? error.message : 'math_runtime_error');
     emit('rejected', { reason, ...(error instanceof MathGitError ? { git: error.diagnostic } : {}) });
     onRejected?.(reason);
   };
@@ -642,6 +651,7 @@ export async function runSolver(
       state.tokenBudget = buildTokenBudget(maxTotalTokens, [state], state.tokenBudget?.enforcement);
       const save = () => {
         lease.assertOwned();
+        persistence?.beforeSave(stateFile);
         writeSolverRunState(stateFile, state);
       };
       const sourceProject = path.join(workspace, problem.projectRelative);
@@ -875,6 +885,10 @@ export async function runSolver(
             maxTurnMs,
             maxTotalTokens,
             proofTimeoutMs,
+            ...(persistence && {
+              settled: () => persistence.settled(state, clock.executionMs()),
+              beforeDispatch: persistence.beforeDispatch,
+            }),
             onTailStop: () => {
               tailStopped = true;
             },
@@ -948,6 +962,7 @@ export async function runSolver(
       return code;
     } catch (error) {
       // Cleanup remains under the run lock; preserve the execution error if cleanup also fails.
+      persistence?.release();
       try {
         await disposeProofEnvironment();
       } catch {
@@ -964,7 +979,7 @@ export async function runSolver(
       const stopped = controller.signal.aborted;
       const limited = stopped || checkpoint;
       const status = limited ? 'limit_reached' : libraryRequest ? 'library_requested' : 'runtime_error';
-      const errorReason = error instanceof Error ? error.message : 'math_runtime_error';
+      const errorReason = mathStorageFailure(error) ?? (error instanceof Error ? error.message : 'math_runtime_error');
       if (ownedState) {
         // A zero-turn continuation can retry any preparation step, including
         // snapshot distribution and startup-only output after the seed handoff.

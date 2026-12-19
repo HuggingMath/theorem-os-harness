@@ -51,10 +51,12 @@ import {
 import { mathDigest, readMathText } from '../../src/math/mathRuntimeIo';
 import { webProofJournalDirectory, webProofJournalFiles } from './proofJournal';
 import { askProvider } from './explain';
+import { proofWorkspaceBytes } from './proofWorkspace';
 import { webWorkerDisconnectGraceMs, webWorkerHeartbeatMs, webWorkerShutdownMs } from './workerDisconnect';
 import { hydrateObservation, maxWorkerObservationBytes, type CompactWebObservation } from './observationSources';
 
 export type WebRunner = {
+  discardRecovery?(id: string): Promise<void>;
   readiness(): Promise<{
     ready: boolean;
     message: string;
@@ -214,6 +216,19 @@ const libraryRestartSchema = z
   })
   .strict();
 const workerMessageSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('recovery'),
+      point: z
+        .object({
+          digest: z.string().regex(/^[a-f0-9]{64}$/u),
+          solverRunId: z.string().uuid(),
+          turns: z.number().int().positive().safe(),
+          sequence: z.number().int().positive().safe(),
+        })
+        .strict(),
+    })
+    .strict(),
   libraryRestartSchema.extend({ type: z.literal('library_restart') }),
   z
     .object({
@@ -536,6 +551,7 @@ export class DockerWebRunner implements WebRunner {
     at: number;
     result: Awaited<ReturnType<WebRunner['readiness']>>;
     workerControl: boolean;
+    recovery: boolean;
     imageId?: string;
   };
   private active = new Set<string>();
@@ -928,13 +944,13 @@ export class DockerWebRunner implements WebRunner {
         'image',
         'inspect',
         '--format',
-        '{{index .Config.Labels "org.theoremos.team-profile-preferences"}}|{{index .Config.Labels "org.theoremos.team-expert-cards"}}|{{index .Config.Labels "org.theoremos.worker-control"}}|{{index .Config.Labels "org.theoremos.native-team-workflow"}}|{{.Id}}',
+        '{{index .Config.Labels "org.theoremos.team-profile-preferences"}}|{{index .Config.Labels "org.theoremos.team-expert-cards"}}|{{index .Config.Labels "org.theoremos.worker-control"}}|{{index .Config.Labels "org.theoremos.native-team-workflow"}}|{{.Id}}|{{index .Config.Labels "org.theoremos.proof-recovery"}}',
         this.config.workerImage,
       ],
       { timeout: 5_000, maxBuffer: 4096 },
     ).catch(() => undefined);
     const ready = Boolean(metadata);
-    const [preferences, expertCards, workerControl, workflow, id] = metadata?.stdout.trim().split('|') ?? [];
+    const [preferences, expertCards, workerControl, workflow, id, recovery] = metadata?.stdout.trim().split('|') ?? [];
     const imageId = /^sha256:[a-f0-9]{64}$/u.test(id ?? '') ? id : undefined;
     const nativeTeam = workflow === 'v2' && Boolean(imageId);
     const result = {
@@ -944,8 +960,18 @@ export class DockerWebRunner implements WebRunner {
       nativeTeamExpertCards: nativeTeam && expertCards === 'v1',
       message: ready ? '运行环境就绪' : '运行镜像尚未就绪，请先构建 theorem-os-worker 镜像。',
     };
-    this.cached = { at: Date.now(), result, workerControl: workerControl === 'v1', imageId };
+    this.cached = {
+      at: Date.now(),
+      result,
+      workerControl: workerControl === 'v1',
+      recovery: recovery === 'v1',
+      imageId,
+    };
     return result;
+  }
+
+  async discardRecovery(id: string) {
+    await execute('docker', ['volume', 'rm', `theoremos-recovery-${id}`], { timeout: 15000 });
   }
 
   async run(input: WorkerInput, onMessage: (message: WorkerMessage) => void, signal: AbortSignal): Promise<void> {
@@ -961,6 +987,10 @@ export class DockerWebRunner implements WebRunner {
       workerImage = capability.imageId;
       signal.throwIfAborted();
     }
+    if (input.resume || (!this.cached && /^[a-f0-9-]{36}$/u.test(input.id))) await this.readiness();
+    const durable = this.cached?.recovery && this.cached.imageId && /^[a-f0-9-]{36}$/u.test(input.id);
+    if (input.resume && !durable) throw new Error('math_recovery_unavailable');
+    if (durable) workerImage = this.cached!.imageId!;
     const name = `theoremos-web-${input.id}`;
     const environment = input.input.environment ?? 'standard';
     const mathlib = environment === 'mathlib';
@@ -993,7 +1023,7 @@ export class DockerWebRunner implements WebRunner {
       `--memory-swap=${memory}`,
       '--pids-limit=256',
       '--tmpfs',
-      '/work:rw,nosuid,nodev,size=536870912,uid=10001,gid=10001,mode=0700',
+      `/work:rw,nosuid,nodev,size=${proofWorkspaceBytes(mathlib)},uid=10001,gid=10001,mode=0700`,
       '--tmpfs',
       '/tmp:rw,exec,nosuid,nodev,size=134217728,mode=1777',
       '--ulimit',
@@ -1002,6 +1032,14 @@ export class DockerWebRunner implements WebRunner {
       `type=volume,destination=${webProofJournalDirectory}`,
       '--env',
       `THEOREMOS_WORKER_JOURNAL=${webProofJournalDirectory}`,
+      ...(durable
+        ? [
+            '--mount',
+            `type=volume,source=theoremos-recovery-${input.id},destination=/var/theoremos-recovery`,
+            '--env',
+            'THEOREMOS_WORKER_RECOVERY=/var/theoremos-recovery',
+          ]
+        : []),
       ...(workerControl ? ['--env', 'THEOREMOS_WORKER_CONTROL=1'] : []),
       ...(mathlib
         ? ['--device=/dev/fuse:/dev/fuse:rw', '--mount', 'type=volume,destination=/var/tmp']
@@ -1013,7 +1051,6 @@ export class DockerWebRunner implements WebRunner {
     try {
       await execute('docker', args, { timeout: 30_000, maxBuffer: 8_192 });
     } catch {
-      await remove();
       throw new Error('无法创建隔离运行环境，请检查 Docker 与 worker 镜像。');
     }
     if (signal.aborted) {
