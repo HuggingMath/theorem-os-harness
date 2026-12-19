@@ -197,6 +197,14 @@ export const common: Record<string, string> = {
   运行没有完成: 'The run did not finish',
   '运行在得到验收结果前停止了。报告中保留了已有记录，可以重新运行。':
     'The run stopped before an acceptance result. The report keeps the records so far; you can run again.',
+  '求解工作区空间不足。请联系管理员检查容量，并确认可用恢复点后再续跑。':
+    'The solver workspace is full. Ask an administrator to check capacity and confirm a recovery point before resuming.',
+  '进度写入失败。请联系管理员检查存储服务和写入权限，再核对最近保存的进度。':
+    'Could not save progress. Ask an administrator to check storage and write permissions, then verify the latest saved progress.',
+  '恢复点与任务或历史不匹配。请核对原任务和运行版本，避免重复运行。':
+    'The recovery point does not match this task or its history. Check the original task and runtime version before retrying.',
+  '无法确认恢复点完整或请求已结算。请先核对最近的进度和用量。':
+    'Recovery integrity or request settlement is uncertain. Check recent progress and usage first.',
   '服务商没有返回完整的用量回执，为避免超出用量上限，后续调用已停止。已检查的成果保存在报告中。':
     'The provider did not return a complete usage receipt, so further calls stopped to avoid exceeding the usage cap. Checked results are saved in the report.',
   '{0}的解题预算用完时，还没有得到通过验收的完整证明。已检查的成果保存在报告中，可以提高解题预算后重新运行。':

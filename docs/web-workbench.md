@@ -518,6 +518,14 @@ Web 容器是 Docker supervisor，挂载 Docker socket，有权限创建和删�
 
 公网默认启用邮箱登录；只有显式设置 `THEOREMOS_WEB_AUTH=none` 的自托管实例允许匿名提交。普通 API 每 IP 每分钟最多 600 次，新建会话另限每 IP 每十分钟 30 次；登录页匿名会话池满时回收最旧匿名会话，已登录会话不会被挤出。匿名本地工作台不采用淘汰，因为其会话拥有运行记录。反向代理应正确配置可信的 `THEOREMOS_WEB_CLIENT_IP_HEADER`，不能接受来自任意客户端的伪造头。
 
+### 长任务恢复
+
+证明容器的 `/work` 上限为标准库 1.5 GiB、Mathlib 3 GiB。启动时实际预留容量的 1/32（至多 128 MiB），保存时按状态文件大小及剩余块和 inode 检查余量；不足时释放预留区，停止下一轮派发并保存退出状态。`math_workspace_full` 表示工作区容量或配额不足，`math_persistence_failed` 表示持久化写入故障；网络中断和一般环境错误不据此推断磁盘已满。
+
+具备 `org.theoremos.proof-recovery=v1` 的镜像在独立命名卷中保存已停止写入、无待结算请求的首个库环境的求解状态、Git 工作区及 Codex 线程历史。每个任务最多两代，每代不超过工作区字节上限和 10 万项，未变文件复用；缓存与凭证不用于恢复。卷含私有研究数据，不能当作可下载的 Web 观察档案；成功、取消或删除记录时尝试清理。宿主机应为活跃及失败任务预留持久化容量，清理失败需核查残留卷。
+
+服务重启不会自动调用模型。任务所有者可使用已登录会话、原服务商及 API Key 向 `POST /api/runs/:id/resume` 发送 `{ "digest": "原记录 recoveryPoint.digest", "apiKey": "" }`，空密钥沿用已保存的授权。相同收据重复提交只返回原任务，续跑沿用原轮次、用量和剩余时间。只有原任务、模型、冻结配置、线程、历史和恢复点一致时才可继续；未结算、卷缺失、旧镜像、跨库轮换或观察领先于恢复点时禁止自动回退重放。页面观察、候选代码和恢复点均不代表通过验收。
+
 ### 部署来源
 
 在干净检出中运行 `THEOREMOS_SOURCE_COMMIT=$(git rev-parse HEAD) docker compose -f apps/web/compose.yml build worker web tex`，给三个镜像传入同一提交。三个镜像都带 `org.opencontainers.image.revision` 标签，Web 的 `/healthz` 和前端 `build-info.json` 也记录提交。部署后在同一检出目录运行 `scripts/web-deploy-record.sh <THEOREMOS_WEB_PUBLIC_URL> >> deploys.jsonl`（服务只接受该地址的 Host），一行记录提交、工作区是否干净、web、worker 和 tex 的镜像 ID 与标签、运行中的 Web 容器镜像，以及线上与镜像内 `app.js` 的 SHA-256。`clean` 检查受控变更和未跟踪文件（不含 Git 忽略文件）；false 时该提交不能代表部署内容。构建应核对忽略文件是否进入 Docker 上下文。记录只采样 `app.js`，不覆盖全部静态资源，也不验证实际运行的 worker 容器。回滚使用部署前打的镜像标签，回滚后同样记录一行。

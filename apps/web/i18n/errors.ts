@@ -336,7 +336,10 @@ export const errors: Record<string, string> = {
   '当前运行器未提供人工介入通道。': 'This runner has no channel for interventions.',
   '命令回执身份不匹配。': 'The command receipt does not match.',
   '没有收到运行结果。': 'No run result was received.',
-  '运行失败。': 'The run failed.',
+  '没有匹配的可用恢复点。': 'No matching recovery point is available.',
+  '请核对恢复点和原模型服务。': 'Check the recovery point and original model provider.',
+  '运行未能完成，请检查运行环境和存储服务。': 'The run could not finish. Check the runtime and storage service.',
+  已请求从原任务恢复点续跑: 'Requested to resume the original run from its checkpoint',
   '运行状态未能保存；服务恢复后请重新查看。':
     'The run status could not be saved; check again after the service recovers.',
   '运行标识无效。': 'Invalid run ID.',

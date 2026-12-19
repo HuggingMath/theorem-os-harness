@@ -1690,7 +1690,7 @@ export function createWebService(
         const newWork =
           request.method === 'POST' &&
           (['/api/runs', '/api/formalizations', '/api/precheck'].includes(url.pathname) ||
-            /^\/api\/runs\/[^/]+\/(?:explain|explanations|paper|recap)$/u.test(url.pathname) ||
+            /^\/api\/runs\/[^/]+\/(?:explain|explanations|paper|recap|resume)$/u.test(url.pathname) ||
             /^\/api\/formalizations\/[^/]+\/research$/u.test(url.pathname));
         // Body reads and readiness checks yield. Recheck admission immediately before dispatch so a pending
         // submission cannot start work after logout, suspension, account deletion or maintenance activation.
@@ -2308,6 +2308,19 @@ export function createWebService(
         const run = jobs.get(owner, match[1]);
         if (!run) throw new HttpError(404, '运行不存在或不属于当前会话。');
         const operation = match[2];
+        if (operation === 'resume' && request.method === 'POST') {
+          const body = z
+            .object({ digest: z.string().regex(/^[a-f0-9]{64}$/u), apiKey: formalizationSchema.shape.apiKey })
+            .strict()
+            .safeParse(await readBody());
+          const provider = providersFor(session).find(item => item.id === run.providerId);
+          if (!body.success || !provider) throw new HttpError(400, '请核对恢复点和原模型服务。');
+          const apiKey = body.data.apiKey || heldKey(session, provider);
+          if (!apiKey) throw new HttpError(400, '请填写 API Key。');
+          admitWork();
+          json(response, 202, { run: jobs.resume(owner, run.id, body.data.digest, provider, apiKey) });
+          return;
+        }
         if (operation === 'paper' || operation === 'paper/download' || operation === 'paper/pdf') {
           const creating = operation === 'paper' && request.method === 'POST';
           if (!creating && request.method !== 'GET') throw new HttpError(405, '请求方法不受支持。');
