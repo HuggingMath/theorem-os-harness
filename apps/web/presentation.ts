@@ -232,10 +232,17 @@ export function runProgress(run: WebRun, now = Date.now()) {
     }
     if (run.result?.status.startsWith('evaluated_')) index = 3;
   }
+  // Task snapshots can arrive before the proof-start event. Keep timing tied to recorded events.
+  const hasTaskProgress = run.observation?.inspection.tasks?.some(task =>
+    ['running', 'completed', 'conditional', 'failed'].includes(task.status),
+  );
+  if (run.status === 'running' && index === 1 && hasTaskProgress) {
+    index = 2;
+  }
   const accepted = isAcceptedRun(run);
   const failed = run.status === 'error' || isRejectedRun(run);
   const steps = runStages.map((stage, position) => {
-    const next = starts.slice(position + 1).find(Boolean);
+    const next = starts[position + 1];
     const state: StepState =
       position < index
         ? 'done'
@@ -250,7 +257,11 @@ export function runProgress(run: WebRun, now = Date.now()) {
                 ? 'error'
                 : 'stopped'
             : 'active';
-    const elapsed = position > index ? null : milliseconds(starts[position], next ? Date.parse(next) : end);
+    // A completed step needs its own boundary, even if a later step has a timestamp.
+    const elapsed =
+      position > index || (position < index && !next)
+        ? null
+        : milliseconds(starts[position], next ? Date.parse(next) : end);
     return { ...stage, state, elapsed };
   });
   const phaseLabel =
