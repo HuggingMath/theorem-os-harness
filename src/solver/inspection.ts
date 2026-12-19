@@ -18,6 +18,7 @@ import { planApprovalInspection } from './planApproval';
 import { agentTeamOverview } from './agentTeamViews';
 import { buildAgentTeamContributions, teamContributionsSchema } from './agentTeamContributions';
 import { portfolioUsageRecords } from './portfolioExploration';
+import { failureReport, type FailureReport } from './failureReport';
 
 /** Binds a report to the stored observation; this does not replay or accept its proof evidence. */
 export function runInspectionSnapshot(state: SolverRunState, result?: Record<string, unknown>) {
@@ -231,6 +232,9 @@ function sourceRunInspection(state: SolverRunState, result?: Record<string, unkn
     evidence: 'recorded-not-replayed',
     phase: state.phase,
     recordedOutcome: resultMatches ? result?.status : undefined,
+    ...(resultMatches && result?.status !== 'evaluated_passed' && result?.failureReport
+      ? { failureReport: failureReport.safeParse(result.failureReport).data }
+      : {}),
     evaluator: evaluator
       ? { status: evaluator.status, method: evaluator.method, official: evaluator.official }
       : undefined,
@@ -790,6 +794,35 @@ function renderContributionFlow(flow: ResearchContributionFlow): string {
   return text;
 }
 
+function renderFailureReport({ stop, saved, lastCheck, declarations, researcher }: FailureReport) {
+  const reason = {
+    turns: 'Turn limit reached',
+    time: 'Solving time exhausted',
+    budget: 'Token budget stopped dispatch',
+    tail: 'Research stopped after repeated unchanged checkpoints',
+    interrupted: 'Research interrupted',
+    verification: 'Verification paused at a checkpoint',
+    evaluation: 'Independent evaluation did not pass',
+    runtime: 'Execution error',
+    incomplete: 'Research ended without a complete proof',
+  }[stop];
+  const rows: string[][] = [['Stopped', reason]];
+  if (saved) rows.push(['Saved proof', saved.commit.slice(0, 12) + ' · sorry/admit count ' + saved.holes]);
+  for (const item of declarations) rows.push(['Checked declaration', item.name + ' @ ' + item.commit.slice(0, 12)]);
+  if (lastCheck) {
+    rows.push(['Last candidate check', lastCheck.outcome + ' @ ' + lastCheck.commit.slice(0, 12)]);
+    if (lastCheck.error) rows.push(['First Lean error', lastCheck.error]);
+    if ((lastCheck.occurrences ?? 0) > 1) rows.push(['Matching failure records', String(lastCheck.occurrences)]);
+  }
+  if (!lastCheck || (saved && lastCheck.commit !== saved.commit))
+    rows.push(['Candidate', 'No whole-proof check recorded for this version']);
+  if (researcher?.progress) rows.push(['Reported progress', researcher.progress]);
+  if (researcher?.attempts) rows.push(['Reported attempts', researcher.attempts]);
+  if (researcher?.blocker) rows.push(['Reported blocker', researcher.blocker]);
+  if (researcher?.next) rows.push(['Suggested next step', researcher.next]);
+  return section('Unfinished proof', table(['Evidence', 'Details'], rows));
+}
+
 export function renderRunInspection(report: Inspection): string {
   const skillMode = report.configuration.researchMode === 'skill' && report.configuration.workers === 1;
   let text =
@@ -812,6 +845,7 @@ export function renderRunInspection(report: Inspection): string {
   );
   text += `\nObservation: ${report.snapshot.stateDigest}; result: ${report.snapshot.resultDigest ?? 'absent'}.\n`;
   text += `\n${report.problem.statement}\n\nRun: ${report.runId}\n`;
+  if (report.failureReport) text += renderFailureReport(report.failureReport);
   if (!skillMode) text += `\nPlan version: ${report.planVersion ?? 'not yet planned'}\n`;
   text += section(
     'Model usage',

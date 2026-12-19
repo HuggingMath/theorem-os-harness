@@ -10,6 +10,8 @@ import {
 } from '../apps/web/presentation';
 import { parseWebFailure, type WebRun } from '../apps/web/shared';
 import { webIncompleteReason } from '../apps/web/worker';
+import { summarizeReport } from '../apps/web/report';
+import { proofRecap } from '../apps/web/researchRecap';
 
 const run = (changes: Partial<WebRun> = {}): WebRun => ({
   id: 'run',
@@ -33,6 +35,53 @@ const run = (changes: Partial<WebRun> = {}): WebRun => ({
 });
 
 describe('web failure classification from solver results', () => {
+  it('distinguishes an early stop from an exhausted clock', () => {
+    const value = run({
+      failure: { kind: 'time_limit' },
+      result: {
+        status: 'limit_reached',
+        proof: '',
+        report: {
+          failureReport: { stop: 'tail', declarations: [] },
+        },
+      },
+    });
+    expect(resultDescription(value)).toContain('提前结束');
+    expect(stoppedLabel(value)).not.toContain('时间用完');
+  });
+  it('keeps diagnostic details out of the mathematical recap and omits unrecorded fields', () => {
+    const value = run({
+      result: {
+        status: 'incomplete',
+        proof: '',
+        report: {
+          stopReason: 'math_turn_limit_reached',
+          solver_ready_receipt_valid: false,
+          failureReport: {
+            stop: 'turns',
+            declarations: [],
+            saved: { commit: 'a'.repeat(40), holes: 1 },
+            lastCheck: { commit: 'b'.repeat(40), outcome: 'failed', occurrences: 2 },
+            researcher: { blocker: '缺少非负性条件', next: '先证明非负性' },
+          },
+        },
+      },
+    });
+    expect(summarizeReport(value).checks).toEqual([]);
+    const detail = resultDescription(value);
+    expect(detail).not.toMatch(/sorry|整题检查|bbbbbbbbbbbb|Lean 错误/u);
+    expect(proofRecap(value).map(row => row.label)).toEqual(['数学卡点', '下一步建议']);
+    expect(detail).toContain('缺少非负性条件');
+    expect(detail).toContain('先证明非负性');
+    value.result!.report.researchRecap = {
+      progress: '已完成基例',
+      attempts: '试过归纳',
+      blocker: '缺少界',
+      next: '证明界',
+    };
+    expect(proofRecap(value).map(row => row.text)).toEqual(['已完成基例', '试过归纳', '缺少界', '证明界']);
+    expect(proofRecap({ ...value, status: 'running' })).toEqual([]);
+  });
   it('names the provider failure that stopped every Agent, preferring credentials over its symptoms', () => {
     expect(
       classifyWebResult({

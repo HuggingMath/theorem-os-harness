@@ -1,7 +1,7 @@
 import { queueCounts } from './queueCounts';
 import type { TrajectoryVersionDetail } from './trajectory';
 import type { WebCheckReceipt } from './collaboration';
-import type { WebEffort, WebRun } from './shared';
+import type { RecapFailure, WebEffort, WebRun } from './shared';
 import { withoutCheckMarkers } from './report';
 
 /** One answered question about a failed version, as the browser keeps it and sends it back for a follow-up. */
@@ -90,6 +90,7 @@ export class WebExplainError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly reason: RecapFailure = 'provider',
   ) {
     super(message);
   }
@@ -111,6 +112,8 @@ export type WebExplainCall = {
   instructions?: string;
   effort?: Exclude<WebEffort, 'none'> | null;
   maxAnswer?: number;
+  maxOutputTokens?: number;
+  onStatus?(status: number): void;
   onText?(text: string): void;
 };
 /**
@@ -122,6 +125,7 @@ export async function askProvider(call: WebExplainCall, signal?: AbortSignal): P
   const active =
     signal && timeout ? AbortSignal.any([signal, timeout]) : (signal ?? timeout ?? new AbortController().signal);
   const limit = call.maxAnswer ?? webExplainLimits.answer;
+  let received = false;
   try {
     // Redirects are refused so the key is never sent anywhere but the configured address.
     const response = await fetch(`${call.baseUrl}/responses`, {
@@ -135,6 +139,7 @@ export async function askProvider(call: WebExplainCall, signal?: AbortSignal): P
       },
       body: JSON.stringify({
         model: call.model,
+        ...(call.maxOutputTokens ? { max_output_tokens: call.maxOutputTokens } : {}),
         instructions: call.instructions ?? webExplainInstructions,
         input: call.input,
         ...(call.effort === null ? {} : { reasoning: { effort: call.effort ?? 'low' } }),
@@ -142,18 +147,22 @@ export async function askProvider(call: WebExplainCall, signal?: AbortSignal): P
         store: false,
       }),
     });
+    received = true;
+    call.onStatus?.(response.status);
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       throw new WebExplainError(
         502,
         upstreamStatus[response.status] ?? `模型服务返回错误（HTTP ${response.status}）。`,
+        'http',
       );
     }
     if (!/^text\/event-stream/iu.test(response.headers.get('content-type') ?? '')) {
       const body = (await response.json()) as Record<string, unknown>;
       active.throwIfAborted();
+      if (body.status === 'failed' || body.error) throw new WebExplainError(502, '模型服务没能完成回答。');
       return answerOf(
-        outputText(body.output),
+        outputText(body.output) || (typeof body.output_text === 'string' ? body.output_text : ''),
         body.status === undefined || body.status === 'completed',
         body.usage,
         limit,
@@ -165,8 +174,8 @@ export async function askProvider(call: WebExplainCall, signal?: AbortSignal): P
   } catch (error) {
     if (error instanceof WebExplainError) throw error;
     if (signal?.aborted) throw new WebExplainError(499, '已停止。');
-    if (timeout?.aborted) throw new WebExplainError(504, '模型服务太久没有回答，请稍后再问。');
-    throw new WebExplainError(502, '没能连上模型服务，或它的回答无法读取。');
+    if (timeout?.aborted) throw new WebExplainError(504, '模型服务太久没有回答，请稍后再问。', 'timeout');
+    throw new WebExplainError(502, '没能连上模型服务，或它的回答无法读取。', received ? 'response' : 'network');
   }
 }
 
@@ -223,7 +232,7 @@ async function streamed(
 
 function answerOf(raw: string, finished: boolean, usage: unknown, limit: number): WebExplainAnswer {
   const text = raw.trim();
-  if (!text) throw new WebExplainError(502, '模型服务没有给出回答。');
+  if (!text) throw new WebExplainError(502, '模型服务没有给出回答。', finished ? 'empty' : 'truncated');
   const counted = usageOf(usage),
     cut = text.length > limit || !finished;
   return { answer: text.slice(0, limit), ...(cut ? { truncated: true } : {}), ...(counted ? { usage: counted } : {}) };

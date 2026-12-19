@@ -28,11 +28,13 @@ export function savedProofCanResume(state: SolverRunState, reviewAllowed: boolea
   );
 }
 
-export const originalProofHasHoles = (problem: SolverProblem, worktree: string) =>
-  problem.ownedFiles.some(file => {
+const proofHoles = (problem: SolverProblem, worktree: string) =>
+  problem.ownedFiles.reduce((count, file) => {
     const source = inspectLeanSource(fs.readFileSync(path.join(worktree, problem.projectRelative, file), 'utf8'));
-    return source.sorryCount > 0 || source.admitCount > 0;
-  });
+    return count + source.sorryCount + source.admitCount;
+  }, 0);
+
+export const originalProofHasHoles = (problem: SolverProblem, worktree: string) => proofHoles(problem, worktree) > 0;
 
 /** Stopped-source delivery and recovery for the single Skill writer, without task scheduling. */
 export function createSkillProofLifecycle(input: {
@@ -209,7 +211,9 @@ export function createSkillProofLifecycle(input: {
       throw new Error('math_research_freeze_identity_changed');
     assertMathAgentSkillsCurrent([skill]);
     const commit = commitSolverSources(state.problem, worktree);
-    const wholeProofReady = !originalProofHasHoles(state.problem, worktree);
+    const holes = proofHoles(state.problem, worktree);
+    state.savedProofProgress = { commit, holes };
+    const wholeProofReady = holes === 0;
     if (wholeProofReady) rememberWholeProof(commit);
     // With no declaration submission, journal the proof check and clear the freeze in one write.
     // Declaration processing journals both checkpoints before it starts its own check.

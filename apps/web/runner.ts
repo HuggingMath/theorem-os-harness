@@ -50,6 +50,7 @@ import {
 } from './formalizationTypes';
 import { mathDigest, readMathText } from '../../src/math/mathRuntimeIo';
 import { webProofJournalDirectory, webProofJournalFiles } from './proofJournal';
+import { askProvider } from './explain';
 import { webWorkerDisconnectGraceMs, webWorkerHeartbeatMs, webWorkerShutdownMs } from './workerDisconnect';
 import { hydrateObservation, maxWorkerObservationBytes, type CompactWebObservation } from './observationSources';
 
@@ -62,6 +63,8 @@ export type WebRunner = {
     nativeTeamExpertCards?: boolean;
   }>;
   run(input: WorkerInput, onMessage: (message: WorkerMessage) => void, signal: AbortSignal): Promise<void>;
+  /** Separate one-turn Responses request, outside the solver container. */
+  analyzeFailure?: typeof askProvider;
   command?(id: string, command: WebCommand): Promise<WebCommandResult>;
   /** Compiles a statement on its own, without a model or a workspace; absent when the service cannot. */
   check?: WebPrecheckRunner;
@@ -528,6 +531,7 @@ function readPaperPdf(output: string): WebPaperCompileOutput {
 }
 
 export class DockerWebRunner implements WebRunner {
+  readonly analyzeFailure = askProvider;
   private cached?: {
     at: number;
     result: Awaited<ReturnType<WebRunner['readiness']>>;

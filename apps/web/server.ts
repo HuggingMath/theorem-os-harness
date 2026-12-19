@@ -157,6 +157,7 @@ const inputSchema = z
     workers: z.number().int().min(1).max(webLimits.maxWorkers).default(1),
     coordination: z.enum(['cooperative', 'independent']).default('independent'),
     autoExplain: z.boolean().optional(),
+    autoRecap: z.boolean().optional(),
     explanationLanguage: z.enum(['zh', 'en']).optional(),
     researchMode: z.enum(['legacy', 'skill']).optional(),
     skillLoading: z.enum(['native', 'file']).optional(),
@@ -1689,7 +1690,7 @@ export function createWebService(
         const newWork =
           request.method === 'POST' &&
           (['/api/runs', '/api/formalizations', '/api/precheck'].includes(url.pathname) ||
-            /^\/api\/runs\/[^/]+\/(?:explain|explanations|paper)$/u.test(url.pathname) ||
+            /^\/api\/runs\/[^/]+\/(?:explain|explanations|paper|recap)$/u.test(url.pathname) ||
             /^\/api\/formalizations\/[^/]+\/research$/u.test(url.pathname));
         // Body reads and readiness checks yield. Recheck admission immediately before dispatch so a pending
         // submission cannot start work after logout, suspension, account deletion or maintenance activation.
@@ -2478,6 +2479,21 @@ export function createWebService(
           );
           if (!version) throw new HttpError(404, '这个版本没有记录或已超出保留范围。');
           json(response, 200, { version });
+          return;
+        }
+        if (operation === 'recap' && request.method === 'POST') {
+          const parsed = z
+            .object({ apiKey: explainSchema.shape.apiKey, updatedAt: z.string().datetime() })
+            .strict()
+            .safeParse(await readBody());
+          if (!parsed.success) throw new HttpError(400, '请检查运行版本与 API Key。');
+          admitWork();
+          const provider = providersFor(session).find(item => item.id === run.providerId);
+          if (!provider) throw new HttpError(409, '这次运行的模型服务已不在配置中。');
+          const apiKey = parsed.data.apiKey || heldKey(session, provider);
+          if (!apiKey) throw new HttpError(400, '请填写 API Key。');
+          jobs.retryRecap(owner, run.id, provider, apiKey, parsed.data.updatedAt);
+          json(response, 202, { run });
           return;
         }
         if (operation === 'explain' && request.method === 'POST') {
