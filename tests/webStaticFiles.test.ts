@@ -45,6 +45,61 @@ const get = (name: string, headers: Record<string, string> = {}, method = 'GET')
   });
 
 describe('static workbench files', () => {
+  it.each([
+    { login: 'login.html', lang: 'zh', lean: '' },
+    { login: 'login.en.html', lang: 'en', lean: '&communityLean=1' },
+  ])('preserves the community version across legal pages in $lang', async ({ login, lang, lean }) => {
+    const suffix = lang === 'en' ? '.en.html' : '.html';
+    const query = `communityProblem=res_0607bc5d24d83c663d6abe16&communityVersion=1${lean}&lang=${lang}`;
+    const escaped = query.replaceAll('&', '&amp;');
+    for (const page of ['terms', 'privacy']) {
+      const href = `${page}.html${lang === 'en' ? '?lang=en' : ''}`;
+      fs.writeFileSync(path.join(directory, login), `<a href="${href}" data-en-href="${page}.html?lang=en">`);
+      const loginPage = await get(`${login}?${query}&unused=discard`);
+      expect(loginPage.body.toString()).toContain(`href="${page}.html?${escaped}"`);
+      expect(loginPage.body.toString()).toContain(
+        `data-en-href="${page}.html?${escaped.replace(/lang=zh$/, 'lang=en')}"`,
+      );
+      const doc = page + suffix;
+      fs.writeFileSync(path.join(directory, doc), '<a href="./">Workbench</a><a href="privacy.html">Privacy</a>');
+      const legal = await get(`${doc}?${query}`);
+      expect(legal.body.toString()).toContain(`href="./?${escaped}"`);
+      if (page === 'terms') expect(legal.body.toString()).toContain(`href="privacy.html?${escaped}"`);
+      expect((await get(doc)).body.toString()).toContain('href="./"');
+    }
+  });
+
+  it('keeps the requested statement or Lean revision through login and the guide before scripts run', async () => {
+    const id = 'res_0123456789abcdef01234567';
+    const login =
+      '<a href="https://huggingmath.com/" data-community-return>HuggingMath</a><a href="guide.html" data-guide>Guide</a>';
+    fs.writeFileSync(path.join(directory, 'login.html'), login);
+    fs.writeFileSync(path.join(directory, 'guide.html'), '<a class="button" href="./" data-workbench>Open</a>');
+    const plain = await get('login.html');
+    for (const [suffix, target] of [
+      ['&lang=en', 'files?preview=statement-v1#preview'],
+      ['&communityLean=3&lang=zh', 'formalizations/3'],
+    ] as const) {
+      const query = '?communityProblem=' + id + '&communityVersion=1' + suffix;
+      const escaped = query.replaceAll('&', '&amp;');
+      const page = await get('login.html' + query + '&other=discard', {
+        'If-None-Match': plain.headers.etag!,
+        'Accept-Encoding': 'br',
+      });
+      expect(page.status).toBe(200);
+      expect(page.headers['cache-control']).toBe('private, no-store');
+      expect(page.body.toString()).toContain('href="https://huggingmath.com/problems/' + id + '/' + target + '"');
+      expect(page.body.toString()).toContain('href="guide.html' + escaped + '"');
+      const guide = await get('guide.html' + query);
+      expect(guide.body.toString()).toContain('href="./' + escaped + '"');
+      const head = await get('login.html' + query, {}, 'HEAD');
+      expect(head.body.length).toBe(0);
+      expect(Number(head.headers['content-length'])).toBe(page.body.length);
+    }
+    expect((await get('login.html?communityProblem=' + id + '&communityVersion=0')).body.toString()).toBe(login);
+    expect((await get('login.html')).body.toString()).toBe(login);
+  });
+
   it('picks br before gzip and honours q=0', () => {
     expect(acceptedEncoding('gzip, deflate, br')).toBe('br');
     expect(acceptedEncoding('gzip;q=1.0, br;q=0')).toBe('gzip');
