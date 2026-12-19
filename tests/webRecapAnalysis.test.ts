@@ -20,6 +20,7 @@ const input: WebRunInput = {
   maxRunSeconds: 30,
   maxTurns: 2,
   researchMode: 'skill',
+  autoRecap: true,
 };
 const notes = { progress: '基例成立', attempts: '试过归纳', blocker: '缺少界', next: '证明辅助引理' };
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -59,6 +60,22 @@ function setup(analyzeFailure: WebRunner['analyzeFailure'], status = 'limit_reac
 }
 
 describe('background research recap', () => {
+  it('leaves older runs with automatic explanations enabled free of extra recap calls', async () => {
+    const analyze = vi.fn(async () => ({ answer: JSON.stringify(notes) }));
+    const jobs = setup(analyze);
+    const legacy = { ...input, autoExplain: true };
+    delete legacy.autoRecap;
+    const run = jobs.create('a', legacy, provider);
+    await tick();
+    expect(run.status).toBe('completed');
+    expect(run.recapAnalysis).toBeUndefined();
+    expect(analyze).not.toHaveBeenCalled();
+    jobs.retryRecap('a', run.id, provider, input.apiKey, run.updatedAt);
+    await tick();
+    expect(analyze).toHaveBeenCalledOnce();
+    expect(run.recapAnalysis?.status).toBe('completed');
+  });
+
   it('sends only selected evidence to the same model, releases the solver, and publishes a durable recap', async () => {
     let finish!: (value: Response) => void;
     const fetch = vi.fn(
@@ -70,7 +87,7 @@ describe('background research recap', () => {
     vi.stubGlobal('fetch', fetch);
     const jobs = setup(askProvider);
     const run = jobs.create('a', input, provider);
-    const other = jobs.create('b', { ...input, autoExplain: false }, provider);
+    const other = jobs.create('b', { ...input, autoRecap: false }, provider);
     await tick();
     expect(other.status).toBe('completed');
     expect(jobs.queueState().running).toBe(0);

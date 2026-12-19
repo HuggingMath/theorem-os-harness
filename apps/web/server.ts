@@ -156,6 +156,7 @@ const inputSchema = z
     workers: z.number().int().min(1).max(webLimits.maxWorkers).default(1),
     coordination: z.enum(['cooperative', 'independent']).default('independent'),
     autoExplain: z.boolean().optional(),
+    autoRecap: z.boolean().optional(),
     explanationLanguage: z.enum(['zh', 'en']).optional(),
     researchMode: z.enum(['legacy', 'skill']).optional(),
     skillLoading: z.enum(['native', 'file']).optional(),

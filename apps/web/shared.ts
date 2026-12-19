@@ -125,8 +125,10 @@ export type WebRunInput = {
   maxTotalTokens?: number;
   workers: number;
   coordination: WebCoordination;
-  /** Automatic explanations after acceptance or one independent recap on failure. Enabled by default. */
+  /** Generate audited explanations after acceptance; omitted means enabled for new runs. */
   autoExplain?: boolean;
+  /** Explicitly request one separate model call outside the solver budget after an unfinished proof. */
+  autoRecap?: boolean;
   explanationLanguage?: WebExplanationLanguage;
   /** Omitted on older runs: retain the existing research engine. */
   researchMode?: WebResearchMode;
@@ -241,6 +243,7 @@ export type WebRun = {
   workers: number;
   coordination: WebCoordination;
   autoExplain?: boolean;
+  autoRecap?: boolean;
   explanationLanguage?: WebExplanationLanguage;
   researchMode?: WebResearchMode;
   skillLoading?: WebSkillLoading;

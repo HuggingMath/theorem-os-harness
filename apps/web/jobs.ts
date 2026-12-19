@@ -1059,7 +1059,7 @@ export class WebJobs {
         this.runner.analyzeFailure &&
         key &&
         this.jobs.get(job.run.id) === job &&
-        job.run.autoExplain !== false &&
+        job.run.autoRecap === true &&
         !job.run.recapAnalysis &&
         eligibleForRecap(job.run)
       ) {
