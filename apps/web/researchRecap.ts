@@ -1,6 +1,6 @@
 import { failureReport, researchNotes } from '../../src/solver/failureReport';
 import type { WebRun } from './shared';
-import { t } from './i18n';
+import { locale, t } from './i18n';
 
 export function proofRecap(run: WebRun) {
   if (run.status === 'queued' || run.status === 'running' || run.result?.status === 'evaluated_passed') return [];
@@ -10,9 +10,9 @@ export function proofRecap(run: WebRun) {
     failureReport.safeParse(report?.failureReport).data?.researcher;
   const rows = [
     { key: 'progress', label: t('研究进展'), text: notes?.progress },
-    { key: 'attempts', label: t('尝试方法'), text: notes?.attempts },
-    { key: 'blocker', label: t('数学卡点'), text: notes?.blocker },
-    { key: 'next', label: t('下一步建议'), text: notes?.next },
+    { key: 'attempts', label: locale === 'en' ? 'Approaches tried' : '尝试方法', text: notes?.attempts },
+    { key: 'blocker', label: locale === 'en' ? 'Mathematical obstacle' : '数学卡点', text: notes?.blocker },
+    { key: 'next', label: locale === 'en' ? 'Suggested next step' : '下一步建议', text: notes?.next },
   ];
   return rows.filter(row => row.text);
 }
