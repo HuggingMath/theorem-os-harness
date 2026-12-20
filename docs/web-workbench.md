@@ -526,6 +526,8 @@ Web 容器是 Docker supervisor，挂载 Docker socket，有权限创建和删�
 
 服务重启不会自动调用模型。任务所有者可使用已登录会话、原服务商及 API Key 向 `POST /api/runs/:id/resume` 发送 `{ "digest": "原记录 recoveryPoint.digest", "apiKey": "" }`，空密钥沿用已保存的授权。相同收据重复提交只返回原任务，续跑沿用原轮次、用量和剩余时间。只有原任务、模型、冻结配置、线程、历史和恢复点一致时才可继续；未结算、卷缺失、旧镜像、跨库轮换或观察领先于恢复点时禁止自动回退重放。页面观察、候选代码和恢复点均不代表通过验收。
 
+模型回合失败时，只有已结算的瞬时故障才走原有的有界重试。`math_model_turn_failed` 不代表特定故障原因，也不会自动重放；停止写入并确认结算后，系统尝试保存这一轮。只有报告、观察与恢复点轮次相同才允许从该点续跑。`math_model_turn_unconfirmed` 表示无法确认请求执行或计费，即使没有设置用量上限也会停止派发；应先核对服务商用量，不得用较早的恢复点回退重放。
+
 ### 部署来源
 
 在干净检出中运行 `THEOREMOS_SOURCE_COMMIT=$(git rev-parse HEAD) docker compose -f apps/web/compose.yml build worker web tex`，给三个镜像传入同一提交。三个镜像都带 `org.opencontainers.image.revision` 标签，Web 的 `/healthz` 和前端 `build-info.json` 也记录提交。部署后在同一检出目录运行 `scripts/web-deploy-record.sh <THEOREMOS_WEB_PUBLIC_URL> >> deploys.jsonl`（服务只接受该地址的 Host），一行记录提交、工作区是否干净、web、worker 和 tex 的镜像 ID 与标签、运行中的 Web 容器镜像，以及线上与镜像内 `app.js` 的 SHA-256。`clean` 检查受控变更和未跟踪文件（不含 Git 忽略文件）；false 时该提交不能代表部署内容。构建应核对忽略文件是否进入 Docker 上下文。记录只采样 `app.js`，不覆盖全部静态资源，也不验证实际运行的 worker 容器。回滚使用部署前打的镜像标签，回滚后同样记录一行。

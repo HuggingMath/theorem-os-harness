@@ -130,6 +130,18 @@ describe('web failure classification from solver results', () => {
     expect(classifyWebError(new Error('ENOSPC: no space left on device'))).toEqual({ kind: 'environment' });
   });
 
+  it.each(['math_model_turn_failed', 'math_model_turn_unconfirmed'])(
+    'explains %s without inviting a replay',
+    reason => {
+      const failure = classifyWebResult({ status: 'runtime_error', reason, workers: [{ error: 'private /home/key' }] });
+      expect(failure).toEqual({ kind: 'protocol', reason });
+      const guide = failureGuide(run({ status: 'error', failure }));
+      expect(guide?.detail).toContain(reason);
+      expect(guide?.detail).toContain(reason.endsWith('unconfirmed') ? '不要重复提交' : '没有可用恢复点');
+      expect(guide?.actions.map(action => action.id)).not.toContain('retry');
+    },
+  );
+
   it('accepts only the worker-produced shape', () => {
     expect(parseWebFailure({ kind: 'network', reason: 'math_model_request_timeout' })).toEqual({
       kind: 'network',

@@ -168,6 +168,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       const structured = {
         'public-failure': process.env.THEOREM_OS_FIXTURE_PUBLIC_FAILURE_ERROR
           ? JSON.parse(process.env.THEOREM_OS_FIXTURE_PUBLIC_FAILURE_ERROR) : undefined,
+        'notification-only': { message: 'math_private /path/to/key' },
         'structured-unauthorized': { message: 'private provider diagnostic', codexErrorInfo: 'unauthorized', additionalDetails: 'private response' },
         'structured-rate-limit': { message: 'private provider diagnostic', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 429, body: 'private response' } } },
         'structured-disconnected': { message: 'private provider diagnostic', codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 503 } } },
@@ -181,6 +182,11 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
         'structured-unknown': { message: 'private provider diagnostic', codexErrorInfo: 'private future error code' },
         'structured-multiple': { message: 'private provider diagnostic', codexErrorInfo: { unauthorized: {}, private: {} } },
       }[message];
+      if (message === 'notification-only') {
+        notify('error', { willRetry: false, error: { codexErrorInfo: 'serverOverloaded', message: 'private' } });
+        notify('error', { willRetry: true, error: { codexErrorInfo: 'unauthorized' } });
+        notify('error', { turnId: 'foreign', willRetry: false, error: { codexErrorInfo: 'unauthorized' } });
+      }
       const failed = Boolean(structured) || ['rate-limit', 'late-rate-limit', 'stream-disconnected'].includes(message);
       if (!failed && message !== 'activity' && !message.startsWith('output:'))
         notify('item/completed', { item: { id: 'answer', type: 'agentMessage', text: 'Fixture response.' } });
@@ -1447,6 +1453,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   );
 
   it.each([
+    ['notification-only', { code: 'serverOverloaded' }],
     ['structured-unauthorized', { code: 'unauthorized' }],
     ['structured-rate-limit', { code: 'httpConnectionFailed', httpStatusCode: 429 }],
     ['structured-disconnected', { code: 'responseStreamDisconnected', httpStatusCode: 503 }],
@@ -1463,6 +1470,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     session = await createCodexMathSession(options);
     expect(await session.run(message, 'failed-turn', root, () => {})).toBe('failed');
     expect(session.lastFailureDiagnostic).toEqual(expected);
+    if (message === 'notification-only') expect(session.lastError).toBeUndefined();
     expect(JSON.stringify(session.lastFailureDiagnostic) ?? '').not.toMatch(/private|body|message|additionalDetails/);
     expect(await session.run('proof', 'next-turn', root, () => {})).toBe('completed');
     expect(session.lastFailureDiagnostic).toBeUndefined();

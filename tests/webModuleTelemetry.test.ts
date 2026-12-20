@@ -327,6 +327,19 @@ describe('allowlisted web progress translation', () => {
   });
 
   it('uses fixed failure descriptions and drops malformed details instead of exposing raw logs', () => {
+    expect(
+      translateWebProgress({
+        event: 'turn_failed',
+        turn: 12,
+        reason: 'math_model_turn_failed',
+        diagnostic: { message: 'private' },
+      }),
+    ).toEqual({
+      type: 'progress',
+      event: 'turn_failed',
+      message: '模型回合未完成',
+      details: { turn: 12 },
+    });
     const message = translateWebProgress({
       event: 'turn_failed',
       workerId: '../secret',

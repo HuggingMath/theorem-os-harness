@@ -153,6 +153,8 @@ const descriptions: Record<string, string> = {
   rejected: '运行请求被拒绝',
 };
 const failureDescriptions: Record<string, string> = {
+  math_model_turn_failed: '模型回合未完成',
+  math_model_turn_unconfirmed: '请求执行或计费未确认，已停止派发',
   math_workspace_full: '求解工作区空间不足，请检查存储容量后再续跑',
   math_persistence_failed: '进度写入失败，请检查存储服务和写入权限',
   math_recovery_invalid: '恢复点与当前任务或历史不匹配，已停止恢复',
@@ -175,6 +177,7 @@ const recoveries = new Set(['worker_recovered', 'team_transport_fallback']);
 const fields: Record<string, readonly (keyof WebEventDetails)[]> = {
   turn_started: ['turn'],
   turn_checkpoint: ['turn', 'reason'],
+  turn_failed: ['turn'],
   proof_check_started: ['turn'],
   proof_checked: ['passed', 'reused', 'commit'],
   research_action: ['operation'],

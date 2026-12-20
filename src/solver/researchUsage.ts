@@ -222,7 +222,10 @@ export class ResearchUsage {
     initializeRequestUsageAccounting(research);
     const turn = this.active,
       taskId = turn.taskId;
+    const started = research.requestUsageAccounting!.startedRequests;
     const settle = beginRequestUsage(research, { ...identity, runId: state.runId, sessionId, taskId });
+    if (research.requestUsageAccounting!.startedRequests === started)
+      return { allowed: false, reason: 'math_model_request_stopped' };
     let settled = false;
     changed();
     return {

@@ -45,11 +45,22 @@ type Job = {
   continuation?: WorkerInput['continuation'];
 };
 const terminal = (run: WebRun) => ['completed', 'cancelled', 'error'].includes(run.status);
-const interruptedProof = (run: WebRun) =>
-  run.status === 'error' ||
-  (run.status === 'completed' &&
-    run.result?.status === 'limit_reached' &&
-    run.failure?.reason === 'math_host_disconnected');
+const interruptedProof = (run: WebRun) => {
+  if (run.failure?.reason === 'math_model_turn_unconfirmed') return false;
+  if (run.failure?.reason === 'math_model_turn_failed')
+    return (
+      run.status === 'error' &&
+      !!run.recoveryPoint &&
+      run.result?.report.turns === run.recoveryPoint.turns &&
+      run.observation?.inspection.turns === run.recoveryPoint.turns
+    );
+  return (
+    run.status === 'error' ||
+    (run.status === 'completed' &&
+      run.result?.status === 'limit_reached' &&
+      run.failure?.reason === 'math_host_disconnected')
+  );
+};
 const clean = <T>(value: T, key: string): T =>
   JSON.parse(
     key ? JSON.stringify(value).replaceAll(JSON.stringify(key).slice(1, -1), '[REDACTED]') : JSON.stringify(value),
@@ -1173,7 +1184,8 @@ export class WebJobs {
       job.run.finishedAt ??= new Date().toISOString();
       if (terminal(job.run) && !interruptedProof(job.run)) {
         delete job.run.recoveryPoint;
-        void this.runner.discardRecovery?.(job.run.id).catch(() => {});
+        if (!['math_model_turn_failed', 'math_model_turn_unconfirmed'].includes(job.run.failure?.reason ?? ''))
+          void this.runner.discardRecovery?.(job.run.id).catch(() => {});
       }
       try {
         this.persist(job.run);

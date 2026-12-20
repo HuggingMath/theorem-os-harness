@@ -201,6 +201,13 @@ export const common: Record<string, string> = {
     'The solver workspace is full. Ask an administrator to check capacity and confirm a recovery point before resuming.',
   '进度写入失败。请联系管理员检查存储服务和写入权限，再核对最近保存的进度。':
     'Could not save progress. Ask an administrator to check storage and write permissions, then verify the latest saved progress.',
+  模型回合未完成: 'Model turn did not finish',
+  '请求执行或计费未确认。请先核对服务商用量，不要重复提交。':
+    'Execution or billing is unconfirmed. Check provider usage before submitting again.',
+  '已保存恢复点。请核对报告和用量，再从原任务恢复点续跑。':
+    'A recovery point was saved. Review the report and usage before resuming the original run.',
+  '请核对报告和用量。没有可用恢复点，网页进度不能用于续跑。':
+    'Check the report and usage. No recovery point is available; web progress cannot resume a run.',
   '恢复点与任务或历史不匹配。请核对原任务和运行版本，避免重复运行。':
     'The recovery point does not match this task or its history. Check the original task and runtime version before retrying.',
   '无法确认恢复点完整或请求已结算。请先核对最近的进度和用量。':
