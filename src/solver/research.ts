@@ -40,7 +40,7 @@ import {
   researchFailureDetail,
   researchFailureReason,
 } from './modules/search';
-import { buildTokenBudget, initializeUsageAccounting, modelDispatchAllowed } from './usageBudget';
+import { buildTokenBudget, initializeUsageAccounting, modelDispatchAllowed, settledModelRequests } from './usageBudget';
 import { driveResearch, type DispatchOutcome, type SettlementOutcome } from './researchLoop';
 import { ResearchUsage } from './researchUsage';
 import { inspectKnowledgeUses, type KnowledgeUse } from './knowledgeUsage';
@@ -127,6 +127,7 @@ export async function runResearchLead(input: {
   const worker = { id: workerId, role: 'lead' as const, worktree, ownedFiles: problem.ownedFiles };
   assertActiveResearchState(state);
   assertProofWriterStopped(state);
+  if (state.error === 'math_model_turn_unconfirmed') throw new Error(state.error);
   const skillMode = state.researchMode === 'skill';
   const fullSkillWorkflow = skillMode && state.researchSkillWorkflow === 'full';
   const sessionSkill = state.compactSoloResearch ? undefined : access.researchSkill;
@@ -630,12 +631,18 @@ export async function runResearchLead(input: {
       return dispatchAllowed() ? 'ready' : 'stopped';
     };
     const retryFailedTurn = async (error?: string, diagnostic?: MathAgentFailureDiagnostic): Promise<void> => {
+      const requests = state.requestUsageAccounting;
+      const reason = researchFailureReason(error, diagnostic);
+      const uncertain =
+        (recoverableResearchFailure(reason) || (input.settled && reason === 'math_model_turn_failed')) &&
+        (requests ? !settledModelRequests(requests) : input.settled && state.usageAccounting?.incomplete);
       state.lastFailure = {
         at: Date.now(),
-        reason: researchFailureReason(error, diagnostic),
+        reason: uncertain ? 'math_model_turn_unconfirmed' : reason,
         ...(diagnostic ? { diagnostic: safeFailureDiagnostic(diagnostic) } : {}),
       };
       save();
+      if (uncertain) throw new Error(state.lastFailure.reason);
       if (!dispatchAllowed()) return;
       if (researchFailureReason(error) === 'math_model_context_window_exceeded') {
         const overflow = (state.contextOverflow ??= { maxOptionalContextBytes: 0, failedFreshContextDigests: [] });
@@ -656,7 +663,11 @@ export async function runResearchLead(input: {
       if (!retry) {
         const previous = state.recovery?.phase !== 'recovered' ? state.recovery : undefined;
         const cooldown = retries >= 3 ? planResearchCooldown(error, previous?.cycles ?? 0, budget()) : undefined;
-        if (!cooldown) throw new Error(researchFailureReason(error));
+        if (!cooldown) {
+          if (reason === 'math_model_turn_failed' && !session && !state.writerProcess && !signal.aborted)
+            await input.settled?.();
+          throw new Error(reason);
+        }
         await rotateSession('request');
         const now = Date.now();
         state.recovery = {
@@ -1052,11 +1063,15 @@ export async function runResearchLead(input: {
         (candidate.status !== 'failed' && currentCheckpointNotesDigest()
           ? 'math_context_scheduling_checkpoint'
           : undefined);
-      if (reason) candidate = { ...candidate, status: 'checkpoint' };
+      const pendingFailure =
+        candidate.status === 'failed' &&
+        state.requestUsageAccounting &&
+        !settledModelRequests(state.requestUsageAccounting);
+      if (reason && !pendingFailure) candidate = { ...candidate, status: 'checkpoint' };
       const lastInputTokens = session?.lastInputTokens;
       sessionHasHistory = true;
-      const diagnostic = safeFailureDiagnostic(session?.lastFailureDiagnostic);
-      const turnError = executionError ?? failureDetail(session?.lastError, undefined, diagnostic);
+      const diagnostic = safeFailureDiagnostic(turnSession.lastFailureDiagnostic);
+      const turnError = executionError ?? failureDetail(turnSession.lastError, undefined, diagnostic);
       if (!mayStartProofWork()) {
         // The planner's response never becomes a proof candidate. Stop its process before
         // pausing the execution clock and wait in the host, outside any model turn.
@@ -1152,7 +1167,11 @@ export async function runResearchLead(input: {
         });
       }
       if (turn === 'failed')
-        emit('turn_failed', { reason: researchFailureReason(turnError), ...(diagnostic ? { diagnostic } : {}) });
+        emit('turn_failed', {
+          turn: state.turns,
+          reason: researchFailureReason(turnError),
+          ...(diagnostic ? { diagnostic } : {}),
+        });
       const sourceError = sourceFeedback();
       if (sourceError) {
         consecutiveNoOpResearchTurns = 0;

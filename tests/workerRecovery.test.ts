@@ -236,72 +236,84 @@ describe('bounded role session recovery', () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  it('resumes an offline solver after removing its entire working directory, without replaying the first turn', async () => {
-    const volume = fs.mkdtempSync(path.join(os.tmpdir(), 'offline-recovery-'));
-    const history = path.join(directory, 'codex/runtime/sessions/rollout-001-thread-1.jsonl');
-    let calls = 0;
-    host.open.mockImplementation(async (options: MathAgentOptions) =>
-      session(options, async (_text, id, _workspace, started) => {
-        started?.(id);
-        calls++;
-        options.onUsage({ totalTokens: calls * 11 });
-        if (calls === 1) {
-          fs.mkdirSync(path.dirname(history), { recursive: true });
-          fs.writeFileSync(history, '{"type":"session_meta","payload":{"id":"thread-1"}}\n{"turn":1}\n');
-          fs.writeFileSync(proof(options), partial);
+  it.each(['completed', 'failed'] as const)(
+    'restores a settled %s turn after removing the working directory without replay',
+    async status => {
+      const volume = fs.mkdtempSync(path.join(os.tmpdir(), 'offline-recovery-'));
+      const history = path.join(directory, 'codex/runtime/sessions/rollout-001-thread-1.jsonl');
+      let calls = 0;
+      host.open.mockImplementation(async (options: MathAgentOptions) => ({
+        usageSource: status === 'failed' ? 'upstream-requests' : 'native-thread-totals',
+        ...session(options, async (_text, id, _workspace, started) => {
+          started?.(id);
+          calls++;
+          if (status === 'failed') {
+            const admission = options.requestGate!({ requestId: `offline-${calls}` });
+            if (!admission.allowed) throw new Error(admission.reason);
+            admission.settle({
+              complete: true,
+              outcome: calls === 1 ? 'failed' : 'completed',
+              usage: { inputTokens: 8, outputTokens: 3, totalTokens: 11 },
+            });
+          } else options.onUsage({ totalTokens: calls * 11 });
+          if (calls === 1) {
+            fs.mkdirSync(path.dirname(history), { recursive: true });
+            fs.writeFileSync(history, '{"type":"session_meta","payload":{"id":"thread-1"}}\n{"turn":1}\n');
+            fs.writeFileSync(proof(options), partial);
+            return status;
+          }
+          expect(options.threadId).toBe('thread-1');
+          expect(fs.readFileSync(history, 'utf8').split('\n').filter(Boolean)).toHaveLength(2);
+          expect(fs.readFileSync(proof(options), 'utf8')).toBe(partial);
+          fs.appendFileSync(history, '{"turn":2}\n');
+          fs.writeFileSync(proof(options), completed);
           return 'completed';
-        }
-        expect(options.threadId).toBe('thread-1');
-        expect(fs.readFileSync(history, 'utf8').split('\n').filter(Boolean)).toHaveLength(2);
-        expect(fs.readFileSync(proof(options), 'utf8')).toBe(partial);
-        fs.appendFileSync(history, '{"turn":2}\n');
-        fs.writeFileSync(proof(options), completed);
-        return 'completed';
-      }),
-    );
-    try {
-      const limited = args.map((value, index) => (args[index - 1] === '--max-turns' ? '1' : value));
-      expect(await runSolver(limited, directory)).toBe(4);
-      const first = state();
-      expect(first.turns).toBe(1);
-      const request: WorkerInput = {
-        id: 'offline-web',
-        provider: { id: 'offline', name: 'offline', baseUrl: 'https://example.invalid' },
-        input: {
-          apiKey: 'fixture-secret',
-          providerId: 'offline',
-          model: first.model,
-          effort: first.effort,
-          source: original,
-          task: 'Prove the original claim',
-          maxRunSeconds: 0,
-          maxTurns: 0,
-          workers: 1,
-          coordination: 'independent',
-        },
-      };
-      const seed = {
-        workspaceRoot: workspace,
-        taskFile: path.join(directory, 'task.md'),
-        activeProblemPath: path.join(workspace, 'active-problem.json'),
-      };
-      fs.writeFileSync(
-        path.join(directory, 'web-bridge.json'),
-        JSON.stringify({ webRunId: request.id, solverRunId: first.runId, sequence: 1 }),
-      );
-      const recovery = proofRecovery(volume, path.dirname(directory), request);
-      request.resume = { point: recovery.save(directory, seed, first, 50), sequence: 1 };
-      fs.rmSync(directory, { recursive: true });
-      recovery.restore();
-      expect(await runSolver([...args, '--resume'], directory)).toBe(0);
-      expect(calls).toBe(2);
-      expect(state()).toMatchObject({ runId: first.runId, turns: 2, usage: { totalTokens: 22 } });
-      expect(result().status).toBe('evaluated_passed');
-      expect(fs.readFileSync(history, 'utf8').split('\n').filter(Boolean)).toHaveLength(3);
-    } finally {
-      fs.rmSync(volume, { recursive: true, force: true });
-    }
-  });
+        }),
+      }));
+      try {
+        const limited = args.map((value, index) => (args[index - 1] === '--max-turns' ? '1' : value));
+        expect(await runSolver(limited, directory)).toBe(status === 'failed' ? 1 : 4);
+        const first = state();
+        expect(first.turns).toBe(1);
+        const request: WorkerInput = {
+          id: 'offline-web',
+          provider: { id: 'offline', name: 'offline', baseUrl: 'https://example.invalid' },
+          input: {
+            apiKey: 'fixture-secret',
+            providerId: 'offline',
+            model: first.model,
+            effort: first.effort,
+            source: original,
+            task: 'Prove the original claim',
+            maxRunSeconds: 0,
+            maxTurns: 0,
+            workers: 1,
+            coordination: 'independent',
+          },
+        };
+        const seed = {
+          workspaceRoot: workspace,
+          taskFile: path.join(directory, 'task.md'),
+          activeProblemPath: path.join(workspace, 'active-problem.json'),
+        };
+        fs.writeFileSync(
+          path.join(directory, 'web-bridge.json'),
+          JSON.stringify({ webRunId: request.id, solverRunId: first.runId, sequence: 1 }),
+        );
+        const recovery = proofRecovery(volume, path.dirname(directory), request);
+        request.resume = { point: recovery.save(directory, seed, first, 50), sequence: 1 };
+        fs.rmSync(directory, { recursive: true });
+        recovery.restore();
+        expect(await runSolver([...args, '--resume'], directory)).toBe(0);
+        expect(calls).toBe(2);
+        expect(state()).toMatchObject({ runId: first.runId, turns: 2, usage: { totalTokens: 22 } });
+        expect(result().status).toBe('evaluated_passed');
+        expect(fs.readFileSync(history, 'utf8').split('\n').filter(Boolean)).toHaveLength(3);
+      } finally {
+        fs.rmSync(volume, { recursive: true, force: true });
+      }
+    },
+  );
 
   it('stops a long-lived writer and checkpoints before low space can start a second billed turn', async () => {
     let stopped = false,
@@ -368,6 +380,69 @@ describe('bounded role session recovery', () => {
     expect(host.verify.mock.calls[0]![0].timeoutMs).toBe(1800000);
     expect(host.verify.mock.calls[1]![0].timeoutMs).toBe(3600000);
   });
+
+  it.each(['pending', 'missing', 'unknown', 'failed', 'transient'] as const)(
+    'guards durable model turn recovery with %s request evidence',
+    async outcome => {
+      const snapshots: number[] = [];
+      host.open.mockImplementation(async (options: MathAgentOptions) => ({
+        ...session(
+          options,
+          async (_text, id, _workspace, started) => {
+            started?.(id);
+            const first = host.open.mock.calls.length === 1;
+            const admission = options.requestGate!({ requestId: first ? 'first' : 'next' });
+            if (!admission.allowed) throw new Error(admission.reason);
+            if (!first || outcome !== 'pending') {
+              const receipt = {
+                complete: outcome !== 'missing',
+                outcome: !first
+                  ? ('completed' as const)
+                  : outcome === 'unknown'
+                    ? ('unknown' as const)
+                    : ('failed' as const),
+                usage: { inputTokens: 8, outputTokens: 3, totalTokens: 11 },
+              };
+              admission.settle(receipt);
+              admission.settle(receipt);
+            }
+            fs.writeFileSync(proof(options), first ? partial : completed);
+            return first ? 'failed' : 'completed';
+          },
+          outcome === 'failed' ? 'private opaque response' : 'stream disconnected',
+        ),
+        usageSource: 'upstream-requests',
+      }));
+      await runSolver(args, directory, undefined, undefined, {
+        onRejected: reason => {
+          throw new Error(reason);
+        },
+        persistence: {
+          release() {},
+          beforeSave() {},
+          beforeDispatch() {},
+          async settled(saved) {
+            snapshots.push(saved.turns);
+          },
+        },
+      });
+      expect(host.open).toHaveBeenCalledTimes(outcome === 'transient' ? 2 : 1);
+      expect(JSON.stringify(events())).not.toContain('private opaque');
+      if (outcome === 'transient') {
+        expect(result().status).toBe('evaluated_passed');
+        expect(state().usage.totalTokens).toBe(22);
+      } else if (outcome === 'failed') {
+        expect(result().reason).toBe('math_model_turn_failed');
+        expect(snapshots).toEqual([1]);
+        expect(state().usage.totalTokens).toBe(11);
+      } else {
+        expect(result().reason).toBe('math_model_turn_unconfirmed');
+        expect(snapshots).toEqual([]);
+        expect(await runSolver([...args, '--resume'], directory)).toBe(1);
+        expect(host.open).toHaveBeenCalledOnce();
+      }
+    },
+  );
 
   it('logs only structured authentication metadata and stops without retrying the provider', async () => {
     host.open.mockImplementationOnce(async (options: MathAgentOptions) => ({

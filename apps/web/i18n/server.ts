@@ -121,6 +121,7 @@ export const server: Record<string, string> = {
   '恢复点与当前任务或历史不匹配，已停止恢复': 'Recovery stopped: task or history mismatch.',
   '无法确认恢复点完整或请求已结算，已停止恢复': 'Recovery stopped: integrity or request settlement is uncertain.',
   模型服务连接失败: 'Could not reach the model service',
+  '请求执行或计费未确认，已停止派发': 'Execution or billing unconfirmed; dispatch stopped',
   模型服务请求超时: 'Model service request timed out',
   模型会话连接已中断: 'Model session connection dropped',
   宿主已收到计划修改: 'Host received the plan change',

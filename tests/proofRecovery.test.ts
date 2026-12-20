@@ -40,6 +40,7 @@ describe('private proof recovery volume', () => {
       worktree: path.join(directory, 'result.json.runtime/worktree'),
       phase: 'running',
       turns: 1,
+      usageAccounting: { startedTurns: 1, reportedTurns: 1, pending: false, incomplete: false },
       model: 'fixture',
       effort: 'high',
       taskDigest: 'task',
@@ -137,6 +138,21 @@ describe('private proof recovery volume', () => {
     state.writerStopUnconfirmed = { at: 1, reason: 'offline' };
     expect(save).toThrow('math_recovery_invalid');
     delete state.writerStopUnconfirmed;
+    delete state.usageAccounting;
+    expect(save).toThrow('math_recovery_unavailable');
+    state.requestUsageAccounting = { startedRequests: 1, reportedRequests: 1, incomplete: false, pendingRequests: 0 };
+    expect(save).toThrow('math_recovery_unavailable');
+    state.requestUsageAccounting.receipts = [
+      {
+        requestId: 'opaque',
+        startedAt: 1,
+        settledAt: 2,
+        status: 'reported',
+        outcome: 'unknown',
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+      },
+    ];
+    expect(save).toThrow('math_recovery_unavailable');
     state.requestUsageAccounting = { startedRequests: 1, reportedRequests: 0, incomplete: false, pendingRequests: 1 };
     expect(save).toThrow('math_recovery_unavailable');
     state.requestUsageAccounting = { startedRequests: 1, reportedRequests: 0, incomplete: true, pendingRequests: 0 };

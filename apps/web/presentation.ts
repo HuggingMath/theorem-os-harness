@@ -453,6 +453,16 @@ function preparationGuide(run: WebRun): FailureGuide {
 /** What went wrong and how to recover, for runs that ended without an accepted proof or a rejected candidate. */
 function recoveryGuide(run: WebRun): FailureGuide | undefined {
   if (run.status === 'queued' || run.status === 'running' || run.status === 'cancelled' || isAcceptedRun(run)) return;
+  const reason = run.failure?.reason;
+  if (reason === 'math_model_turn_failed' || reason === 'math_model_turn_unconfirmed') {
+    const detail =
+      reason === 'math_model_turn_unconfirmed'
+        ? t('请求执行或计费未确认。请先核对服务商用量，不要重复提交。')
+        : run.recoveryPoint
+          ? t('已保存恢复点。请核对报告和用量，再从原任务恢复点续跑。')
+          : t('请核对报告和用量。没有可用恢复点，网页进度不能用于续跑。');
+    return { kind: run.failure?.kind, title: t('模型回合未完成'), detail: `${detail} (${reason})`, actions: [report] };
+  }
   const recorded = recordedStop(run);
   if (recorded) return { title: t('没有得到完整证明'), detail: recorded, actions: [report, retry] };
   const kind =

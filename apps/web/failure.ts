@@ -16,6 +16,7 @@ const priority: WebFailureKind[] = [
 const reasonCode = (value: string) => (webFailureReason.test(value) ? value : undefined);
 
 function categoryOf(error: string): WebFailureKind {
+  if (error === 'math_model_turn_failed' || error === 'math_model_turn_unconfirmed') return 'protocol';
   if (
     ['math_workspace_full', 'math_persistence_failed', 'math_recovery_invalid', 'math_recovery_unavailable'].includes(
       error,
@@ -42,6 +43,7 @@ export function classifyWebResult(raw: Record<string, unknown>): WebFailure | un
   const status = String(raw.status ?? 'runtime_error'),
     reason = typeof raw.reason === 'string' ? raw.reason : undefined;
   if (!['limit_reached', 'runtime_error', 'incomplete'].includes(status)) return;
+  if (reason === 'math_model_turn_unconfirmed') return failure('protocol', reason);
   if (reason === 'math_workspace_full' || reason === 'math_persistence_failed') return failure('environment', reason);
   if (reason === 'math_run_stopped' || reason === 'math_preparation_stopped') return failure('time_limit', reason);
   if (reason === 'math_total_token_limit' || reason === 'math_model_usage_unavailable')

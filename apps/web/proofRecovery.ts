@@ -10,6 +10,7 @@ import {
   writeMathJsonDurable,
 } from '../../src/math/mathRuntimeIo';
 import { readSolverRunState, type SolverRunState } from '../../src/solver/archive';
+import { settledModelRequests } from '../../src/solver/usageBudget';
 import type { WebLibraryRound } from './libraryResearch';
 import type { WebRecoveryPoint, WorkerInput } from './shared';
 import { proofWorkspaceBytes } from './proofWorkspace';
@@ -116,11 +117,8 @@ function assertIdentity(state: SolverRunState, manifest: Manifest, request: Work
   const requests = state.requestUsageAccounting,
     turns = state.usageAccounting;
   const unsettled = requests
-    ? requests.incomplete ||
-      requests.pendingRequests ||
-      requests.startedRequests !== requests.reportedRequests ||
-      requests.receipts?.some(receipt => receipt.status !== 'reported')
-    : turns && (turns.incomplete || turns.pending || turns.startedTurns !== turns.reportedTurns);
+    ? !settledModelRequests(requests)
+    : !turns || turns.incomplete || turns.pending || turns.startedTurns !== turns.reportedTurns;
   if (unsettled) throw new Error('math_recovery_unavailable');
 }
 

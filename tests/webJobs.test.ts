@@ -255,6 +255,38 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
     expect(JSON.stringify(resumed)).not.toContain('fake-key');
   });
 
+  it.each([
+    ['math_model_turn_failed', 1, true],
+    ['math_model_turn_failed', 2, false],
+    ['math_model_turn_unconfirmed', 1, false],
+  ] as const)('gates %s at result turn %i on a matching settled point', async (reason, turns, allowed) => {
+    const { jobs, runner } = setup();
+    const run = jobs.create('owner', input(), provider);
+    await tick();
+    const observed = observation(run.id, 'solver-first', 3);
+    observed.inspection.turns = 1;
+    const point = { digest: 'c'.repeat(64), solverRunId: 'solver-first', turns: 1, sequence: 3 };
+    runner.calls[0].send({ type: 'observation', observation: observed });
+    runner.calls[0].send({ type: 'recovery', point });
+    runner.calls[0].finish({
+      status: 'runtime_error',
+      proof: '',
+      report: { turns, failure: { kind: 'protocol', reason } },
+    });
+    await tick();
+    const resume = () => jobs.resume('owner', run.id, point.digest, provider, 'offline-key');
+    if (!allowed) {
+      expect(run.recoveryPoint).toBeUndefined();
+      expect(resume).toThrow();
+      expect(runner.calls).toHaveLength(1);
+      return;
+    }
+    expect(resume()).toBe(resume());
+    await tick();
+    expect(runner.calls).toHaveLength(2);
+    runner.calls[1].finish();
+  });
+
   it('keeps the last settled receipt when a detached worker exits after the final observation', async () => {
     const { jobs, runner } = setup();
     const run = jobs.create('owner', input(), provider);
