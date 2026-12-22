@@ -203,6 +203,7 @@ export const stateSchema = z
     activeSince: z.number().int().nonnegative().optional(),
     rejectedCandidates: z.array(z.string()).optional(),
     unknownRounds: z.number().int().positive().optional(),
+    attemptReviewRepairRequested: z.literal(true).optional(),
     unsupportedTaskKind: z.enum(['decision', 'construction']).optional(),
     generatedCandidates: z.number().int().nonnegative().optional(),
     activeRound: z

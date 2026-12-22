@@ -125,6 +125,11 @@ pub(super) fn check_candidate(r: &Value, candidate: &Value) -> Result<Value> {
     let targets = formalization_source::targets(source)?;
     let names: HashSet<_> = arr(&targets).iter().map(|t| text(&t["name"])).collect();
     let mut covered = HashSet::new();
+    if let Some(step) = candidate["attemptReview"]["step"].as_str()
+        && !text(&r["statement"]).contains(step)
+    {
+        return Err("formalization_coverage_invalid".into());
+    }
     for entry in arr(&candidate["coverage"]) {
         if !text(&r["statement"]).contains(text(&entry["originalText"])) {
             return Err("formalization_coverage_invalid".into());

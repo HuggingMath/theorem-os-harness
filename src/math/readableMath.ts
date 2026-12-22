@@ -1,3 +1,19 @@
+import { z } from 'zod';
+
+const reviewText = z
+  .string()
+  .min(1)
+  .max(4000)
+  .refine(value => value.trim().length > 0);
+export const attemptReviewSchema = z
+  .object({
+    step: reviewText,
+    verdict: z.enum(['incorrect', 'gap', 'sound', 'uncertain']),
+    reason: reviewText,
+    correction: reviewText.nullable(),
+  })
+  .strict();
+
 export const READABLE_MATH_NOTATION =
   'Use ordinary mathematical notation in titles, statements and reasoning. Write a numerical scalar coefficient such as ' +
   '2ABA with ordinary juxtaposition when the scalar field is clear. Explain a change of domain if it matters to the argument. ' +

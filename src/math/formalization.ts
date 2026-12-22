@@ -3,6 +3,7 @@ import path from 'node:path';
 import { nativeProcess } from './nativeProcess';
 import crypto from 'node:crypto';
 import { z } from 'zod';
+import { attemptReviewSchema } from './readableMath';
 import { agentHarnessIdentitySchema } from './agentHarnessIdentity';
 import {
   canonicalMathJson,
@@ -116,6 +117,7 @@ export const formalizationNotesSchema = z
   .strict();
 export const formalizationCandidateSchema = formalizationNotesSchema
   .extend({
+    attemptReview: attemptReviewSchema.nullable().optional(),
     source: z
       .string()
       .min(1)
@@ -614,6 +616,12 @@ export function assertFormalizationCandidate(
     names = new Set(targets.map(item => item.name)),
     covered = new Set<string>();
   if (request.statementOnly) statementOnlySource(candidate.source, targets);
+  if (candidate.attemptReview && !request.statement.includes(candidate.attemptReview.step))
+    invalidCoverage({
+      field: 'attemptReview.step',
+      reason: 'not_exact_source_substring',
+      instruction: 'Quote the relevant step verbatim from INPUT.statement, including punctuation and whitespace.',
+    });
   for (const [index, item] of candidate.coverage.entries()) {
     if (!request.statement.includes(item.originalText))
       invalidCoverage({
