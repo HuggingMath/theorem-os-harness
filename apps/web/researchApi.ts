@@ -529,21 +529,25 @@ export class WebResearchApi {
       return { status: 200, body: { items: this.workspace.rates(viewer) } };
     if (section === 'workspace' && id === 'rates' && method === 'PUT')
       return item(this.workspace.saveRate(viewer, await body()));
-    if (section === 'session' && method === 'GET')
+    if (section === 'session' && method === 'GET') {
+      const profile = owner ? this.projects.profile(owner, this.projects.identity(owner)) : null;
+      // The full-size cover is only needed on the member page.
+      if (profile) delete profile.cover;
       return {
         status: 200,
         body: {
           authenticated: Boolean(owner),
           researcherId: owner ? this.projects.identity(owner) : null,
-          profile: owner ? this.projects.profile(owner, this.projects.identity(owner)) : null,
+          profile,
         },
       };
+    }
     if (section === 'overview' && method === 'GET')
       return { status: 200, body: researchOverview(this.projects, viewer) };
     if (section === 'profile' && method === 'PUT') return item(this.projects.saveProfile(viewer, await body()));
     if (section === 'people' && method === 'GET') {
       if (!id) return { status: 200, body: this.projects.directory(viewer, query(url)) };
-      const profile = this.projects.profile(viewer, id);
+      const profile = this.projects.profile(viewer, id, !action);
       return action === 'activity' ? { status: 200, body: { items: profile.contributions } } : item(profile);
     }
     if (section === 'feed' && method === 'GET') return { status: 200, body: this.projects.feed(viewer, query(url)) };
@@ -702,6 +706,7 @@ export class WebResearchApi {
       if (!id && method === 'POST') return item(this.projects.create(viewer, await body()), 201);
       if (!action && method === 'GET') return item(this.refreshProject(viewer, id));
       if (!action && method === 'PATCH') return item(this.projects.update(viewer, id, await body()));
+      if (action === 'star' && !ref && method === 'PUT') return item(this.projects.star(viewer, id, await body()));
       if (action === 'members' && ref && method === 'PUT')
         return item(this.projects.setMember(viewer, id, ref, await body()));
       if (action === 'versions' && method === 'POST')

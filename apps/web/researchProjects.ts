@@ -37,6 +37,7 @@ import type {
   ResearchNotification,
   ResearchPage,
   ResearchProfileInput,
+  ResearchNetwork,
   ResearchProjectDetail,
   ResearchProjectInput,
   ResearchProjectSummary,
@@ -75,25 +76,66 @@ const revision = z.number().int().nonnegative();
 const mutation = { requestId: id, expectedRevision: revision.optional() };
 const fields = z.array(nonempty(80)).max(20);
 const visibility = z.enum(['private', 'members', 'public']);
+const profileImage = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .regex(/^data:image[/]jpeg;base64,[/]9j[/][a-zA-Z0-9+/]+={0,2}$/u)
+    .refine(value => {
+      const data = Buffer.from(value.slice('data:image/jpeg;base64,'.length), 'base64');
+      return data.length > 32 && data.at(-2) === 255 && data.at(-1) === 217;
+    });
 const profileSchema = z
   .object({
     ...mutation,
     displayName: nonempty(100),
+    avatar: profileImage(49152).nullable().optional(),
+    cover: z
+      .object({ image: profileImage(320 * 1024), position: z.number().int().min(0).max(100) })
+      .strict()
+      .nullable()
+      .optional(),
     fields: fields.optional(),
     bio: text(4000).optional(),
+    contact: z
+      .object({
+        wechat: z
+          .string()
+          .trim()
+          .regex(/^[a-zA-Z0-9_-]{1,64}$/u)
+          .optional(),
+        email: z.string().trim().max(254).email().optional(),
+        labels: z
+          .array(
+            z
+              .string()
+              .trim()
+              .max(48)
+              .regex(/^[^\u0000-\u001f\u007f]*$/u),
+          )
+          .max(10)
+          .optional(),
+      })
+      .strict()
+      .optional(),
     links: z
       .array(
         z
           .string()
           .url()
           .max(2048)
-          .refine(value => /^https?:\/\//u.test(value)),
+          .refine(value => {
+            if (!/^https?:\/\//iu.test(value) || !URL.canParse(value)) return false;
+            const url = new URL(value);
+            return !url.username && !url.password;
+          }),
       )
       .max(10)
       .optional(),
     visibility: z.enum(['private', 'public']).optional(),
   })
-  .strict();
+  .strict()
+  .refine(value => !value.contact?.labels || value.contact.labels.length === (value.links?.length ?? 0));
 const projectFields = {
   title: nonempty(200),
   description: text(8000).optional(),
@@ -291,6 +333,7 @@ type StoredProject = {
   schema: 'theoremos.research-project.v1';
   owner: string;
   project: Omit<ResearchProjectSummary, 'permissions'>;
+  stars?: Record<string, string>;
   versions: ResearchStatementVersion[];
   bindings: StoredBinding[];
   feedback: ResearchFeedback[];
@@ -480,6 +523,8 @@ export class WebResearchProjects {
     const { visible: _visible, ...permissions } = this.access(viewer, stored);
     return {
       ...clone(stored.project),
+      starred: viewer !== 'public' && Boolean(stored.stars?.[this.identity(viewer)]),
+      starCount: Object.keys(stored.stars ?? {}).length,
       permissions,
       members: stored.project.members.map(({ researcherId, role }) => {
         const profile = this.person(researcherId)?.profile,
@@ -554,7 +599,40 @@ export class WebResearchProjects {
     };
   }
 
-  profile(viewer: string, researcherId: string) {
+  private network(
+    viewer: string,
+    researcherId: string,
+    owner: OwnerState | undefined,
+    visible: StoredProject[],
+  ): ResearchNetwork {
+    const self = this.identity(viewer);
+    const followed = (state?: OwnerState) =>
+      new Set(state?.follows.filter(item => item.kind === 'person').map(item => item.id));
+    const targets = followed(owner);
+    const mine = self === researcherId ? targets : followed(viewer === 'public' ? undefined : this.ownerState(viewer));
+    const following: ResearchNetwork['following'] = [];
+    const followers: ResearchNetwork['followers'] = [];
+    for (const file of this.storage.listRecords(['research', 'people'])) {
+      const state = this.storage.getRecord<OwnerState>(['research', 'people', file]);
+      const person = state?.profile;
+      if (!person || person.id === researcherId || (person.visibility !== 'public' && person.id !== self)) continue;
+      const entry = {
+        id: person.id,
+        displayName: person.displayName,
+        fields: person.fields,
+        avatar: person.avatar,
+        following: mine.has(person.id),
+      };
+      if (targets.has(person.id)) following.push(entry);
+      if (state.follows.some(item => item.kind === 'person' && item.id === researcherId)) followers.push(entry);
+    }
+    const stars = visible
+      .filter(item => item.stars?.[researcherId] && (researcherId === self || item.project.visibility === 'public'))
+      .sort((a, b) => b.stars![researcherId].localeCompare(a.stars![researcherId]))
+      .map(item => this.summary(viewer, item));
+    return { following, followers, stars };
+  }
+  profile(viewer: string, researcherId: string, includeNetwork = false) {
     const self = this.identity(viewer),
       stored = this.person(researcherId),
       profile = stored?.profile;
@@ -587,6 +665,7 @@ export class WebResearchProjects {
     );
     return {
       ...clone(value),
+      ...(includeNetwork ? { network: this.network(viewer, researcherId, stored, visible) } : {}),
       following:
         viewer !== 'public' &&
         this.ownerState(viewer).follows.some(follow => follow.kind === 'person' && follow.id === researcherId),
@@ -621,11 +700,12 @@ export class WebResearchProjects {
       ...page,
       fields: [...availableFields.values()].sort((left, right) => left.localeCompare(right)),
       items: page.items.map(person => {
+        const { contact: _contact, cover: _cover, ...directoryProfile } = person;
         const visible = this.profile(viewer, person.id);
         const project = [...visible.projects].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
         const contribution = [...visible.contributions].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
         return {
-          ...person,
+          ...directoryProfile,
           research: {
             projectCount: visible.projects.length,
             contributionCount: visible.contributions.length,
@@ -656,12 +736,29 @@ export class WebResearchProjects {
     if (this.request(state, viewer, 'profile', input)) return clone(state.profile!);
     this.compare(state.profile?.revision ?? 0, input.expectedRevision);
     const at = now();
+    const links = input.links ?? [];
+    // Older clients submit just the URL list. Keep each existing title attached to the same URL.
+    const previous = state.profile;
+    const avatar = input.avatar === undefined ? previous?.avatar : input.avatar;
+    const cover = input.cover === undefined ? previous?.cover : input.cover;
+    const contact = input.contact ?? previous?.contact;
+    const labels = input.contact
+      ? input.contact.labels
+      : links.map(link => previous?.contact?.labels?.[previous.links.indexOf(link)] ?? '');
+    const details = {
+      ...(contact?.wechat ? { wechat: contact.wechat } : {}),
+      ...(contact?.email ? { email: contact.email } : {}),
+      ...(labels?.some(Boolean) ? { labels } : {}),
+    };
     state.profile = {
       id: self,
       displayName: input.displayName,
+      ...(avatar ? { avatar } : {}),
+      ...(cover ? { cover } : {}),
       fields: input.fields ?? [],
       bio: input.bio ?? '',
-      links: input.links ?? [],
+      links,
+      ...(Object.keys(details).length ? { contact: details } : {}),
       visibility: input.visibility ?? 'private',
       revision: (state.profile?.revision ?? 0) + 1,
       createdAt: state.profile?.createdAt ?? at,
@@ -3832,6 +3929,23 @@ export class WebResearchProjects {
       query,
     );
   }
+  star(viewer: string, projectId: string, value: unknown) {
+    const self = this.authenticated(viewer);
+    const input = parse(z.object({ requestId: id, starred: z.boolean() }).strict(), value) as {
+      requestId: string;
+      starred: boolean;
+    };
+    const stored = this.readable(viewer, projectId);
+    const stars = (stored.stars ??= {});
+    if (!this.request(stored, viewer, 'star', input)) {
+      if (input.starred) stars[self] ??= now();
+      else delete stars[self];
+      this.remember(stored, viewer, 'star', input);
+      // Starring a repository must not invalidate another researcher's edit revision.
+      this.storage.saveRecord(this.projectPath(projectId), stored);
+    }
+    return { starred: Boolean(stars[self]), starCount: Object.keys(stars).length };
+  }
   follow(viewer: string, kind: 'person' | 'theorem', targetId: string, value: unknown) {
     this.authenticated(viewer);
     parse(z.enum(['person', 'theorem']), kind);
@@ -3845,6 +3959,7 @@ export class WebResearchProjects {
     if (this.request(state, viewer, operation, input))
       return { following: state.follows.some(item => item.kind === kind && item.id === targetId) };
     if (input.following) {
+      if (kind === 'person' && targetId === this.identity(viewer)) throw new WebStorageError(400, '不能关注自己。');
       if (kind === 'person') this.profile(viewer, targetId);
       else this.readable(viewer, targetId);
     }
@@ -3943,6 +4058,10 @@ export class WebResearchProjects {
       if (stored.owner === owner) {
         this.storage.deleteRecord(this.projectPath(stored.project.id));
         continue;
+      }
+      if (stored.stars?.[researcher]) {
+        delete stored.stars[researcher];
+        this.storage.saveRecord(this.projectPath(stored.project.id), stored);
       }
       const affected =
         stored.project.members.some(member => member.researcherId === researcher) ||

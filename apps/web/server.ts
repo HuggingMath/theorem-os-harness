@@ -1488,10 +1488,10 @@ export function createWebService(
           if (cookieSession(request) !== session) throw new HttpError(401, '会话已过期，请刷新页面。');
         };
         const readBody = async () => {
-          const body = await readJson(
-            request,
-            url.pathname === '/api/precheck' ? 2 * projectLimits.bytes + 1024 * 1024 : undefined,
-          );
+          let maxBytes: number | undefined;
+          if (url.pathname === '/api/precheck') maxBytes = 2 * projectLimits.bytes + 1024 * 1024;
+          if (request.method === 'PUT' && url.pathname === '/api/research/profile') maxBytes = 512 * 1024;
+          const body = await readJson(request, maxBytes);
           // A request may still be uploading when another request revokes its session.
           requireSession();
           return body;

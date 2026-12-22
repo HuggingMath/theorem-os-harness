@@ -445,6 +445,167 @@ describe('research projects and collaboration permissions', () => {
     });
   });
 
+  it('keeps stars independent of project revisions, follows and private repository membership', () => {
+    const { projects, project } = fixture();
+    const input = { requestId: 'mark', starred: true };
+    errorStatus(() => projects.star('public', project.id, input), 401);
+    errorStatus(() => projects.star(carol, project.id, input), 404);
+    const saved = projects.star(bob, project.id, input);
+    expect(saved).toEqual({ starCount: 1, starred: true });
+    expect(projects.star(bob, project.id, input)).toEqual(saved);
+    expect(projects.detail(bob, project.id)).toMatchObject({
+      starred: true,
+      following: false,
+      revision: project.revision,
+      updatedAt: project.updatedAt,
+    });
+    expect(projects.detail(alice, project.id)).toMatchObject({ starred: false, starCount: 1 });
+    const id = projects.identity(bob);
+    expect(projects.profile(bob, id, true).network?.stars.map(item => item.id)).toEqual([project.id]);
+    expect(projects.profile(alice, id, true).network?.stars).toEqual([]);
+    projects.update(alice, project.id, {
+      requestId: 'make-public',
+      visibility: 'public',
+      expectedRevision: project.revision,
+    });
+    expect(projects.profile('public', id, true).network?.stars[0]).toMatchObject({
+      id: project.id,
+      starCount: 1,
+      starred: false,
+    });
+    projects.star(carol, project.id, input);
+    expect(projects.star(bob, project.id, { requestId: 'unmark', starred: false })).toEqual({
+      starred: false,
+      starCount: 1,
+    });
+    expect(projects.star(bob, project.id, input)).toEqual({ starred: false, starCount: 1 });
+    projects.forgetOwner(carol);
+    expect(projects.detail('public', project.id).starCount).toBe(0);
+  });
+
+  it('projects visible followers and following without exposing contacts or hidden profiles', () => {
+    const { projects } = fixture();
+    const a = projects.identity(alice),
+      b = projects.identity(bob);
+    projects.saveProfile(bob, {
+      requestId: 'contact',
+      expectedRevision: 1,
+      displayName: 'Bob',
+      visibility: 'public',
+      contact: { email: 'bob@example.org' },
+    });
+    const follow = { requestId: 'follow', following: true };
+    projects.follow(alice, 'person', b, follow);
+    projects.follow(bob, 'person', a, follow);
+    errorStatus(() => projects.follow(alice, 'person', a, { ...follow, requestId: 'self' }), 400);
+    const visible = projects.profile('public', a, true).network!;
+    expect(visible.followers.map(item => item.id)).toEqual([b]);
+    expect(visible.following.map(item => item.id)).toEqual([b]);
+    expect(JSON.stringify(visible)).not.toContain('bob@example.org');
+    expect(projects.profile(alice, a, true).network?.followers[0].following).toBe(true);
+    projects.saveProfile(bob, { requestId: 'private', expectedRevision: 2, displayName: 'Bob', visibility: 'private' });
+    expect(projects.profile('public', a, true).network).toEqual({ followers: [], following: [], stars: [] });
+    projects.follow(bob, 'person', a, { requestId: 'unfollow', following: false });
+    expect(projects.profile(bob, b, true).network?.following).toEqual([]);
+  });
+
+  it('keeps a cover and its position across restarts and legacy edits, until explicitly reset', () => {
+    const { projects, directory } = fixture(true);
+    const image =
+      'data:image/jpeg;base64,' +
+      Buffer.from([255, 216, 255, 224, ...new Array(135000).fill(1), 255, 217]).toString('base64');
+    const cover = { image, position: 27 };
+    const input = { displayName: 'Alice', visibility: 'public', requestId: 'cover', expectedRevision: 1 };
+    const saved = projects.saveProfile(alice, { ...input, cover });
+    const restarted = new WebResearchProjects(new WebStorage(directory));
+    expect(restarted.profile('public', saved.id, true).cover).toEqual(cover);
+    expect(restarted.directory('public').items.find(person => person.id === saved.id)).not.toHaveProperty('cover');
+    const legacy = restarted.saveProfile(alice, {
+      ...input,
+      requestId: 'old-profile',
+      expectedRevision: 2,
+      visibility: 'private',
+    });
+    expect(legacy.cover).toEqual(cover);
+    errorStatus(() => restarted.profile(bob, saved.id, true), 404);
+    errorStatus(() => restarted.saveProfile(alice, { ...input, requestId: 'stale-cover', cover: null }), 409);
+    const latest = { ...input, expectedRevision: 3, requestId: 'reset-cover' };
+    for (const invalid of [
+      { image, position: 101 },
+      { image, position: -1 },
+      { image: 'https://example.org/cover.png', position: 50 },
+    ]) {
+      errorStatus(() => restarted.saveProfile(alice, { ...latest, cover: invalid }), 400);
+    }
+    restarted.saveProfile(alice, { ...latest, cover: null });
+    expect(restarted.profile('public', saved.id, true).cover).toBeUndefined();
+  });
+
+  it('preserves avatars on older clients, supports explicit removal and rejects external image sources', () => {
+    const projects = new WebResearchProjects(new WebStorage());
+    const avatar =
+      'data:image/jpeg;base64,' +
+      Buffer.from([255, 216, 255, 224, ...new Array(32).fill(0), 255, 217]).toString('base64');
+    const input = { displayName: 'Alice', visibility: 'public', requestId: 'image', expectedRevision: 0 };
+    errorStatus(() => projects.saveProfile(alice, { ...input, avatar: 'https://example.org/a.jpg' }), 400);
+    errorStatus(
+      () => projects.saveProfile(alice, { ...input, avatar: 'data:image/jpeg;base64,' + 'a'.repeat(50000) }),
+      400,
+    );
+    const saved = projects.saveProfile(alice, { ...input, avatar });
+    expect(projects.directory('public').items[0].avatar).toBe(avatar);
+    projects.saveProfile(alice, { ...input, requestId: 'legacy', expectedRevision: 1 });
+    expect(projects.profile('public', saved.id).avatar).toBe(avatar);
+    projects.saveProfile(alice, { ...input, requestId: 'remove', expectedRevision: 2, avatar: null });
+    expect(projects.profile('public', saved.id).avatar).toBeUndefined();
+  });
+
+  it('keeps contacts on the profile, respecting visibility, retries, legacy edits and explicit removal', () => {
+    const projects = new WebResearchProjects(new WebStorage());
+    const input = {
+      displayName: 'Alice',
+      requestId: 'profile-with-contact',
+      expectedRevision: 0,
+      visibility: 'public',
+      links: ['https://github.com/example', 'https://math.example.org'],
+      contact: { wechat: 'math_demo', email: 'math@example.org', labels: ['', 'Personal site'] },
+    };
+    const saved = projects.saveProfile(alice, input);
+    expect(projects.saveProfile(alice, input)).toEqual(saved);
+    expect(projects.profile('public', saved.id).contact).toEqual(input.contact);
+    expect(projects.directory('public').items[0]).not.toHaveProperty('contact');
+    const legacy = projects.saveProfile(alice, {
+      requestId: 'legacy-edit',
+      expectedRevision: 1,
+      displayName: 'Alice',
+      visibility: 'private',
+      links: [input.links[1]],
+    });
+    expect(legacy.contact).toEqual({ ...input.contact, labels: ['Personal site'] });
+    errorStatus(() => projects.profile('public', saved.id), 404);
+    errorStatus(() => projects.profile(bob, saved.id), 404);
+    errorStatus(() => projects.saveProfile(alice, { ...input, requestId: 'stale-edit' }), 409);
+    expect(projects.profile(alice, saved.id).contact).toEqual(legacy.contact);
+    const cleared = projects.saveProfile(alice, { ...input, expectedRevision: 2, requestId: 'clear', contact: {} });
+    expect(cleared).not.toHaveProperty('contact');
+    expect(projects.profile('public', saved.id)).not.toHaveProperty('contact');
+  });
+
+  it('rejects invalid contact details and misaligned link labels before changing the profile', () => {
+    const projects = new WebResearchProjects(new WebStorage());
+    const input = { displayName: 'Alice', requestId: 'invalid-contact' };
+    for (const invalid of [
+      { contact: { email: 'example' } },
+      { contact: { wechat: 'invalid id' } },
+      { contact: { labels: ['missing link'] } },
+      { links: ['file:///demo'] },
+      { links: ['https://person@example.org'] },
+    ]) {
+      errorStatus(() => projects.saveProfile(alice, { ...input, ...invalid }), 400);
+    }
+    expect(projects.profile(alice, projects.identity(alice)).revision).toBe(0);
+  });
+
   it('keeps private profiles out of directory and never exposes account ownership in project projections', () => {
     const { projects, project } = fixture();
     projects.saveProfile(carol, {
