@@ -142,6 +142,50 @@ describe.skipIf(process.platform !== 'linux')('proof environment tool preflight'
     expect(probe.status).toBe(0);
     expect(JSON.parse(probe.stdout)).toEqual({ state: 'ready' });
   });
+
+  it.skipIf(process.env.DEEPSCIENTIST_TEST_FUSE !== '1')(
+    'recovers from a failed builder and a damaged cache without changing live mounts',
+    async () => {
+      const cacheRoot = path.join(directory, 'cache');
+      const phases: string[] = [];
+      const prepare = () =>
+        prepareMathProofEnvironment(project, packages, {
+          cacheRoot,
+          onProgress: phase => phases.push(phase),
+        });
+      await expect(prepareMathProofEnvironment(project, packages, { cacheRoot, env: { PATH: tools } })).rejects.toThrow(
+        'mksquashfs failed',
+      );
+      const first = await prepare();
+      try {
+        const image = path.join(
+          cacheRoot,
+          fs.readdirSync(cacheRoot).find(file => file.endsWith('.squashfs'))!,
+        );
+        const damaged = fs.readFileSync(image);
+        damaged[damaged.length - 1] ^= 1;
+        fs.chmodSync(image, 0o600);
+        fs.writeFileSync(image, damaged);
+        fs.chmodSync(image, 0o400);
+        phases.length = 0;
+        const recovered = await prepare();
+        try {
+          expect(phases).toContain('cache_invalidated');
+          expect(phases.filter(phase => phase === 'building_image')).toHaveLength(1);
+          for (const proof of [first, recovered]) {
+            const sealed = resolveMathProofEnvironment(project, {
+              [MATH_PROOF_ENVIRONMENT_ENV]: proof.environmentValue,
+            })!;
+            expect(fs.readFileSync(path.join(sealed.packagesRoot, 'Dependency.lean'), 'utf8')).toContain('by trivial');
+          }
+        } finally {
+          await recovered.dispose();
+        }
+      } finally {
+        await first.dispose();
+      }
+    },
+  );
 });
 
 it.skipIf(process.env.DEEPSCIENTIST_TEST_FUSE !== '1')(
@@ -224,6 +268,10 @@ it.skipIf(process.env.DEEPSCIENTIST_TEST_FUSE !== '1')(
       expect(fs.readdirSync(cacheRoot).filter(file => file.endsWith('.squashfs'))).toHaveLength(1);
       expect(phases.filter(items => items.includes('building_image'))).toHaveLength(1);
       expect(phases.filter(items => items.includes('cache_hit'))).toHaveLength(1);
+      const waiter = phases.find(items => items.includes('cache_hit'))!;
+      expect(waiter.filter(phase => phase === 'enumerating_dependencies')).toHaveLength(1);
+      expect(waiter).toContain('mounting_cached_image');
+      expect(waiter).toContain('verifying_cache_identity');
       const environments = projects.map((project, index) =>
         resolveMathProofEnvironment(project, { [MATH_PROOF_ENVIRONMENT_ENV]: proofs[index].environmentValue })!,
       );

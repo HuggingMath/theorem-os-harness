@@ -60,7 +60,7 @@ export function projectWebNativeTeam(
     return deliveries.get(id) ?? undefined;
   }
 
-  function finding(ref: string): WebTeamFinding | undefined {
+  const finding = (ref: string): WebTeamFinding | undefined => {
     if (findings.has(ref)) return findings.get(ref);
     if (!teamEvidenceRefSchema.safeParse(ref).success) return;
     const [kind, id] = ref.split(':') as [string, string];
@@ -127,7 +127,7 @@ export function projectWebNativeTeam(
     }
     if (item) findings.set(ref, item);
     return item;
-  }
+  };
 
   function reassignment(task: AgentTeamTask): WebNativeTeamTask['reassignment'] {
     if (task.startedAt === undefined || task.status === 'queued') return;

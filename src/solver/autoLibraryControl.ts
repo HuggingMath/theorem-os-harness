@@ -58,7 +58,7 @@ export function autoBuildAdmission(budget: Budget, directory: string, host?: str
   const tokens = budget.maxTotalTokens ? (budget.used === null ? 0 : budget.maxTotalTokens - budget.used) : Infinity;
   const seconds = Math.min(budget.proverSeconds || Infinity, Math.floor(ms / 1000));
   const proofTokens = Math.min(budget.proverTokens || Infinity, tokens);
-  let reason = null;
+  let reason: Admission['reason'] = null;
   if (ms <= 0) reason = 'auto_library_time_limit';
   else if (tokens <= 0) reason = budget.used === null ? 'auto_library_usage_unavailable' : 'auto_library_token_limit';
   return {

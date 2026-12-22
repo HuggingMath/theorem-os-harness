@@ -11,6 +11,14 @@ import {
 const chat = '0123abcd-0123-4abc-8def-0123456789ab',
   run = 'abcdef01-0123-4abc-8def-0123456789ab';
 describe('same-site app login returns', () => {
+  it('resumes a notebook, including its paper section and the link back to research', () => {
+    const path = `?mode=read&notebook=${run}&paper=bessel&section=2&from=notebooks&lang=zh`;
+    expect(loginReturn(path)).toBe('./' + path);
+    expect(workbenchReturn('?mode=solve&notebook=new')).toBe('?mode=solve&notebook=new');
+    expect(workbenchReturn('?mode=discuss&notebook=' + run)).toBe('?mode=discuss&notebook=' + run);
+    expect(workbenchReturn('?mode=read&notebook=invalid&paper=bessel&section=2')).toBe('');
+  });
+
   it('retains new mathematics entry links and upgrades published legacy addition links through login', () => {
     const expected = '?entry=statement&template=add-zero&environment=mathlib&lang=en';
     expect(workbenchReturn('?entry=statement&template=add-zero&environment=mathlib&lang=en')).toBe(expected);

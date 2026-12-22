@@ -41,9 +41,19 @@ it.skipIf(!enabled)(
     vi.stubEnv('DEEPSCIENTIST_CACHE_DIR', path.join(root, '.cache'));
     fs.writeFileSync(path.join(root, '.gitignore'), '.cache/\n.lake/\n');
     git(root, ['init', '--quiet']);
-    const submission = (suffix: string) => `import Helper.B\ntheorem Submission.main : Helper.b = 4 := rfl\n${suffix}`;
-    const env = { PATH: `${path.join(elan, 'bin')}:/usr/bin:/bin`, ELAN_HOME: elan, HOME: os.homedir() };
-    const run = async (targetCommit: string) => {
+    const submission = (suffix: string) =>
+      `import Helper.B\nexample : (List.range 1500).length = 1500 := by decide\ntheorem Submission.main : Helper.b = 4 := rfl\n${suffix}`;
+    const env = {
+      PATH: `${path.join(elan, 'bin')}:/usr/bin:/bin`,
+      ELAN_HOME: elan,
+      HOME: os.homedir(),
+      DEEPSCIENTIST_MATH_SANDBOX_BACKEND: 'bwrap',
+    };
+    const run = async (
+      targetCommit: string,
+      overrides: NodeJS.ProcessEnv = {},
+      collectDeclarationReferences = false,
+    ) => {
       const result = await checkManyFormalVerifications(
         {
           projectRoot: root,
@@ -58,7 +68,7 @@ it.skipIf(!enabled)(
             },
           ],
         },
-        { env, prepareLocalDependencies: true },
+        { env: { ...env, ...overrides }, prepareLocalDependencies: true, collectDeclarationReferences },
       );
       const notes = result.events.flatMap(event =>
         event.kind === 'diagnostic.emitted' ? [event.payload.message] : [],
@@ -74,7 +84,7 @@ it.skipIf(!enabled)(
       write(root, {
         'lean-toolchain': 'leanprover/lean4:v4.35.0-rc3\n',
         'lakefile.toml': 'name = "fixture"\n\n[[lean_lib]]\nname = "Helper"\n',
-        'Helper/A.lean': 'def Helper.a : Nat := 2\n',
+        'Helper/A.lean': 'def Helper.a : Nat := 2\nexample : (List.range 800).length = 800 := by decide\n',
         'Helper/B.lean': 'import Helper.A\ndef Helper.b : Nat := Helper.a + Helper.a\n',
         'Submission.lean': submission(''),
       }),
@@ -88,6 +98,31 @@ it.skipIf(!enabled)(
       status: 'kernel_verified',
       modules: 'Local modules: 0 compiled, 2 restored from the module cache.',
     });
+    // The smaller limit still compiles Helper.A, but the final file needs the higher depth.
+    const limited = await run(git(root, ['rev-parse', 'HEAD']), { DEEPSCIENTIST_MATH_LEAN_MAX_REC_DEPTH: '4096' });
+    expect(limited, limited.notes.join('\n')).toMatchObject({
+      status: 'failed',
+      modules: 'Local modules: 2 compiled, 0 restored from the module cache.',
+    });
+    expect(limited.notes.join('\n')).toContain('maximum recursion depth');
+    const deep = await run(write(root, { 'Submission.lean': submission('').replaceAll('1500', '3000') }));
+    expect(deep, deep.notes.join('\n')).toMatchObject({ status: 'kernel_verified' });
+    expect(deep.notes.join('\n')).toContain('8192 -> 16384');
+    const persistent = await run(
+      write(root, { 'Submission.lean': submission('').replaceAll('1500', '5000') }),
+      {},
+      true,
+    );
+    expect(persistent.status).toBe('failed');
+    expect(persistent.error).toContain('Submission.lean:2:');
+    expect(persistent.error).toContain('List.range 5000');
+    const dependency = await run(
+      write(root, {
+        'Submission.lean': submission(''),
+        'Helper/A.lean': 'def Helper.a : Nat := 2\nexample : (List.range 3000).length = 3000 := by decide\n',
+      }),
+    );
+    expect(dependency, dependency.notes.join('\n')).toMatchObject({ status: 'kernel_verified' });
     const broken = await run(
       write(root, { 'Helper/B.lean': 'import Helper.A\ndef Helper.b : Nat := Helper.missing\n' }),
     );

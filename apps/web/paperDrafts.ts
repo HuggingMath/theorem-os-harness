@@ -1,4 +1,5 @@
 import { queueCounts } from './queueCounts';
+import { isCustomProvider } from './harness';
 import crypto from 'node:crypto';
 import { mathDigest } from '../../src/math/mathRuntimeIo';
 import { paperTemplate, type PaperLanguage } from '../../src/math/paperDraft';
@@ -91,6 +92,7 @@ export class WebPaperDrafts {
         controller.signal.throwIfAborted();
         const answer = await askProvider(
           {
+            custom: isCustomProvider(providerId),
             baseUrl,
             apiKey,
             model,

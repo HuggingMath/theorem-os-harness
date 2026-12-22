@@ -146,11 +146,11 @@ export type WebInspectedWorker = {
   dispatchWait: { status: string; observation?: unknown };
   usage?: Record<string, unknown>;
   lastActivity?: { event: string; at: number; itemType?: string };
-  lastFailure?: { reason: string; at: number; category: string };
+  lastFailure?: { reason: string; at: number; category?: string };
   recovery?: {
     phase: string;
     reason: string;
-    category: string;
+    category?: string;
     cycles: number;
     nextRetryAt: number;
     waitedMs?: number;

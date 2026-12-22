@@ -1,5 +1,24 @@
 /** Error messages from the server: request checks, session and login, runs, the run environment, explanations, plans and knowledge. */
 export const errors: Record<string, string> = {
+  '请附上手稿。': 'Attach your manuscript.',
+  '请提供有效的 arXiv 编号。': 'Enter a valid arXiv ID.',
+  'arXiv 未找到该论文，请核对编号。': 'Paper not found on arXiv. Check the ID.',
+  'arXiv 暂时无法提供论文，可以直接上传 PDF。':
+    'The paper is temporarily unavailable on arXiv. You can upload the PDF directly.',
+  'PDF 超过 24 MB，请改用 LaTeX 或节选。': 'The PDF exceeds 24 MB. Use LaTeX or an excerpt.',
+  'arXiv 返回内容无法作为 PDF 读取。': 'The file returned by arXiv could not be read as a PDF.',
+  '连接 arXiv 失败，可以直接上传 PDF。': 'Could not connect to arXiv. You can upload the PDF directly.',
+  '推导本编号无效。': 'Invalid notebook ID.',
+  '当前账户没有这份推导。': 'This derivation is unavailable in your account.',
+  '请检查推导内容和选行范围。': 'Check the derivation and the selected lines.',
+  '另一台设备已修改这份推导。': 'This derivation was edited on another device.',
+  '账户已变化，请刷新页面。': 'Your account has changed. Refresh the page.',
+  '请检查问题、图片大小和模型配置。': 'Check your question, image size and model settings.',
+  '请选择可用的模型服务。': 'Select an available model provider.',
+  '请填写有效的 HTTPS Base URL。': 'Enter a valid HTTPS base URL.',
+  '请填写公网 HTTPS Base URL，不含密钥、查询参数或 /responses。':
+    'Enter a public HTTPS base URL without credentials, query parameters or /responses.',
+  '每个账号最多保存 8 个自定义地址。': 'You can save up to eight custom endpoints per account.',
   '篇目重复、已撤回或不属于本路线。': 'This entry is duplicated, withdrawn, or outside this approach.',
   '未找到研究路线。': 'Research approach not found.',
   '该路线已撤回或不存在。': 'This approach was withdrawn or does not exist.',

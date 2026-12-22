@@ -1223,6 +1223,27 @@ describe('persistent conversations use saved owned task context', () => {
     expect([read.title, read.messages[0]?.text]).toEqual(['My own name', created.messages[0]?.text]);
   });
 
+  it.each([
+    '我的证明：由 x² = 1 得 x = 1，所以 x⁴ = 1。请检查。',
+    'My attempt: x² = 1 implies x = 1, so x⁴ = 1. Is this valid?',
+  ])('sends the follow-up draft for review even after another proof succeeded: %s', async draft => {
+    const { service, formalization, run, calls } = fixture();
+    formalization.original = 'For real x with x² = 1, prove x⁴ = 1.';
+    formalization.runId = run.id;
+    run.formalizationId = formalization.id;
+    run.status = 'completed';
+    run.result = { status: 'evaluated_passed', report: { accepted: true } };
+    const conversation = service.create('alice', { formalizationId: formalization.id });
+    service.send('alice', conversation.id, draft, call);
+    await tick();
+    expect(calls).toHaveLength(1);
+    const input = JSON.stringify(calls[0].input);
+    expect(input).toContain(formalization.original);
+    expect(input).toContain(draft);
+    expect(calls[0].instructions).toContain('first incorrect assertion or unsupported inference');
+    expect(calls[0].instructions).toContain('label any repair or independent proof separately');
+  });
+
   it('retains history across restart and supplies original, previous answer and current evidence to follow-ups', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'web-conversations-'));
     cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }));

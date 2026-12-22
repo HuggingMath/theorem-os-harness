@@ -1,3 +1,4 @@
+import { proofAttemptInstructions } from '../math/readableMath';
 import { assertWorkflowSessionSupported, openWorkflowSession, workflowProfileFiles } from './workflowSession';
 import { completedWorkflowOutput, nativeWorkflowOutputInstructions, usesNativeWorkflowOutput } from './workflowOutput';
 import fs from 'node:fs';
@@ -40,6 +41,7 @@ import {
   bootstrapFormalizedProblem,
   FORMALIZED_QUESTION_PROBE,
   formalizationCandidateSchema,
+  unreviewedAttempt,
   formalizationDigest,
   assertFormalizationCompiledCandidate,
   formalizationCompiledCandidate,
@@ -202,6 +204,7 @@ export const stateSchema = z
     activeSince: z.number().int().nonnegative().optional(),
     rejectedCandidates: z.array(z.string()).optional(),
     unknownRounds: z.number().int().positive().optional(),
+    attemptReviewRepairRequested: z.literal(true).optional(),
     unsupportedTaskKind: z.enum(['decision', 'construction']).optional(),
     generatedCandidates: z.number().int().nonnegative().optional(),
     activeRound: z
@@ -263,6 +266,9 @@ const summarizeHostedRun = (directory: string, request: FormalizationRequest, st
   ...(request.reviewMode === 'direct'
     ? {
         candidateSelection: 'first-compiled',
+        ...(state.previousCandidate && unreviewedAttempt(request, state.previousCandidate)
+          ? { attemptReviewStatus: 'unreviewed' as const }
+          : {}),
         candidatesTried: state.generatedCandidates ?? 0,
         firstCandidateApproved: state.status === 'approved' && state.generatedCandidates === 1,
         roleTurns: {
@@ -389,6 +395,14 @@ const reviewOutputFeedback = (cause: unknown) =>
     'Preserve your independent mathematical assessment; a valid unknown or changes_requested verdict is acceptable. This feedback supplies no semantic verdict. Do not change INPUT.json, ROLE.md or OUTPUT.schema.json.',
     'Write the complete corrected JSON atomically to OUTPUT.json, then stop.',
   ].join('\n');
+class MissingAttemptReview extends Error {
+  constructor() {
+    super(
+      'formalization_attempt_review_missing: Re-read the original argument in INPUT.statement. Fill attemptReview with its exact step, verdict, reason and separate correction or null. Use sound for a valid argument and uncertain for an ambiguous step. Only use null for attemptReview if there are no steps to assess.',
+    );
+  }
+}
+
 const generationOutputFeedback = (cause: unknown, statementOnly?: true) =>
   [
     'OUTPUT.json failed source or coverage admission. Repair it in this same generator thread using the existing candidate and library observations.',
@@ -477,7 +491,9 @@ const roleInstructions: Record<Role, string> = {
 const directGenerationInstructions = (statementOnly?: true) =>
   [
     'Translate the complete mathematical task in INPUT.json into Lean 4 declarations in the requested pinned environment.',
-    'Submit one JSON object to OUTPUT.json using the supplied schema: source, coverage, assumptions, assumptionsExplanation, definitionsExplanation. No separate planning document, backtranslation or reviewer report is needed.',
+    'Submit one JSON object to OUTPUT.json using the supplied schema: attemptReview, source, coverage, assumptions, assumptionsExplanation, definitionsExplanation. No separate planning document, backtranslation or reviewer report is needed.',
+    proofAttemptInstructions,
+    'First set attemptReview to null for a bare proof request, definitions or a suggested method without actual steps. Otherwise provide step (a short verbatim excerpt from INPUT.statement), verdict (incorrect, gap, sound or uncertain), reason, and separately correction (a local repair or null). Write the explanation in the language of the original problem. Preserve the review on Lean retries. Never turn intermediate draft claims or suggested repairs into hypotheses or extra targets.',
     statementOnly
       ? 'Translate the question into a closed root-level `def formalizedQuestion : Prop := ...`, with its actual domains, quantifiers, hypotheses and definitions. For a yes/no question asking whether P holds, its definition is P itself. Keep the answer open, with neither an assumed answer nor a tautology such as P or not P. After closing all scopes, end the file with exactly this one compiler probe on a separate line: ' +
         FORMALIZED_QUESTION_PROBE.trimEnd()
@@ -691,7 +707,7 @@ export async function runFormalization(directory: string, root: string, options:
           const schemaText = canonicalMathJson(
             structuredInput
               ? getStructuredFormalizationReviewOutputSchema(structuredInput)
-              : getFormalizationRoleOutputSchema(role),
+              : getFormalizationRoleOutputSchema(role, direct),
           );
           const inlineLimit = reviewing ? INLINE_REVIEW_CONTEXT_BYTES : INLINE_ROLE_CONTEXT_BYTES;
           const inlineInputText = focusedContext ?? sharedInput ?? inputText;
@@ -721,7 +737,7 @@ export async function runFormalization(directory: string, root: string, options:
               ? { id: 'source', start: 0, end: request.statement.length, text: request.statement }
               : undefined;
           const directGenerator = direct && role === 'generate';
-          const validateOutput = (value: unknown) => {
+          const validateOutput = (value: unknown, watching = false) => {
             if (structuredInput) return assertStructuredSemanticReview(structuredInput, value);
             const output = getFormalizationRoleOutputValidator(role).parse(value);
             if (directGenerator) {
@@ -730,6 +746,12 @@ export async function runFormalization(directory: string, root: string, options:
                 ...candidate,
                 source: eraseFormalizationProofs(candidate.source),
               });
+              if (
+                request.execution === 'model' &&
+                (watching || !state.attemptReviewRepairRequested) &&
+                (candidate.attemptReview === undefined || unreviewedAttempt(request, candidate))
+              )
+                throw new MissingAttemptReview();
             }
             return output;
           };
@@ -914,7 +936,7 @@ export async function runFormalization(directory: string, root: string, options:
                 : []),
               ...(!nativeOutput && direct && role === 'generate'
                 ? [
-                    'If source is already in ./Candidate.lean, write only coverage, assumptions, assumptionsExplanation and definitionsExplanation to ./Candidate.metadata.json, with exact original quotations and the required schema types. Package the existing source without copying or shell-escaping it again: /usr/bin/python3 -I - <<\'THEOREMOS_PACKAGE\'\nimport json\nfrom pathlib import Path\noutput = json.loads(Path("./Candidate.metadata.json").read_text(encoding="utf-8"))\noutput["source"] = Path("./Candidate.lean").read_bytes().decode("utf-8")\nPath("./OUTPUT.json.tmp").write_text(json.dumps(output, ensure_ascii=False), encoding="utf-8")\nPath("./OUTPUT.json.tmp").replace("./OUTPUT.json")\nTHEOREMOS_PACKAGE\nThis only serializes your chosen source and notes; host schema, exact coverage, source admission and Lean checks still decide acceptance.',
+                    'If source is already in ./Candidate.lean, write only attemptReview, coverage, assumptions, assumptionsExplanation and definitionsExplanation to ./Candidate.metadata.json, with exact original quotations and the required schema types. Package the existing source without copying or shell-escaping it again: /usr/bin/python3 -I - <<\'THEOREMOS_PACKAGE\'\nimport json\nfrom pathlib import Path\noutput = json.loads(Path("./Candidate.metadata.json").read_text(encoding="utf-8"))\noutput["source"] = Path("./Candidate.lean").read_bytes().decode("utf-8")\nPath("./OUTPUT.json.tmp").write_text(json.dumps(output, ensure_ascii=False), encoding="utf-8")\nPath("./OUTPUT.json.tmp").replace("./OUTPUT.json")\nTHEOREMOS_PACKAGE\nThis only serializes your chosen source and notes; host schema, exact coverage, source admission and Lean checks still decide acceptance.',
                   ]
                 : []),
               ...(!nativeOutput && request.fidelityPolicy
@@ -1095,9 +1117,16 @@ export async function runFormalization(directory: string, root: string, options:
                       completedOutput: {
                         file: outputFile,
                         validate: (value: unknown) => {
-                          validateOutput(value);
+                          // A new turn can see the previous OUTPUT.json before the writer starts.
+                          // Only the settled turn may fall back to an unreviewed statement.
+                          validateOutput(value, true);
                         },
-                        ...(outputFeedback ? { validationFeedback: outputFeedback } : {}),
+                        ...(outputFeedback
+                          ? {
+                              validationFeedback: (cause: unknown, output: { text: string }) =>
+                                cause instanceof MissingAttemptReview ? undefined : outputFeedback(cause, output),
+                            }
+                          : {}),
                       },
                     }),
                 onUsage: usage => {
@@ -1264,6 +1293,9 @@ export async function runFormalization(directory: string, root: string, options:
                 try {
                   validateOutput(output);
                 } catch (cause) {
+                  // The file watcher can validate the same bytes many times. Only a completed turn
+                  // consumes the one repair, shared across compiler retries and resumed sessions.
+                  if (cause instanceof MissingAttemptReview) state.attemptReviewRepairRequested = true;
                   message = outputFeedback(cause, { text: outputText });
                   event(
                     directGenerator
@@ -1953,7 +1985,7 @@ export async function runFormalization(directory: string, root: string, options:
                   revisionRequested = true;
                 return { compared, review, reviewerId: reviewer.id, ...(correspondence ? { correspondence } : {}) };
               };
-              const comparisons = [];
+              const comparisons: Awaited<ReturnType<typeof runReviewer>>[] = [];
               if (request.workflow?.reviewScheduling === 'parallel') {
                 // Join every role before revision/exit; preserve configured order, not finish order.
                 // A permanent role/infrastructure failure must also end a sibling's
@@ -1997,12 +2029,17 @@ export async function runFormalization(directory: string, root: string, options:
               const rejected = comparisons.filter(
                 item =>
                   item.review.verdict !== 'approved' ||
-                  (!structured &&
+                  ('issues' in item.review &&
                     (item.review.issues.length || Object.values(item.review.checks).some(value => !value))),
               );
               const decision =
                 structured && !deferredReviews.length
-                  ? resolveStructuredReviewPanel(comparisons.map(item => item.review))
+                  ? resolveStructuredReviewPanel(
+                      comparisons.map(({ review }) => {
+                        if (!('correspondences' in review)) throw new Error('formalization_review_identity_mismatch');
+                        return review;
+                      }),
+                    )
                   : undefined;
               writeMathJsonDurable(path.join(roundDirectory, 'reviews.json'), {
                 policy: 'all-approve',
@@ -2038,7 +2075,7 @@ export async function runFormalization(directory: string, root: string, options:
                           ': ' +
                           item.review.summary +
                           '\n' +
-                          (structured
+                          ('correspondences' in item.review
                             ? item.review.correspondences
                                 .filter(
                                   evidence => evidence.relation === 'mismatch' || evidence.relation === 'unresolved',

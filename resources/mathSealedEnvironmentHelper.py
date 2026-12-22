@@ -63,6 +63,7 @@ def main():
     group.add_argument('--source')
     group.add_argument('--image')
     group.add_argument('--check-tools', choices=['mount', 'build'])
+    parser.add_argument('--shared-root')
     parser.add_argument('--export-image')
     parser.add_argument('--expected-image-sha256')
     args = parser.parse_args()
@@ -101,91 +102,105 @@ def main():
         mountpoint.mkdir()
         image_path = workspace / 'dependencies.squashfs'
         with tempfile.TemporaryFile(dir=workspace) as diagnostics:
-            if args.source:
-                source = Path(args.source)
-                if not source.is_dir() or source.is_symlink():
-                    raise RuntimeError('sealed source must be a materialized directory')
-                total_bytes = 0
-                for directory, _, files in os.walk(source):
-                    cancelled()
-                    for filename in files:
-                        metadata = os.lstat(os.path.join(directory, filename))
-                        if stat.S_ISREG(metadata.st_mode):
-                            total_bytes += metadata.st_size
-                require_disk(workspace, total_bytes)
-                # snapfuse builds may omit zstd; gzip is supported by both
-                # mount implementations accepted above.
-                compressor = subprocess.Popen(
-                    [compressor_bin, str(source), str(image_path),
-                     '-noappend', '-quiet', '-no-progress', '-processors', '2',
-                     '-mem', '128M', '-comp', 'gzip', '-Xcompression-level', '1'],
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL, stderr=diagnostics)
-                while compressor.poll() is None:
-                    cancelled()
-                    time.sleep(0.05)
-                if compressor.returncode != 0:
-                    diagnostics.seek(0)
-                    raise RuntimeError('mksquashfs failed: ' + diagnostics.read(8192).decode(errors='replace'))
+            seals = 0
+            if args.shared_root:
+                # The deployer verifies the tree against the seed before publishing it.
+                # Each consumer pins that same read-only tree with its own lease socket.
+                mountpoint = Path(args.shared_root)
+                if not args.image or not args.expected_image_sha256 or args.export_image:
+                    raise RuntimeError('invalid shared proof environment request')
+                if not (os.statvfs(mountpoint).f_flag & os.ST_RDONLY):
+                    raise RuntimeError('shared proof environment must be mounted read-only')
+                image_digest = mountpoint.with_suffix('.sha256').read_text()
+                if image_digest != args.expected_image_sha256:
+                    raise RuntimeError('shared proof environment digest changed')
+                image_fd = os.open(args.image, os.O_RDONLY | os.O_NOFOLLOW)
             else:
-                input_fd = os.open(args.image, os.O_RDONLY | os.O_NOFOLLOW)
-                try:
-                    if not stat.S_ISREG(os.fstat(input_fd).st_mode):
-                        raise RuntimeError('squashfs image must be a regular file')
-                    require_disk(workspace, os.fstat(input_fd).st_size)
-                    with image_path.open('xb') as output:
+                if args.source:
+                    source = Path(args.source)
+                    if not source.is_dir() or source.is_symlink():
+                        raise RuntimeError('sealed source must be a materialized directory')
+                    total_bytes = 0
+                    for directory, _, files in os.walk(source):
+                        cancelled()
+                        for filename in files:
+                            metadata = os.lstat(os.path.join(directory, filename))
+                            if stat.S_ISREG(metadata.st_mode):
+                                total_bytes += metadata.st_size
+                    require_disk(workspace, total_bytes)
+                    # snapfuse builds may omit zstd; gzip is supported by both
+                    # mount implementations accepted above.
+                    compressor = subprocess.Popen(
+                        [compressor_bin, str(source), str(image_path),
+                         '-noappend', '-quiet', '-no-progress', '-processors', '2',
+                         '-mem', '128M', '-comp', 'gzip', '-Xcompression-level', '1'],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL, stderr=diagnostics)
+                    while compressor.poll() is None:
+                        cancelled()
+                        time.sleep(0.05)
+                    if compressor.returncode != 0:
+                        diagnostics.seek(0)
+                        raise RuntimeError('mksquashfs failed: ' + diagnostics.read(8192).decode(errors='replace'))
+                else:
+                    input_fd = os.open(args.image, os.O_RDONLY | os.O_NOFOLLOW)
+                    try:
+                        if not stat.S_ISREG(os.fstat(input_fd).st_mode):
+                            raise RuntimeError('squashfs image must be a regular file')
+                        require_disk(workspace, os.fstat(input_fd).st_size)
+                        with image_path.open('xb') as output:
+                            while True:
+                                cancelled()
+                                chunk = os.read(input_fd, 1024 * 1024)
+                                if not chunk:
+                                    break
+                                output.write(chunk)
+                    finally:
+                        os.close(input_fd)
+                # Keep the image on disk through a read-only descriptor, without a
+                # writable pathname. The image is reclaimed when its last FD closes.
+                image_path.chmod(0o400)
+                image_fd = os.open(image_path, os.O_RDONLY | os.O_NOFOLLOW)
+                image_path.unlink()
+                digest = hashlib.sha256()
+                os.lseek(image_fd, 0, os.SEEK_SET)
+                while True:
+                    cancelled()
+                    chunk = os.read(image_fd, 1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                if os.pread(image_fd, 4, 0) != b'hsqs':
+                    raise RuntimeError('image is not squashfs')
+                if args.expected_image_sha256 and digest.hexdigest() != args.expected_image_sha256:
+                    raise RuntimeError('cached image digest changed')
+                if args.export_image:
+                    # Publish an independent disk copy; never expose a writable alias
+                    # to the image backing an active immutable mount.
+                    os.lseek(image_fd, 0, os.SEEK_SET)
+                    output_fd = os.open(args.export_image, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                    with os.fdopen(output_fd, 'wb') as output:
                         while True:
                             cancelled()
-                            chunk = os.read(input_fd, 1024 * 1024)
+                            chunk = os.read(image_fd, 1024 * 1024)
                             if not chunk:
                                 break
                             output.write(chunk)
-                finally:
-                    os.close(input_fd)
-            # Keep the image on disk through a read-only descriptor, without a
-            # writable pathname. The image is reclaimed when its last FD closes.
-            image_path.chmod(0o400)
-            image_fd = os.open(image_path, os.O_RDONLY | os.O_NOFOLLOW)
-            image_path.unlink()
-            seals = 0
-            digest = hashlib.sha256()
-            os.lseek(image_fd, 0, os.SEEK_SET)
-            while True:
-                cancelled()
-                chunk = os.read(image_fd, 1024 * 1024)
-                if not chunk:
-                    break
-                digest.update(chunk)
-            if os.pread(image_fd, 4, 0) != b'hsqs':
-                raise RuntimeError('image is not squashfs')
-            if args.expected_image_sha256 and digest.hexdigest() != args.expected_image_sha256:
-                raise RuntimeError('cached image digest changed')
-            if args.export_image:
-                # Publish an independent disk copy; never expose a writable alias
-                # to the image backing an active immutable mount.
-                os.lseek(image_fd, 0, os.SEEK_SET)
-                output_fd = os.open(args.export_image, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-                with os.fdopen(output_fd, 'wb') as output:
-                    while True:
-                        cancelled()
-                        chunk = os.read(image_fd, 1024 * 1024)
-                        if not chunk:
-                            break
-                        output.write(chunk)
-                    output.flush()
-                    os.fsync(output.fileno())
-                    os.fchmod(output.fileno(), 0o400)
-            server = subprocess.Popen(
-                [snapfuse, '-f', '-o', 'ro', '/proc/self/fd/' + str(image_fd), str(mountpoint)],
-                pass_fds=[image_fd], stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=diagnostics)
-            while not os.path.ismount(mountpoint):
-                cancelled()
-                if server.poll() is not None:
-                    diagnostics.seek(0)
-                    raise RuntimeError('squashfuse failed: ' + diagnostics.read(8192).decode(errors='replace'))
-                time.sleep(0.025)
-            mounted = True
+                        output.flush()
+                        os.fsync(output.fileno())
+                        os.fchmod(output.fileno(), 0o400)
+                server = subprocess.Popen(
+                    [snapfuse, '-f', '-o', 'ro', '/proc/self/fd/' + str(image_fd), str(mountpoint)],
+                    pass_fds=[image_fd], stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=diagnostics)
+                while not os.path.ismount(mountpoint):
+                    cancelled()
+                    if server.poll() is not None:
+                        diagnostics.seek(0)
+                        raise RuntimeError('squashfuse failed: ' + diagnostics.read(8192).decode(errors='replace'))
+                    time.sleep(0.025)
+                mounted = True
+                image_digest = digest.hexdigest()
             root_fd = os.open(mountpoint, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             root_stat = os.fstat(root_fd)
             # Keep the mount attached so sandbox backends can bind the pinned FD.
@@ -202,8 +217,8 @@ def main():
                   'rootPath': '/proc/' + str(os.getpid()) + '/fd/' + str(root_fd),
                   'device': root_stat.st_dev, 'inode': root_stat.st_ino,
                   'imageFd': image_fd, 'imageBytes': os.fstat(image_fd).st_size,
-                  'imageSha256': digest.hexdigest(), 'seals': seals,
-                  'serverPid': server.pid, 'ptraceScope': ptrace_scope,
+                  'imageSha256': image_digest, 'seals': seals,
+                  'serverPid': server.pid if server else None, 'ptraceScope': ptrace_scope,
                   'leaseSocket': lease_socket, 'leaseToken': lease_token})
             owner_released = False
             lease_count = 0
@@ -212,7 +227,7 @@ def main():
             lease_ends = 0
             overlap_started = None
             overlap_seconds = 0.0
-            while server.poll() is None:
+            while server is None or server.poll() is None:
                 readers = list(clients)
                 if not owner_released:
                     readers.extend([sys.stdin.buffer, listener])
@@ -253,7 +268,7 @@ def main():
                                                 'ownerReleased': owner_released,
                                                 'seals': seals,
                                                 'imageBytes': os.fstat(image_fd).st_size,
-                                                'serverPid': server.pid,
+                                                'serverPid': server.pid if server else None,
                                             }) + '\n').encode())
                                             close = True
                                         elif message.get('action') in (None, 'acquire'):

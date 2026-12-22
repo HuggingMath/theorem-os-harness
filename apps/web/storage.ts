@@ -192,6 +192,17 @@ export class WebStorage {
     if (!owner || owner.length > 256) throw new WebStorageError(400, '会话标识无效。');
     return ['owners', digestKey(owner)];
   }
+  notebookDirectory(owner: string): string[] {
+    return [...this.ownerPath(owner), 'notebooks'];
+  }
+  providerUrls(owner: string): string[] {
+    return this.getRecord<string[]>([...this.ownerPath(owner), 'provider-urls.json']) ?? [];
+  }
+  saveProviderUrls(owner: string, urls: string[]) {
+    const target = [...this.ownerPath(owner), 'provider-urls.json'];
+    if (urls.length) this.saveRecord(target, urls);
+    else this.deleteRecord(target);
+  }
   private runPath(owner: string, id: string): string[] {
     return [...this.ownerPath(owner), 'runs', safeRunId(id)];
   }

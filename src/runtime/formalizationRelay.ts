@@ -10,6 +10,7 @@ import { mathDigest } from '../math/mathRuntimeIo';
 import { referenceResponsesAdmission } from './responsesAdmissionReference';
 import { runMathProcess } from '../math/mathProcess';
 import { SUB2API_PROVIDER } from './sub2api';
+import { customProviderEnvKey, fetchPublicProvider } from './codexConnectivity';
 import { createBoundedSseParser } from './boundedSseParser';
 import {
   normalizeModelRequestUsage,
@@ -259,7 +260,7 @@ function readProfile(directory: string, model: string, loopback: boolean): Profi
         url.password ||
         url.search ||
         url.hash ||
-        provider.env_key !== 'THEOREMOS_PROVIDER_API_KEY' ||
+        !['THEOREMOS_PROVIDER_API_KEY', customProviderEnvKey].includes(provider.env_key) ||
         provider.auth !== undefined ||
         !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u.test(model)
       )
@@ -559,7 +560,10 @@ export async function startFormalizationRelay(input: {
       };
       upstreamAttempted = true;
       renewIdleTimeout();
-      const upstream = await globalThis.fetch(profile.endpoint, upstreamInit);
+      const upstream =
+        profile.envKey === customProviderEnvKey
+          ? await fetchPublicProvider(profile.endpoint, upstreamInit)
+          : await globalThis.fetch(profile.endpoint, upstreamInit);
       controller.signal.throwIfAborted();
       if (!upstream.ok) {
         failure = 'upstream-http-error';

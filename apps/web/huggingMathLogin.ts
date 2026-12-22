@@ -17,48 +17,54 @@ const invalid = () => new WebAuthError(400, 'The HuggingMath sign-in request is 
 type Authorization = { state: string; challenge: string };
 type Form = Authorization & {
   expiresAt: number;
-  step: { captchaId: string } | { email: string; workbenchTermsVersion?: string };
+  step: { captchaId: string } | { email: string; workbenchTermsVersion?: string; rejected?: boolean };
 };
 type Grant = { sub: string; login: string; challenge: string; expiresAt: number };
 
-function loginPage(id: string, image: string | undefined, error?: string, workbenchTermsVersion?: string) {
-  const field = image
-    ? '<label>Email <input name="email" type="email" autocomplete="email" required></label><p>' +
-      '<img src="' +
-      image +
-      '" width="160" height="60" alt="Five-digit verification image"></p>' +
-      '<label>Digits in the image <input name="captcha" inputmode="numeric" pattern="[0-9]{5}" required></label>'
-    : '<label>Email verification code <input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required></label>';
-  return (
-    '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in to HuggingMath</title>' +
-    '</head><body><main><h1>Sign in to HuggingMath</h1>' +
-    (error ? '<p role="alert">' + error + '</p>' : '') +
-    (image
-      ? '<form method="post" action="' +
-        authorizePath +
-        '">' +
-        '<input type="hidden" name="flow" value="' +
-        id +
-        '">' +
-        '<label>Username or email <input name="login" autocomplete="username" required></label>' +
-        '<label>Password <input name="password" type="password" autocomplete="current-password" required></label>' +
-        '<p><button type="submit">Sign in with password</button></p></form><h2>Use an email code</h2>'
-      : '') +
-    '<form method="post" action="' +
-    authorizePath +
-    '"><input name="flow" type="hidden" value="' +
-    id +
-    '">' +
-    field +
-    (workbenchTermsVersion
-      ? '<p><label><input name="workbench_terms" value="accepted" type="checkbox"> Also sign in to TheoremOS. I agree to the workbench <a href="/terms.html" target="_blank" rel="noopener">terms</a> and <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a>.</label></p>'
-      : '') +
-    '<p><button type="submit">' +
-    (image ? 'Send email code' : 'Sign in') +
-    '</button></p></form>' +
-    '</main></body></html>'
-  );
+type LoginPageOptions = {
+  error?: string;
+  workbenchTermsVersion?: string;
+  emailOpen?: boolean;
+  login?: string;
+  email?: string;
+};
+
+function inputValue(value = '') {
+  return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function loginPage(id: string, image: string | undefined, options: LoginPageOptions = {}) {
+  const { error, workbenchTermsVersion, emailOpen } = options;
+  const form = `<form class="login-form" method="post" action="${authorizePath}"><input name="flow" type="hidden" value="${id}">`;
+  const submit = (text: string) =>
+    `<button class="button button-primary login-submit" type="submit">${text}</button></form>`;
+  const password = `${form}<label for="login">Username or email</label>
+    <input id="login" name="login" type="text" value="${inputValue(options.login)}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>
+    ${submit('Sign in with password')}`;
+  const email = `${form}<label for="email">Email</label>
+    <input id="email" type="email" name="email" value="${inputValue(options.email)}" autocomplete="email" required>
+    <label for="captcha">Digits in the image</label><div class="login-captcha-row">
+    <input id="captcha" name="captcha" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" required>
+    <img src="${image}" alt="Five-digit verification image" width="150" height="45"></div>
+    ${submit('Send email code')}`;
+  const verify = `${form}<label for="code">Email verification code</label>
+    <input class="login-code mono" id="code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required${error ? ' autofocus aria-invalid="true" aria-describedby="login-error"' : ''}>
+    ${workbenchTermsVersion ? '<label class="checkbox-option login-terms"><input name="workbench_terms" value="accepted" type="checkbox"><span>Also sign in to TheoremOS. I agree to the workbench <a href="/terms.html" target="_blank" rel="noopener">terms</a> and <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a>.</span></label>' : ''}
+    ${submit('Sign in')}`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Sign in to HuggingMath · TheoremOS</title><link rel="icon" href="/assets/favicon.svg">
+    <script src="/theme.js"></script><link rel="stylesheet" href="/app.css"></head><body class="login-page">
+    <main class="login-shell"><a class="brand" href="https://theoremos.huggingmath.com/en/" aria-label="TheoremOS home">
+    <img src="/assets/mark.svg" alt="" width="26" height="26"><span>Theorem<span class="brand-os">OS</span></span></a>
+    <section class="login-card" aria-labelledby="login-heading"><h1 id="login-heading">${image ? 'Sign in to HuggingMath' : 'Check your email'}</h1>
+    <p class="login-lead">${image ? 'Use your TheoremOS account to continue to the community.' : `Enter the six-digit code sent to ${inputValue(options.email)}.`}</p>
+    ${image ? '' : `${form}<button class="text-button" type="submit" name="change_email" value="1">Change email address</button></form>`}
+    ${error ? '<div id="login-error" class="inline-error" role="alert">' + error + '</div>' : ''}
+    ${image ? (emailOpen ? email : password) + '<details><summary class="text-button">' + (emailOpen ? 'Use a password' : 'Use an email code') + '</summary>' + (emailOpen ? password : email) + '</details>' : verify}
+    ${form}<button class="text-button" type="submit" name="cancel" value="1">Cancel sign-in</button></form>
+    </section><p class="login-footer"><a href="https://huggingmath.com/">HuggingMath community</a> · <a href="/guide.html">Guide</a> · <a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a></p>
+    </main></body></html>`;
 }
 
 export class HuggingMathLogin {
@@ -79,13 +85,50 @@ export class HuggingMathLogin {
     const state = url.searchParams.get('state') ?? '';
     const challenge = url.searchParams.get('code_challenge') ?? '';
     if (!/^[a-zA-Z0-9_-]{32,128}$/u.test(state) || !encodedToken.test(challenge)) throw invalid();
-    if (account && this.auth.allowed(accountLogin(account), 'huggingmath')) {
+    if (
+      url.searchParams.get('prompt') !== 'login' &&
+      account &&
+      this.auth.allowed(accountLogin(account), 'huggingmath')
+    ) {
       return { redirect: this.redirect({ state, challenge }, account) };
     }
     return { html: this.emailForm({ state, challenge }, ip) };
   }
 
-  private emailForm(authorization: Authorization, ip: string, error?: string) {
+  verificationPage(state: string, cookieHeader = '') {
+    const name = this.verificationCookie(state) + '=';
+    const id = cookieHeader
+      .split(';')
+      .map(cookie => cookie.trim())
+      .find(cookie => cookie.startsWith(name))
+      ?.slice(name.length);
+    const form = id && this.forms.get(id);
+    if (!id || !form || form.state !== state || form.expiresAt <= Date.now() || !('email' in form.step))
+      throw invalid();
+    const { email, workbenchTermsVersion, rejected } = form.step;
+    return {
+      html: loginPage(id, undefined, {
+        email,
+        workbenchTermsVersion,
+        error: rejected
+          ? 'The code is incorrect or expired. To request a new code, choose Change email address.'
+          : undefined,
+      }),
+    };
+  }
+
+  private verificationCookie(state: string) {
+    return `hm_verify_${state}`;
+  }
+
+  private verificationRedirect(state: string, id: string) {
+    return {
+      redirect: `${authorizePath}?verify=${encodeURIComponent(state)}`,
+      verificationCookie: { name: this.verificationCookie(state), value: id, maxAge: formLifetime / 1000 },
+    };
+  }
+
+  private emailForm(authorization: Authorization, ip: string, options: LoginPageOptions = {}) {
     this.prune(this.forms);
     this.auth.prune();
     const captcha = this.auth.captcha(ip, 'huggingmath');
@@ -96,13 +139,25 @@ export class HuggingMathLogin {
       expiresAt: Date.now() + formLifetime,
       step: { captchaId: captcha.id },
     });
-    return loginPage(id, captcha.image, error);
+    return loginPage(id, captcha.image, options);
   }
 
   async submit(ip: string, body: URLSearchParams) {
     const id = body.get('flow') ?? '';
     const form = this.forms.get(id);
     if (!form || form.expiresAt <= Date.now()) throw invalid();
+    if (body.get('cancel') === '1') {
+      this.forms.delete(id);
+      const callback = new URL(this.config.callback);
+      callback.searchParams.set('state', form.state);
+      callback.searchParams.set('error', 'access_denied');
+      return { redirect: callback.href };
+    }
+    if ('email' in form.step && body.get('change_email') === '1') {
+      const html = this.emailForm(form, ip, { emailOpen: true, email: form.step.email });
+      this.forms.delete(id);
+      return { html };
+    }
     if ('captchaId' in form.step) {
       this.forms.delete(id);
       if (body.has('login')) {
@@ -121,7 +176,10 @@ export class HuggingMathLogin {
         } catch (error) {
           if (!(error instanceof WebAuthError)) throw error;
           return {
-            html: this.emailForm(form, ip, 'Sign-in failed. Check your account and password or try again later.'),
+            html: this.emailForm(form, ip, {
+              error: 'Sign-in failed. Check your account and password or try again later.',
+              login: body.get('login') ?? '',
+            }),
           };
         }
       }
@@ -140,15 +198,15 @@ export class HuggingMathLogin {
           expiresAt: Date.now() + formLifetime,
           step: { email, workbenchTermsVersion },
         });
-        return { html: loginPage(codeForm, undefined, undefined, workbenchTermsVersion) };
+        return this.verificationRedirect(form.state, codeForm);
       } catch (error) {
         if (!(error instanceof WebAuthError)) throw error;
         return {
-          html: this.emailForm(
-            form,
-            ip,
-            'The code could not be sent. Check your invitation and verification image, then try again.',
-          ),
+          html: this.emailForm(form, ip, {
+            error: 'The code could not be sent. Check your invitation and verification image, then try again.',
+            emailOpen: true,
+            email: body.get('email') ?? '',
+          }),
         };
       }
     }
@@ -157,14 +215,8 @@ export class HuggingMathLogin {
       account = this.auth.verifyCode({ email: form.step.email, code: body.get('code') }, 'huggingmath');
     } catch (error) {
       if (!(error instanceof WebAuthError)) throw error;
-      return {
-        html: loginPage(
-          id,
-          undefined,
-          'The code is incorrect or expired. To request another code, start sign-in again from HuggingMath.',
-          form.step.workbenchTermsVersion,
-        ),
-      };
+      form.step.rejected = true;
+      return this.verificationRedirect(form.state, id);
     }
     this.forms.delete(id);
     if (

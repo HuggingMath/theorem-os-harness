@@ -156,7 +156,7 @@ function assertSkillBaseline(plan: Plan): void {
     !['native', 'file'].includes(skill.loading)
   )
     throw new Error('comparison_skill_configuration_mismatch');
-  const repetitions = plan.configuration.repetitions;
+  const repetitions = plan.configuration.repetitions ?? 0;
   if (!Number.isSafeInteger(repetitions) || repetitions < 1) throw new Error('comparison_skill_repetitions_missing');
   const expected = comparisonOrder(repetitions, skillArms);
   if (
@@ -238,7 +238,7 @@ function experimentDefinitions(plan: Plan) {
   )
     throw new Error('comparison_module_configuration_mismatch');
   const variants = describeModuleExperiment(experiment, plan.configuration.workers);
-  const repetitions = plan.configuration.repetitions;
+  const repetitions = plan.configuration.repetitions ?? 0;
   if (!Number.isSafeInteger(repetitions) || repetitions < 1) throw new Error('comparison_module_repetitions_missing');
   const expected = comparisonOrder(
     repetitions,

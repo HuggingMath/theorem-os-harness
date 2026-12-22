@@ -29,8 +29,11 @@ describe('HuggingMath email login', () => {
   let site: string;
   let code: string;
   let sentTo: string;
+  let deliveries: number;
 
   beforeEach(async () => {
+    sentTo = '';
+    deliveries = 0;
     const reservation = net.createServer();
     await new Promise<void>(resolve => reservation.listen(0, '127.0.0.1', resolve));
     const port = (reservation.address() as net.AddressInfo).port;
@@ -52,6 +55,7 @@ describe('HuggingMath email login', () => {
         sample: null,
         captchaAnswer: () => '12345',
         mailer: async message => {
+          deliveries++;
           sentTo = message.to;
           code = /\b\d{6}\b/u.exec(message.text)![0];
         },
@@ -88,13 +92,21 @@ describe('HuggingMath email login', () => {
     expect(location.searchParams.get('state')).toBe(state);
     return location.searchParams.get('code')!;
   }
+  async function verificationPage(redirect: Response) {
+    expect(redirect.status).toBe(303);
+    const route = redirect.headers.get('location')!;
+    expect(route).toBe(`${authorize}?verify=${state}`);
+    const cookie = redirect.headers.getSetCookie()[0].split(';')[0];
+    const page = await go(route, { headers: { Cookie: cookie } });
+    expect(page.status).toBe(200);
+    return page.text();
+  }
   async function sendSharedCode(email: string, workbenchTerms = false) {
     const page = await go(authRoute);
     expect(page.status).toBe(200);
     const send = await postForm({ flow: formId(await page.text()), email, captcha: '12345' });
-    expect(send.status).toBe(200);
     expect(sentTo).toBe(email);
-    const verification = await send.text();
+    const verification = await verificationPage(send);
     if (workbenchTerms) expect(verification).toContain('name="workbench_terms"');
     if (email === hugEmail) expect(verification).not.toContain('name="workbench_terms"');
     return formId(verification);
@@ -124,6 +136,78 @@ describe('HuggingMath email login', () => {
     return post('/api/auth/verify', { email: workbenchEmail, code, terms, termsVersion: 'v1' });
   }
 
+  it.each(['password', 'code'])('cancels at the %s step and returns to the community', async step => {
+    let html = await (await go(authRoute)).text();
+    if (step === 'code') {
+      html = await verificationPage(await postForm({ flow: formId(html), email: hugEmail, captcha: '12345' }));
+      expect(html).toContain('Check your email');
+    }
+    expect(html).toContain('name="cancel" value="1">Cancel sign-in');
+    const cancel = { flow: formId(html), cancel: '1' };
+    const response = await postForm(cancel);
+    expect(response.status).toBe(303);
+    const destination = new URL(response.headers.get('location')!);
+    expect(destination.origin + destination.pathname).toBe(callback);
+    expect(Object.fromEntries(destination.searchParams)).toEqual({ state, error: 'access_denied' });
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect((await postForm(cancel)).status).toBe(400);
+  });
+
+  it('keeps the email address when retrying the image verification', async () => {
+    const initial = await (await go(authRoute)).text();
+    const failed = await postForm({ flow: formId(initial), email: hugEmail, captcha: '00000' });
+    expect(failed.status).toBe(200);
+    expect(sentTo).toBe('');
+    const retry = await failed.text();
+    expect(retry).toContain('The code could not be sent.');
+    const email = /name="email" value="([^"]*)"/u.exec(retry)?.[1];
+    expect(email).toBe(hugEmail);
+    expect(formId(retry)).not.toBe(formId(initial));
+    const sent = await postForm({ flow: formId(retry), email: email!, captcha: '12345' });
+    const verification = await verificationPage(sent);
+    expect(verification).toContain('Check your email');
+    expect(sentTo).toBe(hugEmail);
+    expect(verification).not.toContain('autofocus');
+    const wrongCode = code === '000000' ? '111111' : '000000';
+    const rejected = await postForm({ flow: formId(verification), code: wrongCode });
+    const retryCodePage = await verificationPage(rejected);
+    expect(retryCodePage).toMatch(/<input[^>]*id="code"[^>]*autofocus[^>]*aria-describedby="login-error"/u);
+    expect(retryCodePage).toContain('id="login-error"');
+    const result = await postForm({ flow: formId(retryCodePage), code });
+    expect((await (await exchange(granted(result))).json()).email).toBe(hugEmail);
+  });
+
+  it('lets readers correct the recipient before completing the same community sign-in', async () => {
+    const firstPage = await (await go(authRoute)).text();
+    const firstSend = await postForm({ flow: formId(firstPage), email: workbenchEmail, captcha: '12345' });
+    const firstVerification = await verificationPage(firstSend);
+    expect(firstVerification).toContain(`six-digit code sent to ${workbenchEmail}`);
+    expect(firstVerification).toContain('name="change_email"');
+    const edit = await postForm({ flow: formId(firstVerification), change_email: '1' });
+    expect(edit.status).toBe(200);
+    const editPage = await edit.text();
+    expect(editPage).toContain(`name="email" value="${workbenchEmail}"`);
+    const corrected = await postForm({ flow: formId(editPage), email: hugEmail, captcha: '12345' });
+    const verification = await verificationPage(corrected);
+    expect(sentTo).toBe(hugEmail);
+    expect(verification).toContain(`six-digit code sent to ${hugEmail}`);
+    const result = await postForm({ flow: formId(verification), code });
+    expect((await (await exchange(granted(result))).json()).email).toBe(hugEmail);
+  });
+
+  it('reloads email verification without sending more mail and retires it on cancellation', async () => {
+    const initial = await (await go(authRoute)).text();
+    const sent = await postForm({ flow: formId(initial), email: hugEmail, captcha: '12345' });
+    const first = await verificationPage(sent);
+    expect(formId(await verificationPage(sent))).toBe(formId(first));
+    expect(deliveries).toBe(1);
+    const route = sent.headers.get('location')!;
+    expect((await go(route)).status).toBe(400);
+    expect((await postForm({ flow: formId(first), cancel: '1' })).status).toBe(303);
+    const cookie = sent.headers.getSetCookie()[0].split(';')[0];
+    expect((await go(route, { headers: { Cookie: cookie } })).status).toBe(400);
+  });
+
   it('shares the resend limit and checks that the email code was issued for this sign-in flow', async () => {
     const flow = await sendSharedCode(workbenchEmail, true);
     const post = await workbenchPost();
@@ -148,10 +232,44 @@ describe('HuggingMath email login', () => {
     expect((await exchange(sharedCode)).status).toBe(400);
   });
 
+  it('authenticates imported community credentials without granting workbench admission', async () => {
+    const username = 'previous-user',
+      id = crypto.randomUUID(),
+      password = 'fixture password';
+    const key = crypto.createHash('sha256').update(username).digest('hex') + '.json';
+    service.storage.createRecord(['accounts', key], {
+      id,
+      username,
+      createdAt: new Date().toISOString(),
+      huggingMathOnly: true,
+    });
+    const salt = 'fixtureSalt',
+      iterations = 100000;
+    service.storage.createRecord(['passwords', key], {
+      algorithm: 'pbkdf2_sha256',
+      iterations,
+      salt,
+      digest: crypto.pbkdf2Sync(password, salt, iterations, 32, 'sha256').toString('base64'),
+    });
+    const firstPage = await (await go(authRoute)).text();
+    const failed = await postForm({ flow: formId(firstPage), login: username, password: 'wrong-fixture-password' });
+    expect(failed.status).toBe(200);
+    const retryPage = await failed.text();
+    expect(retryPage).toContain(`name="login" type="text" value="${username}"`);
+    expect(retryPage).not.toContain('wrong-fixture-password');
+    const result = await postForm({ flow: formId(retryPage), login: username, password });
+    expect(result.headers.get('set-cookie')).toBeNull();
+    expect(await (await exchange(granted(result))).json()).toEqual({ sub: id, username });
+    expect(service.auth!.allowed(username)).toBe(false);
+  });
+
   it('reuses the existing verified account in both directions', async () => {
     const workbench = await workbenchOtp(true);
     expect(workbench.status).toBe(200);
     const cookie = workbench.headers.getSetCookie()[0].split(';')[0];
+    const switchAccount = await go(authRoute + '&prompt=login', { headers: { Cookie: cookie } });
+    expect(switchAccount.status).toBe(200);
+    expect(await switchAccount.text()).toContain('name="password"');
     const identity = await (await exchange(granted(await go(authRoute, { headers: { Cookie: cookie } })))).json();
     const freshShared = await login(workbenchEmail);
     const sharedCookie = freshShared.headers.getSetCookie()[0].split(';')[0];

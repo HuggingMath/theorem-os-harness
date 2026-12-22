@@ -83,7 +83,8 @@ export type MathAgentOptions = {
     settled?: (outputDigest?: string) => void;
     /** Review advisory outputs that did not qualify as a completed submission. */
     reviewIncomplete?: (value: unknown, turnId: string) => string | undefined;
-    validationFeedback?: (error: unknown, output: { text: string; turnId: string }) => string;
+    /** Return undefined to defer feedback until the turn has settled. */
+    validationFeedback?: (error: unknown, output: { text: string; turnId: string }) => string | undefined;
   };
   signal?: AbortSignal;
 };

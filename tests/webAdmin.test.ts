@@ -2,11 +2,14 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mathDigest } from '../src/math/mathRuntimeIo';
+import type { WebJobs } from '../apps/web/jobs';
+import { createAccountReport, recordChatUsage } from '../apps/web/adminAccounts';
 import { createWebService } from '../apps/web/server';
 import { readWebConfig } from '../apps/web/config';
 import type { WebRunner } from '../apps/web/runner';
-import type { WebAdminOverview, WebSession } from '../apps/web/shared';
+import type { WebAdminOverview, WebRun, WebSession } from '../apps/web/shared';
 
 const runner: WebRunner = {
   async readiness() {
@@ -116,6 +119,248 @@ describe('admin accounts manage the allowlist and see beta totals, never other r
     expect((await request('/api/admin/overview', bob)).status).toBe(403);
     expect((await request('/api/admin/allowlist', bob, { email: 'mallory@example.org' })).status).toBe(403);
     expect(fs.readFileSync(file, 'utf8')).not.toContain('mallory');
+  });
+
+  it('protects account usage, attributes replies and never exposes private task data', async () => {
+    fs.writeFileSync(path.join(root, 'admin-accounts.template'), 'account report');
+    const guest = await anonymous();
+    const bob = await login('bob@example.org');
+    const admin = await login('admin@example.org');
+    for (const route of ['/admin/accounts', '/api/admin/accounts']) {
+      expect((await fetch(baseUrl + route, { redirect: 'manual', headers: { Cookie: guest.cookie } })).status).toBe(
+        route.startsWith('/api/') ? 403 : 302,
+      );
+      expect((await request(route, bob)).status).toBe(403);
+      const response = await request(route, admin);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toContain('no-store');
+    }
+    expect((await request('/admin-accounts.template', bob)).status).toBe(404);
+    const auth = service.auth!;
+    const owner = 'account:' + auth.getAccount('bob@example.org')!.id;
+    recordChatUsage(service.storage, auth, owner, { inputTokens: 10, outputTokens: 2 });
+    recordChatUsage(service.storage, auth, owner);
+    const run = {
+      id: 'run-1',
+      source: 'private-proof',
+      result: { report: { usage: { totalTokens: 50 } } },
+      observation: { inspection: { usage: { totalTokens: 45 } } },
+    };
+    const list = vi
+      .spyOn(service.jobs, 'list')
+      .mockImplementation(key => (key === owner ? [run as unknown as WebRun] : []));
+    try {
+      const result = await (await request('/api/admin/accounts', admin)).json();
+      expect(result.accounts).toHaveLength(2);
+      expect(result.accounts).toContainEqual(expect.objectContaining({ email: 'admin@example.org', tokens: 0 }));
+      expect(result.accounts).toContainEqual(
+        expect.objectContaining({
+          email: 'bob@example.org',
+          tokens: 62,
+          usage: expect.objectContaining({ chat: { count: 2, reported: 1, tokens: 12 } }),
+        }),
+      );
+      expect(JSON.stringify(result)).not.toMatch(/private-proof|apiKey|password|csrf|session|"id"/i);
+    } finally {
+      list.mockRestore();
+    }
+  });
+
+  it('shows task stages and answering state by owner without billing in-flight answers or exposing raw turns', async () => {
+    const admin = await login('admin@example.org');
+    await login('bob@example.org');
+    const auth = service.auth!;
+    const owner = 'account:' + auth.getAccount('bob@example.org')!.id;
+    const at = '2026-12-17T13:05:08.000Z';
+    const task = {
+      id: 'case',
+      title: 'Fermat inequality',
+      status: 'running',
+      phase: 'proof_check_started',
+      createdAt: at,
+      updatedAt: at,
+      events: [{ type: 'turn_started', at, message: 'private-activity', details: { turn: 2 } }],
+      source: 'private-proof',
+    };
+    const jobs = { list: (key: string) => (key === owner ? [task] : []) } as unknown as WebJobs;
+    let pending = true;
+    const live = {
+      current: (key: string) =>
+        pending && key === owner ? { at, model: 'test', topic: 'Fermat discussion' } : undefined,
+    };
+    const getReport = createAccountReport(service.storage, jobs, service.formalizations, live);
+    const read = () => getReport(auth, () => false).accounts;
+    const accounts = read();
+    expect(accounts.find(a => a.admin)?.activities).toEqual([]);
+    const bob = accounts.find(a => !a.admin)!;
+    expect(bob.usage.chat.count).toBe(0);
+    expect(bob.activities).toContainEqual(
+      expect.objectContaining({ title: 'Fermat inequality', step: '检查候选证明', round: 2 }),
+    );
+    expect(bob.activities).toContainEqual(
+      expect.objectContaining({ title: 'Fermat discussion', status: 'running', tokens: null }),
+    );
+    expect(JSON.stringify(accounts)).not.toContain('private-');
+    pending = false;
+    recordChatUsage(service.storage, auth, owner, { totalTokens: 10 }, 'test', { at, topic: 'Fermat discussion' });
+    Object.assign(task, {
+      status: 'completed',
+      result: { status: 'evaluated_failed', report: {}, proof: 'private-data' },
+    });
+    const done = read().find(a => !a.admin)!;
+    expect(done.activities).toHaveLength(2);
+    expect(done.activities.find(a => a.kind === 'research')?.step).toBe('证明验收未通过');
+    expect(done.activities.find(a => a.kind === 'chat')).toMatchObject({
+      title: 'Fermat discussion',
+      status: 'completed',
+      tokens: 10,
+    });
+    recordChatUsage(service.storage, auth, owner, undefined, 'test', { at, topic: 'api_key=private-value' });
+    expect(JSON.stringify(read())).not.toContain('private-');
+  });
+
+  it('shares later turns only for new chats submitted with sharing on, and never re-enables a revoked chat', async () => {
+    const admin = await login('admin@example.org');
+    const bob = await login('bob@example.org');
+    const owner = 'account:' + service.auth!.getAccount('bob@example.org')!.id;
+    const createdAt = new Date().toISOString();
+    const original = 'Test problem: sum the series';
+    const read = vi.spyOn(service.formalizations, 'read').mockImplementation((user, id) => {
+      expect(user).toBe(owner);
+      return {
+        id,
+        original,
+        environment: 'standard',
+        model: 'fixture',
+        effort: 'high',
+        status: 'running',
+        createdAt,
+        updatedAt: createdAt,
+      };
+    });
+    const create = async (formalizationId: string, shareWithAdmin?: boolean) => {
+      const response = await request('/api/conversations', bob, { formalizationId, shareWithAdmin });
+      expect(response.status).toBe(201);
+      return (await response.json()).conversation;
+    };
+    const summaries = async () => {
+      const report = await (await request('/api/admin/accounts', admin)).json();
+      expect(JSON.stringify(report)).not.toContain(original);
+      return report.accounts.find((account: { email: string }) => account.email === 'bob@example.org').sharedChats;
+    };
+    try {
+      const legacy = crypto.randomUUID();
+      await create(legacy);
+      await create(legacy, true);
+      await create(crypto.randomUUID(), false);
+      expect(await summaries()).toEqual([]);
+      const task = crypto.randomUUID();
+      const conversation = await create(task, true);
+      const [entry] = await summaries();
+      expect(entry.ongoing).toBe(true);
+      expect(service.conversations.list(owner).find(item => item.id === conversation.id)?.adminShareOngoing).toBe(true);
+      const route = '/api/admin/conversations/' + entry.reference;
+      expect((await request(route, bob)).status).toBe(403);
+      const messages = async () => (await (await request(route, admin)).json()).messages;
+      expect(await messages()).toEqual([expect.objectContaining({ text: original })]);
+      const record = ['owners', mathDigest(owner), 'conversations', conversation.id + '.json'];
+      const append = (text: string) => {
+        conversation.messages.push({ ...conversation.messages[0], id: crypto.randomUUID(), text });
+        service.storage.saveRecord(record, conversation);
+      };
+      append('Follow-up question');
+      expect((await messages())[1]).toMatchObject({ text: 'Follow-up question' });
+      const path = '/api/conversations/' + conversation.id + '/admin-share';
+      expect((await request(path, bob, undefined, 'DELETE')).status).toBe(200);
+      append('Private after revocation');
+      expect((await create(task, true)).id).toBe(conversation.id);
+      expect((await request(route, admin)).status).toBe(404);
+      expect(await summaries()).toEqual([]);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('limits admin reads to the text shared by the owner, including older conversations', async () => {
+    const admin = await login('admin@example.org');
+    const bob = await login('bob@example.org');
+    const carol = await login('carol@example.org');
+    const owner = 'account:' + service.auth!.getAccount('bob@example.org')!.id;
+    const id = crypto.randomUUID();
+    const updatedAt = '2026-12-10T10:00:00.000Z';
+    const record = ['owners', mathDigest(owner), 'conversations', id + '.json'];
+    const turn = (role: string, text: string) => ({
+      id: crypto.randomUUID(),
+      role,
+      kind: 'text',
+      text,
+      status: 'complete',
+      createdAt: updatedAt,
+    });
+    const saved = {
+      id,
+      title: 'Private title',
+      createdAt: updatedAt,
+      updatedAt,
+      messages: [
+        turn('user', 'Original problem'),
+        { ...turn('assistant', 'private run'), kind: 'task' },
+        { ...turn('user', 'Why?'), requestId: 'private request' },
+        turn('assistant', 'Because x = y. sk-privatecredential'),
+        { ...turn('user', 'private guidance'), kind: 'guidance' },
+        turn('user', 'What next?'),
+        { ...turn('assistant', 'private partial'), status: 'error', error: 'private error' },
+      ],
+    };
+    service.storage.saveRecord(record, saved);
+    const share = '/api/conversations/' + id + '/admin-share';
+    const reports = async () => (await (await request('/api/admin/accounts', admin)).json()).accounts;
+    const shares = async () => {
+      const accounts = await reports();
+      expect(JSON.stringify(accounts)).not.toMatch(/private|Why\?|Because|Original problem/i);
+      return accounts.find((account: { email: string }) => account.email === 'bob@example.org').sharedChats;
+    };
+    expect(await shares()).toEqual([]);
+    expect((await request('/api/admin/conversations/' + id, admin)).status).toBe(404);
+    expect((await request(share, { ...bob, csrf: 'bad' }, { updatedAt }, 'PUT')).status).toBe(403);
+    expect((await request(share, carol, { updatedAt }, 'PUT')).status).toBe(404);
+    expect((await request(share, admin, { updatedAt }, 'PUT')).status).toBe(404);
+    expect((await request(share, bob, { updatedAt: '2026-01-01T00:00:00.000Z' }, 'PUT')).status).toBe(409);
+    expect((await request(share, bob, { updatedAt }, 'PUT')).status).toBe(200);
+    const [entry] = await shares();
+    expect(entry.count).toBe(5);
+    expect(service.conversations.list(owner)[0].adminSharedAt).toBe(entry.sharedAt);
+    const route = '/api/admin/conversations/' + entry.reference;
+    for (const visitor of [await anonymous(), carol, bob]) expect((await request(route, visitor)).status).toBe(403);
+    expect((await request(route, admin, undefined, 'DELETE')).status).toBe(405);
+    const response = await request(route, admin);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    const shared = await response.json();
+    expect(shared.messages.map((message: { text: string }) => message.text)).toEqual([
+      'Original problem',
+      'Why?',
+      'Because x = y. [已隐藏]',
+      'What next?',
+      '',
+    ]);
+    expect(JSON.stringify(shared)).not.toMatch(/private|requestId|guidance|"id"/i);
+    expect(service.storage.getRecord(record)).toEqual(saved);
+    saved.messages.push(turn('user', 'Later question'));
+    service.storage.saveRecord(record, saved);
+    expect(await (await request(route, admin)).json()).toEqual(shared);
+    expect((await request(share, carol, undefined, 'DELETE')).status).toBe(200);
+    expect((await request(route, admin)).status).toBe(200);
+    expect((await request(share, bob, undefined, 'DELETE')).status).toBe(200);
+    expect((await request(route, admin)).status).toBe(404);
+    expect(await shares()).toEqual([]);
+    expect((await request(share, bob, { updatedAt }, 'PUT')).status).toBe(200);
+    const [again] = await shares();
+    expect(again.reference).not.toBe(entry.reference);
+    expect(again.count).toBe(6);
+    expect((await request('/api/conversations/' + id, bob, undefined, 'DELETE')).status).toBe(200);
+    expect((await request('/api/admin/conversations/' + again.reference, admin)).status).toBe(404);
+    expect(await shares()).toEqual([]);
   });
 
   it('lists each address with its source and the accounts with milestones, but no runs', async () => {

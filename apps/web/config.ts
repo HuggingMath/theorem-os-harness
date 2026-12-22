@@ -10,6 +10,7 @@ import {
   type WebTemplate,
 } from './shared';
 import { allowlistFile, normalizeEmail, type WebAuthConfig, type WebSignupMode } from './auth';
+import { isCustomProvider } from './harness';
 import { webQuotaDefaults, type WebQuotaLimits } from './quota';
 import { researchExamples } from './problemExamples';
 import { webTaskEnvironment, webTaskEnvironmentName, webTaskEnvironmentDescription } from './environment';
@@ -34,6 +35,7 @@ export type WebConfig = {
   staticRoot: string;
   dataRoot?: string;
   workerImage: string;
+  sharedMathlibRoot?: string;
   explanationWorkerImage?: string;
   texImage: string;
   /** The git commit the image was built from (Dockerfile ARG), reported by /healthz; absent when unknown. */
@@ -126,6 +128,8 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     ) as WebWorkerProvider[];
   if (new Set(providers.map(provider => provider.id)).size !== providers.length)
     throw new Error('Provider IDs must be unique.');
+  if (providers.some(provider => isCustomProvider(provider.id)))
+    throw new Error('Address-derived BYOK provider IDs are reserved for personal endpoints.');
   for (const provider of providers) provider.baseUrl = providerBaseUrl(provider.baseUrl);
   const accountProviderUrls = env.THEOREMOS_WEB_ACCOUNT_PROVIDER_URLS
     ? z
@@ -271,6 +275,7 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     publicUrl: publicUrl.origin,
     staticRoot: path.resolve(env.THEOREMOS_WEB_STATIC_ROOT || 'out/web'),
     ...(env.THEOREMOS_WEB_DATA_ROOT ? { dataRoot: path.resolve(env.THEOREMOS_WEB_DATA_ROOT) } : {}),
+    sharedMathlibRoot: env.THEOREMOS_WEB_SHARED_MATHLIB_ROOT || undefined,
     workerImage: env.THEOREMOS_WEB_WORKER_IMAGE || 'theorem-os-worker:local',
     explanationWorkerImage: env.THEOREMOS_WEB_EXPLANATION_WORKER_IMAGE?.trim() || undefined,
     texImage: env.THEOREMOS_WEB_TEX_IMAGE || 'theorem-os-tex:local',

@@ -19,6 +19,7 @@ const resultSchema = z.object({
   stderr: z.string(),
   stdoutSha256: digest.optional(),
   stderrSha256: digest.optional(),
+  depthRetry: z.string().optional(),
 });
 const entrySchema = z
   .object({
@@ -42,6 +43,7 @@ export type LeanCompilationResult = {
   stderr: string;
   stdoutSha256?: string;
   stderrSha256?: string;
+  depthRetry?: string;
 };
 
 export const completeLeanCompilationOutput = (

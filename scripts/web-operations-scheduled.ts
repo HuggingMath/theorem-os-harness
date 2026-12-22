@@ -15,6 +15,8 @@ type Options = {
   stateRoot: string;
   intervalHours?: number;
   drainSeconds?: number;
+  legacyWorkerPeers?: string[];
+  operationsImage?: string;
   force?: boolean;
 };
 type Lease = { containerId: string; owner: string; startedAt: string };
@@ -173,22 +175,54 @@ export function scheduledBackup(options: Options, command: Command = docker) {
       return record({ status: 'deferred', reason: 'container_not_available', passed: false });
     if (!current.Mounts.some(mount => mount.Type === 'volume' && mount.Destination === '/var/lib/theorem-os'))
       throw new Error('backup_data_volume_missing');
-    const status = JSON.parse(
-      command([
-        'exec',
-        current.Id,
-        'bun',
-        'scripts/web-operations.ts',
-        'status',
-        '--data-root',
-        '/var/lib/theorem-os',
-        '--container',
-        options.container,
-      ]),
-    ) as Operations;
+    const image = options.operationsImage;
+    if (image !== undefined && !/^sha256:[a-f0-9]{64}$/u.test(image)) throw new Error('invalid_operations_image_id');
+    // A pre-upgrade backup can use the new inspector while the service stays on its old image.
+    // Inherit the source container's mount layout, including volume subpaths and its Docker socket.
+    const inspectArgs = image
+      ? [
+          'run',
+          '--rm',
+          '--pull=never',
+          '--network',
+          'none',
+          '--read-only',
+          '--cap-drop=ALL',
+          '--security-opt=no-new-privileges',
+          '--volumes-from',
+          `${current.Id}:ro`,
+          '--entrypoint',
+          'bun',
+          image,
+        ]
+      : ['exec', current.Id, 'bun'];
+    const inspectQueues = (operation: 'status' | 'wait-drained', extra: string[] = [], timeout?: number) =>
+      command(
+        [
+          ...inspectArgs,
+          'scripts/web-operations.ts',
+          operation,
+          '--data-root',
+          '/var/lib/theorem-os',
+          '--container',
+          current.Id,
+          ...(options.legacyWorkerPeers ?? []).flatMap(peer => ['--legacy-worker-peer', peer]),
+          ...extra,
+        ],
+        timeout,
+      );
+    const status = JSON.parse(inspectQueues('status')) as Operations;
     if (status.maintenance) return record({ status: 'deferred', reason: 'operator_maintenance', passed: true });
-    if (Object.values(status.queues).some(queue => queue.running || queue.queued))
-      return record({ status: 'deferred', reason: 'active_work', passed: true });
+    const activeQueues = Object.entries(status.queues)
+      .filter(([, queue]) => queue.running || queue.queued)
+      .map(([name, { running, queued }]) => [name, { running, queued }]);
+    if (activeQueues.length)
+      return record({
+        status: 'deferred',
+        reason: 'active_work',
+        queues: Object.fromEntries(activeQueues),
+        passed: true,
+      });
     const lease: Lease = { containerId: current.Id, owner: `scheduled-backup-${crypto.randomUUID()}`, startedAt };
     copiedRoot = path.join(backupRoot, `.scheduled-copy-${crypto.randomUUID()}`);
     save(path.join(stateRoot, 'backup-work.json'), { directory: path.basename(copiedRoot) });
@@ -199,22 +233,9 @@ export function scheduledBackup(options: Options, command: Command = docker) {
     let pauseSeconds = 0;
     try {
       control(command, lease, 'begin');
-      command(
-        [
-          'exec',
-          current.Id,
-          'bun',
-          'scripts/web-operations.ts',
-          'wait-drained',
-          '--data-root',
-          '/var/lib/theorem-os',
-          '--container',
-          options.container,
-          '--timeout-seconds',
-          String(drainSeconds),
-          '--interval-seconds',
-          '1',
-        ],
+      inspectQueues(
+        'wait-drained',
+        ['--timeout-seconds', String(drainSeconds), '--interval-seconds', '1'],
         (drainSeconds + 15) * 1000,
       );
       if (inspect(command, options.container).Id !== current.Id) throw new Error('backup_container_changed');
@@ -282,13 +303,15 @@ export function main(argv: string[]) {
       'state-root': { type: 'string' },
       'interval-hours': { type: 'string' },
       'drain-seconds': { type: 'string' },
+      'legacy-worker-peer': { type: 'string', multiple: true },
+      'operations-image': { type: 'string' },
       force: { type: 'boolean' },
       help: { type: 'boolean' },
     },
   });
   if (values.help) {
     console.log(
-      'backup|recover --container NAME --backup-root PRIVATE_DIR --state-root PRIVATE_DIR [--interval-hours 24 --drain-seconds 30 --force]\nRun under flock; configure recover as systemd ExecStopPost. No model calls, alerts or offsite copies.',
+      'backup|recover --container NAME --backup-root PRIVATE_DIR --state-root PRIVATE_DIR [--interval-hours 24 --drain-seconds 30 --force] [--legacy-worker-peer NAME ...] [--operations-image sha256:IMAGE_ID]\nRun under flock; configure recover as systemd ExecStopPost. No model calls, alerts or offsite copies.',
     );
     return;
   }
@@ -297,6 +320,8 @@ export function main(argv: string[]) {
   const options: Options = {
     container: values.container,
     stateRoot: path.resolve(values['state-root']),
+    legacyWorkerPeers: values['legacy-worker-peer'],
+    operationsImage: values['operations-image'],
     backupRoot: path.resolve(values['backup-root']),
     ...(values['interval-hours'] === undefined ? {} : { intervalHours: Number(values['interval-hours']) }),
     ...(values['drain-seconds'] === undefined ? {} : { drainSeconds: Number(values['drain-seconds']) }),

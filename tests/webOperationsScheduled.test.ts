@@ -113,6 +113,58 @@ describe('scheduled backups on disposable private records without production acc
     expect(maintenance.enabled).toBe(true);
   });
 
+  it('uses the same configured peers before maintenance and during drain', () => {
+    const peers = ['first-peer', 'second-peer'];
+    const result = scheduledBackup({ ...options(), legacyWorkerPeers: peers }, command);
+    expect(result).toMatchObject({ status: 'completed' });
+    for (const operation of ['status', 'wait-drained']) {
+      const args = calls.find(call => call.includes(operation))!;
+      expect(args.filter((_, index) => args[index - 1] === '--legacy-worker-peer')).toEqual(peers);
+    }
+  });
+
+  it('records only nonempty queue counts when tracked or unidentified work defers the backup', () => {
+    const status = {
+      maintenance: false,
+      queues: {
+        research: { running: 0, queued: 0 },
+        formalization: { running: 0, queued: 1, oldestQueuedAt: '2026-11-07T03:00:00Z' },
+        untrackedWorkers: { running: 2, queued: 0 },
+      },
+    };
+    const result = scheduledBackup(options(), args =>
+      args.includes('status') ? JSON.stringify(status) : command(args),
+    );
+    expect(result).toMatchObject({ status: 'deferred', reason: 'active_work' });
+    const saved = JSON.parse(fs.readFileSync(path.join(stateRoot, 'backup.json'), 'utf8'));
+    expect(saved.queues).toEqual({
+      formalization: { running: 0, queued: 1 },
+      untrackedWorkers: { running: 2, queued: 0 },
+    });
+    expect(calls.some(args => args[0] === 'pause' || args[0] === 'cp')).toBe(false);
+  });
+
+  it('pins both pre-upgrade checks to the operator image and the same read-only source mounts', () => {
+    const image = `sha256:${'c'.repeat(64)}`;
+    expect(scheduledBackup({ ...options(), operationsImage: image }, command)).toMatchObject({ status: 'completed' });
+    const checks = calls.filter(args => args[0] === 'run');
+    expect(checks.map(args => args[args.indexOf('scripts/web-operations.ts') + 1])).toEqual(['status', 'wait-drained']);
+    for (const args of checks) {
+      expect(args).toContain('--pull=never');
+      expect(args[args.indexOf('--volumes-from') + 1]).toBe(`${id}:ro`);
+      expect(args[args.indexOf('--container') + 1]).toBe(id);
+      expect(args[args.indexOf('scripts/web-operations.ts') - 1]).toBe(image);
+    }
+    expect(calls.find(args => args[0] === 'pause')).toEqual(['pause', id]);
+  });
+
+  it('rejects a mutable inspection image before maintenance', () => {
+    expect(() => scheduledBackup({ ...options(), operationsImage: 'fixture:latest' }, command)).toThrow(
+      'invalid_operations_image_id',
+    );
+    expect(calls.some(args => ['run', 'pause', 'cp', 'exec'].includes(args[0]))).toBe(false);
+  });
+
   it.each(['drain', 'copy'])(
     'recovers maintenance and pause after %s fails, retaining no private work copy',
     reason => {

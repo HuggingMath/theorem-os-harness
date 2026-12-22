@@ -21,7 +21,6 @@ export const webFormalizationLimits = Object.freeze({
   concurrency: 1,
   queueLimit: 8,
   perOwner: 2,
-  recordsPerOwner: 20,
 });
 /** Each 0 means unlimited. Execution time includes planning/revisions and excludes human approval waits. */
 export type WebResearchBudget = { maxRunSeconds: number; maxTurns: number; maxTotalTokens: number };
@@ -42,6 +41,9 @@ export const webFormalizationPhases = [
 ] as const;
 export type WebFormalizationProgress = {
   phase: (typeof webFormalizationPhases)[number];
+  /** Start of the current visit and accumulated time for earlier visits, recorded by the host. */
+  startedAt?: string;
+  elapsedMs?: Partial<Record<(typeof webFormalizationPhases)[number], number>>;
   round?: number;
   tokens?: number;
   updatedAt?: string;
@@ -74,7 +76,14 @@ export type WebFormalization = {
   report?: WebFormalizationReport;
   /** Live waiting position, projected on reads; never persisted as execution authority. */
   queue?: { position: number; ahead: number; running: number; slots: number };
-  compiled?: { digest: string; source: string; sourceSha256: string; round: number };
+  compiled?: {
+    digest: string;
+    source: string;
+    sourceSha256: string;
+    round: number;
+    attemptReview?: WebFormalizationReport['attemptReview'];
+    attemptReviewStatus?: WebFormalizationReport['attemptReviewStatus'];
+  };
   /** How many process records are stored (read them from /activity) and how many arrived past the limit. */
   activity?: { count: number; dropped?: number };
   /** Authorizes proof research after formalization, with an optional manual statement and plan review. */
@@ -109,7 +118,8 @@ export type WebFormalizationCapabilities = {
   solveAvailable?: boolean;
   model: string;
   key: 'required' | 'saved' | 'server';
-  limits: typeof webFormalizationLimits;
+  /** Older servers also report a cap on saved problem records. */
+  limits: typeof webFormalizationLimits & { readonly recordsPerOwner?: number };
   providers?: (WebProvider & { defaultModel: string; key: 'required' | 'saved' | 'server'; keyUrl?: string })[];
   defaults?: typeof webFormalizationDefaults;
 };

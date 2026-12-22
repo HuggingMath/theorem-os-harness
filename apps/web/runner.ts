@@ -9,6 +9,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import type { WebConfig } from './config';
+import { ensureWorkerOwner, workerOwnerLabel } from './workerOwner';
 import type { WorkerExplanationInput, WorkerExplanationMessage, WorkerInput, WorkerMessage } from './shared';
 import {
   projectLimits,
@@ -555,10 +556,26 @@ export class DockerWebRunner implements WebRunner {
     imageId?: string;
   };
   private active = new Set<string>();
+  private readonly ownerArgs: string[];
   constructor(
-    private readonly config: Pick<WebConfig, 'workerImage' | 'explanationWorkerImage'> &
-      Partial<Pick<WebConfig, 'texImage'>>,
-  ) {}
+    private readonly config: Pick<WebConfig, 'workerImage' | 'explanationWorkerImage' | 'sharedMathlibRoot'> &
+      Partial<Pick<WebConfig, 'texImage' | 'dataRoot'>>,
+  ) {
+    this.ownerArgs = config.dataRoot ? ['--label', `${workerOwnerLabel}=${ensureWorkerOwner(config.dataRoot)}`] : [];
+  }
+
+  private mathlibMounts(): string[] {
+    const root = this.config.sharedMathlibRoot;
+    if (!root) return ['--device=/dev/fuse:/dev/fuse:rw'];
+    if (!path.isAbsolute(root) || /[,\r\n"]/u.test(root) || path.resolve(root) === '/')
+      throw new Error('Invalid shared Mathlib directory.');
+    return [
+      '--env',
+      'THEOREMOS_SHARED_MATHLIB=1',
+      '--mount',
+      `type=bind,source=${root},destination=/opt/theoremos-shared-mathlib,readonly`,
+    ];
+  }
 
   /**
    * Compile only the saved template and body. The TeX image is separate from the Lean worker and the container has no
@@ -593,6 +610,7 @@ export class DockerWebRunner implements WebRunner {
           'create',
           '--interactive',
           '--pull=never',
+          ...this.ownerArgs,
           '--name',
           name,
           '--network=none',
@@ -849,6 +867,7 @@ export class DockerWebRunner implements WebRunner {
           'create',
           '--interactive',
           '--pull=never',
+          ...this.ownerArgs,
           '--name',
           name,
           '--network=none',
@@ -1008,6 +1027,7 @@ export class DockerWebRunner implements WebRunner {
       'create',
       '--interactive',
       '--pull=never',
+      ...this.ownerArgs,
       '--name',
       name,
       '--add-host=host.docker.internal:host-gateway',
@@ -1042,7 +1062,7 @@ export class DockerWebRunner implements WebRunner {
         : []),
       ...(workerControl ? ['--env', 'THEOREMOS_WORKER_CONTROL=1'] : []),
       ...(mathlib
-        ? ['--device=/dev/fuse:/dev/fuse:rw', '--mount', 'type=volume,destination=/var/tmp']
+        ? [...this.mathlibMounts(), '--mount', 'type=volume,destination=/var/tmp']
         : ['--tmpfs', '/var/tmp:rw,nosuid,nodev,size=536870912,uid=10001,gid=10001,mode=0700']),
       workerImage,
       environment,
@@ -1238,6 +1258,7 @@ export class DockerWebRunner implements WebRunner {
           'create',
           '--interactive',
           '--pull=never',
+          ...this.ownerArgs,
           '--name',
           name,
           '--add-host=host.docker.internal:host-gateway',
@@ -1260,7 +1281,7 @@ export class DockerWebRunner implements WebRunner {
           'nofile=4096:4096',
           '--mount',
           'type=volume,destination=/var/tmp',
-          ...(mathlib ? ['--device=/dev/fuse:/dev/fuse:rw'] : []),
+          ...(mathlib ? this.mathlibMounts() : []),
           explains && this.config.explanationWorkerImage ? this.config.explanationWorkerImage : this.config.workerImage,
           input.environment,
           operation,

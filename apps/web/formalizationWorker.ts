@@ -23,7 +23,7 @@ import { elaborateFormalization } from '../../src/solver/formalizationElaboratio
 import { reportedTotalTokens } from '../../src/solver/usageBudget';
 import { startGatewayForwarder } from './explanationWorker';
 import { createFormalizationActivity } from './formalizationActivity';
-import { prepareWebProviderProfile } from './worker';
+import { prepareWebProviderProfile, providerEnvKey } from './worker';
 import { webAgentLibraryAccess } from './frozenLibrary';
 import {
   webFormalizationLimits,
@@ -140,7 +140,7 @@ export function webFormalizationSessionOptions(
     ...options,
     environment: {
       ...options.environment,
-      [providerId === SUB2API_PROVIDER.id ? SUB2API_PROVIDER.apiKeyEnvironment : 'THEOREMOS_PROVIDER_API_KEY']: apiKey,
+      [providerId === SUB2API_PROVIDER.id ? SUB2API_PROVIDER.apiKeyEnvironment : providerEnvKey(providerId)]: apiKey,
     },
   };
 }

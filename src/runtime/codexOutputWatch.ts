@@ -102,9 +102,10 @@ export function createCodexOutputWatch(input: {
           )
             return;
           reportedInvalidOutputs.add(digest);
-          let message: string;
+          let message: string | undefined;
           try {
             message = output.validationFeedback(error, { text, turnId: id });
+            if (message === undefined) return;
           } catch (cause) {
             reject(cause instanceof Error ? cause : new Error('math_codex_validation_feedback_failed'));
             return;

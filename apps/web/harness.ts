@@ -1,8 +1,11 @@
 import { canonicalMathJson, mathDigest } from '../../src/math/mathRuntimeIo';
 import type { WebProvider, WebRunInput, WebWorkerProvider } from './shared';
 
+export const customProviderId = (baseUrl: string) => `byok-${mathDigest(baseUrl).slice(0, 32)}`;
+export const isCustomProvider = (id: string) => /^byok-[a-f0-9]{32}$/u.test(id);
+
 export function publicWebProvider({ id, name, baseUrl, harness }: WebProvider): WebProvider {
-  return { id, name, baseUrl, ...(harness ? { harness } : {}) };
+  return { id, name, baseUrl, ...(harness ? { harness } : {}), ...(isCustomProvider(id) ? { custom: true } : {}) };
 }
 
 export function webProviderExecutionDigest(provider: WebWorkerProvider): string {

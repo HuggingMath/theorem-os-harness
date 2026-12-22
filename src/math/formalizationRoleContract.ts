@@ -176,8 +176,17 @@ export function getFormalizationRoleOutputValidator<Role extends FormalizationOu
 }
 
 /** A fresh serializable guide for OUTPUT.schema.json; original host validators remain authoritative. */
-export function getFormalizationRoleOutputSchema(role: FormalizationOutputRole): FormalizationOutputJsonSchema {
-  const schema = deriveFormalizationRoleOutputJsonSchema(getFormalizationRoleOutputValidator(role));
+export function getFormalizationRoleOutputSchema(
+  role: FormalizationOutputRole,
+  direct = false,
+): FormalizationOutputJsonSchema {
+  const validator =
+    role !== 'generate'
+      ? getFormalizationRoleOutputValidator(role)
+      : direct
+        ? formalizationCandidateSchema.required({ attemptReview: true })
+        : formalizationCandidateSchema.omit({ attemptReview: true });
+  const schema = deriveFormalizationRoleOutputJsonSchema(validator);
   if (role === 'generate') {
     const coverage = schema.properties!.coverage;
     coverage.description =

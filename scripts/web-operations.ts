@@ -8,6 +8,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { paperDraftActive } from '../apps/web/paperTypes';
+import { readWorkerOwner, workerOwnerLabel, workerOwnerPattern } from '../apps/web/workerOwner';
+import { foreignLegacyResearchWorkers } from './legacyResearchWorkers';
 
 const GiB = 1024 ** 3;
 type Entry = { path: string; bytes: number; sha256: string };
@@ -30,6 +32,35 @@ const docker = (args: string[]) =>
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 const inside = (parent: string, candidate: string) => candidate === parent || candidate.startsWith(parent + path.sep);
+
+function runningWorkerNames(dataRoot?: string, container?: string, peers: string[] = []): string[] {
+  const owner = dataRoot && readWorkerOwner(dataRoot);
+  const checkLegacy = Boolean(dataRoot && container && peers.length);
+  const format = owner || checkLegacy ? `{{.Names}}\t{{.Label "${workerOwnerLabel}"}}` : '{{.Names}}';
+  const names: string[] = [];
+  const legacy = new Map<string, string>();
+  for (const line of docker(
+    checkLegacy ? ['ps', '--no-trunc', '--format', format + '\t{{.ID}}'] : ['ps', '--format', format],
+  ).split('\n')) {
+    const [name, label, id] = line.trim().split('\t');
+    if (!name || !/^theoremos-(web|formalize|explain|check)-/.test(name)) continue;
+    if (owner && label && workerOwnerPattern.test(label) && label !== owner) continue;
+    if (
+      checkLegacy &&
+      !label &&
+      /^[0-9a-f]{64}$/u.test(id) &&
+      name.startsWith('theoremos-web-') &&
+      workerOwnerPattern.test(name.slice('theoremos-web-'.length))
+    )
+      legacy.set(name, id);
+    names.push(name);
+  }
+  if (legacy.size && dataRoot && container) {
+    const foreign = foreignLegacyResearchWorkers(docker, dataRoot, container, peers, legacy);
+    return names.filter(name => !foreign.has(name));
+  }
+  return names;
+}
 
 function files(directory: string, prefix = ''): string[] {
   return fs
@@ -316,7 +347,7 @@ async function api(base: string, sessionFile: string | undefined, route: string,
 }
 const help = `Usage: bun scripts/web-operations.ts COMMAND [options]
   maintenance on|off --data-root DIR | --base-url URL --session-file FILE
-  status|monitor|wait-drained --data-root DIR --base-url URL [--container NAME]
+  status|monitor|wait-drained --data-root DIR --base-url URL [--container NAME] [--legacy-worker-peer NAME ...]
   status|monitor|wait-drained --base-url URL --session-file FILE
   backup --container NAME --output NEW_DIRECTORY
   backup --data-root OFFLINE_DIRECTORY --offline --output NEW_DIRECTORY
@@ -343,6 +374,7 @@ export async function main(argv: string[]) {
       output: { type: 'string' },
       snapshot: { type: 'string' },
       container: { type: 'string' },
+      'legacy-worker-peer': { type: 'string', multiple: true },
       'base-url': { type: 'string' },
       'session-file': { type: 'string' },
       commit: { type: 'string' },
@@ -452,7 +484,7 @@ export async function main(argv: string[]) {
     }
     if (values.container) {
       // Prechecks are not persistent. Counting actual containers also finds workers left after a crash.
-      const names = docker(['ps', '--format', '{{.Names}}']).trim().split('\n');
+      const names = runningWorkerNames(required('data-root'), values.container, values['legacy-worker-peer']);
       result.queues.precheck = { running: names.filter(name => /^theoremos-check-/.test(name)).length, queued: 0 };
       const active = names.filter(name => /^theoremos-(web|formalize|explain)-/.test(name)).length;
       const recorded = ['research', 'formalization', 'explanation'].reduce(
@@ -500,12 +532,7 @@ export async function main(argv: string[]) {
       const usedMemoryBytes = os.totalmem() - (Number.isFinite(available) ? available : os.freemem());
       peakUsedMemoryBytes = Math.max(peakUsedMemoryBytes, usedMemoryBytes);
       if ((usedMemoryBytes / os.totalmem()) * 100 >= maxMemoryPercent) warnings.push('host_memory_pressure');
-      const workerNames = values.container
-        ? docker(['ps', '--format', '{{.Names}}'])
-            .trim()
-            .split('\n')
-            .filter(name => /^theoremos-(web|formalize|explain|check)-/.test(name))
-        : [];
+      const workerNames = values.container ? runningWorkerNames(values['data-root']) : [];
       const workers = workerNames.length
         ? docker(['stats', '--no-stream', '--format', '{{json .}}', ...workerNames])
             .trim()

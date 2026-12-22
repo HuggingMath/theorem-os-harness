@@ -121,6 +121,71 @@ describe('email login with captcha, allowlist and account-owned records', () => 
     return client;
   }
 
+  it('resumes private notebooks across sessions, rejecting stale edits and mismatched owners', async () => {
+    fs.writeFileSync(path.join(root, 'data', 'allowlist.txt'), 'alice@example.org\nbob@example.org\n');
+    async function device(email: string) {
+      const client = await login(email);
+      const { draftOwner } = (await (await request('/api/session', client)).json()) as WebSession;
+      return { ...client, owner: draftOwner! };
+    }
+    const first = await device('alice@example.org');
+    const second = await device('alice@example.org');
+    const bob = await device('bob@example.org');
+    const id = crypto.randomUUID();
+    const note = {
+      id,
+      time: 1,
+      scope: 'solve:home',
+      title: 'Signs',
+      problem: 'x is real',
+      text: 'x^2=4\n|x|=2\nx=2',
+      start: 1,
+      end: 2,
+      confirmed: true,
+      gap: 'sign',
+      tried: 'square root',
+      next: 'check -2',
+      photo: '',
+      transcription: '',
+      help: 'review',
+      depth: 1,
+      versions: [],
+      sources: [],
+      responses: [],
+    };
+    function notebook(client: typeof first, update?: unknown, route = '/' + id) {
+      return fetch(baseUrl + '/api/notebooks' + route, {
+        method: update ? 'PUT' : 'GET',
+        headers: {
+          Cookie: client.cookie,
+          'X-CSRF-Token': client.csrf,
+          'X-Notebook-Owner': client.owner,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(update),
+      });
+    }
+    const create = { base: null, revision: crypto.randomUUID(), note };
+    expect((await notebook({ ...first, csrf: '' }, create)).status).toBe(403);
+    expect((await notebook(first, { ...create, note: { ...note, end: 9 } })).status).toBe(400);
+    expect((await notebook(first, create)).status).toBe(200);
+    expect((await notebook(first, create)).status).toBe(200);
+    expect((await notebook(first, { ...create, note: { ...note, title: 'changed' } })).status).toBe(409);
+    expect(await (await notebook(second)).json()).toEqual(create);
+    expect((await notebook(bob)).status).toBe(404);
+    expect(await (await notebook(bob, undefined, '')).json()).toEqual({ notes: [] });
+    expect((await notebook({ ...bob, owner: first.owner }, create)).status).toBe(403);
+    const update = (next: string) => ({
+      base: create.revision,
+      revision: crypto.randomUUID(),
+      note: { ...note, next },
+    });
+    const edits = [update('try a negative number'), update('add a hypothesis')];
+    const writes = await Promise.all([notebook(first, edits[0]), notebook(second, edits[1])]);
+    expect(writes.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(await (await notebook(first)).json()).toEqual(edits[writes.findIndex(r => r.ok)]);
+  });
+
   it('archives a Lean draft after submission migrates its legacy scheduler', async () => {
     const alice = await login('alice@example.org');
     const submitted = {
