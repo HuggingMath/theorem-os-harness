@@ -33,7 +33,8 @@ import { runWebLibraryResearch } from './libraryResearch';
 import { retiredWebRunInputError, webResearchArguments } from './researchMode';
 import { webProofMessageSink } from './proofJournal';
 import { createWebHostDisconnectWatchdog, webWorkerShutdownMs } from './workerDisconnect';
-import { webHarnessResearchError } from './harness';
+import { isCustomProvider, webHarnessResearchError } from './harness';
+import { customProviderEnvKey } from '../../src/runtime/codexConnectivity';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 type WebWorkerState = {
@@ -157,7 +158,9 @@ export function webIncompleteReason(
 }
 
 type ProviderInput = Pick<WorkerInput, 'provider'> & { input: Pick<WorkerInput['input'], 'model' | 'effort'> };
+export const providerEnvKey = (id: string) => isCustomProvider(id) ? customProviderEnvKey : 'THEOREMOS_PROVIDER_API_KEY';
 export function webProviderConfig(input: ProviderInput, modelCatalog?: string): string {
+  const envKey = providerEnvKey(input.provider.id);
   return stringifyToml({
     model: input.input.model,
     model_provider: 'web_provider',
@@ -175,14 +178,14 @@ export function webProviderConfig(input: ProviderInput, modelCatalog?: string): 
         name: input.provider.name,
         base_url: input.provider.baseUrl,
         wire_api: 'responses',
-        env_key: 'THEOREMOS_PROVIDER_API_KEY',
+        env_key: envKey,
         requires_openai_auth: false,
         request_max_retries: 0,
         stream_max_retries: 0,
         stream_idle_timeout_ms: 60_000,
       },
     },
-    shell_environment_policy: { inherit: 'all', exclude: ['THEOREMOS_PROVIDER_API_KEY'] },
+    shell_environment_policy: { inherit: 'all', exclude: [envKey] },
     history: { persistence: 'none' },
     analytics: { enabled: false },
   });
@@ -335,7 +338,7 @@ export function webSolverModules(
                 ...(isolation.privateRunRoot ? { privateRunRoot: isolation.privateRunRoot, isolateProcess: true } : {}),
               }
             : {}),
-          environment: { ...options.environment, THEOREMOS_PROVIDER_API_KEY: request.input.apiKey },
+          environment: { ...options.environment, [providerEnvKey(request.provider.id)]: request.input.apiKey },
           ...(context
             ? {
                 onItem: (phase, item) => show(phase, item),

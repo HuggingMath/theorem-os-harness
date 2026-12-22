@@ -6,8 +6,8 @@ export const legal: Record<string, string> = {
   '隐私说明 · TheoremOS': 'Privacy Notice · TheoremOS',
   '版本 2026-11-07 · 适用于在线工作台 app.huggingmath.com':
     'Version 2026-11-07 · applies to the workbench at app.huggingmath.com',
-  '更新于 2026-11-09 · 适用于在线工作台 app.huggingmath.com':
-    'Updated 2026-11-09 · applies to the workbench at app.huggingmath.com',
+  '更新于 2026-12-15 · 适用于在线工作台 app.huggingmath.com':
+    'Updated 2026-12-15 · applies to the workbench at app.huggingmath.com',
   '这份条款约定你使用 TheoremOS 在线工作台时双方的关系。登录或使用工作台即表示你同意这份条款；不同意请不要登录。':
     'These terms set out the relationship between you and us when you use the TheoremOS workbench. By signing in or using the workbench you agree to them; if you do not agree, please do not sign in.',
   '这份说明讲工作台保存哪些数据、为什么保存、谁能看到，以及你怎样删除它们。':
@@ -58,8 +58,8 @@ export const legal: Record<string, string> = {
     "We may suspend or delete accounts that exceed the allowance, get around limits or interfere with other people's use.",
 
   '三、题目与运行记录': '3. Problems and run records',
-  '原题、Lean 源码、对话、运行过程、候选证明和验收结果默认按账号隔离。你可以将指定运行绑定到定理项目，让项目成员按授权查看研究过程、提交指导、修改或批准计划、提交候选证明；项目成员不能访问你的其他账号资源。撤销成员或运行授权后，后续访问和操作会重新核对权限。':
-    'Problems, Lean source, conversations, activity, candidate proofs and results are private to your account by default. You can bind a specific run to a theorem project and grant members permission to view its research, send guidance, edit or approve plans, or submit proof candidates. Members cannot access your other account resources. Access and operations check current membership and run permissions, including after revocation.',
+  '其他普通用户默认无法查看你的原题、Lean 源码、对话、运行过程、候选证明和验收结果。你可以将指定运行绑定到定理项目，让项目成员按授权查看研究过程、提交指导、修改或批准计划、提交候选证明；项目成员不能访问你的其他账号资源。撤销成员或运行授权后，后续访问和操作会重新核对权限。':
+    'Other regular users cannot see your problems, Lean source, conversations, activity, candidate proofs or results by default. You can bind a specific run to a theorem project and grant members permission to view its research, send guidance, edit or approve plans, or submit proof candidates. Members cannot access your other account resources. Access and operations check current membership and run permissions, including after revocation.',
   '数学家资料、定理、讨论和 Library 资产分别设置可见范围。公开定理的非成员只能查看公开讨论、项目摘要及主动公开的已验收结果；不会获得内部路线、运行日志或命令权限。公开资料中的贡献按查看者当前权限筛选，邮箱和模型密钥不进入公开资料。':
     "Profiles, theorems, discussions and Library assets have separate visibility settings. Non-members of public theorems can see public discussions, project summaries and explicitly shared accepted results. Internal routes, run logs and commands remain restricted. Contributions are filtered by the viewer's current access. Public profiles exclude email and model keys.",
   '运行时的 Lean 检查、Agent 动作和形式化过程保存在你的账号目录下。为完成任务，相关内容会发送到你选择的模型服务商，由其政策决定处理与保留。服务运营方可为维护、备份和排障访问服务器保存的数据。':
@@ -68,8 +68,8 @@ export const legal: Record<string, string> = {
     'Before publishing mathematics, an Agent or a Skill, you can preview the source, required dependencies or configuration, choose private or public use, and set a license. Publishing an asset does not expose its original run, private discussions or model connection. Others can use fixed versions or create forks. Withdrawal stops new public discovery and downloads; fixed copies already in runs or forked drafts remain available there.',
   '分享链接由你主动创建，任何持有链接的人可查看 Lean 原题、证明、验收结论、模型、环境及耗时与用量，以及自然语言原题、确认方式、形式化回译和对应关系（如有），以及已记录的推导、任务依赖与版本和已有的审核讲解。分享页不包含 API Key、邮箱、服务地址、运行日志和 Agent 对话；撤销后链接失效。':
     'You create share links explicitly. Anyone with a link can read the Lean problem, proof, acceptance result, model, environment, duration and usage, plus the natural-language problem, confirmation method, back-translation and formalization correspondences when available, together with recorded derivations, task dependencies and versions, and existing approved explanations. Shares exclude keys, email, provider addresses, run logs and Agent conversations. Revoking a link disables it.',
-  '产品内的管理员面板只展示账号资料、状态与用量，不提供其他账号题目、证明或对话的读取入口；这不限制服务运营方对服务器的维护权限。':
-    'The product’s admin panel shows account details, status and usage, with no route to read another account’s problems, proofs or conversations. This does not limit the operator’s server maintenance access.',
+  '管理员面板展示账号资料、状态、活动标题与用量。登录后在对话框提交新题时，默认允许管理员只读查看该题的原题、后续提问和回答。你可以在发送前取消勾选，本浏览器会按账号记住选择。旧对话保留原有权限。通过历史菜单手动共享时，只共享当时已有的内容。你可以在「历史」中随时停止共享，删除对话或账号也会撤销访问。':
+    'The admin panel displays account details, status, activity titles and usage. When signed in, new problems submitted in chat give admins read-only access to the problem, follow-up questions and replies by default. You can opt out before sending. This browser remembers your choice per account. Older chats keep their permissions. Manual sharing from History covers only existing messages. Stop sharing in History at any time. Deleting the chat or account also revokes access.',
 
   '四、结果与责任': '4. Results and liability',
   '「独立验收通过」表示证明在固定 Lean 环境中通过检查、完整覆盖冻结的 Lean 声明。自然语言到 Lean 的含义对应由模型审核或由你确认，另行展示；Lean 验收不保证翻译忠实，也不替代同行评审。':

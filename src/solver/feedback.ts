@@ -6,6 +6,7 @@ import {
   SolverSourceError,
   type SolverProblem,
 } from './problem';
+import { limitMathOutput } from '../math/mathProcess';
 import { mathDigest } from '../math/mathRuntimeIo';
 import { parseLeanDiagnosticOutput, renderLeanDiagnosticMessage } from '../math/leanDiagnosticMessages';
 
@@ -20,6 +21,27 @@ function bounded(text: string, bytes: number): string {
       .toString('utf8')
       .replace(/\uFFFD$/u, '') + suffix
   );
+}
+
+/** Keep goals together with their locations when the surrounding hypotheses exceed the budget. */
+function diagnosticPreview(blocks: readonly string[], bytes: number): string {
+  const full = blocks.join('\n\n');
+  if (Buffer.byteLength(full) <= bytes) return full;
+  const goals: string[] = [];
+  for (const block of blocks) {
+    const header = block.split('\n', 1)[0];
+    const targets = block.match(/^⊢[^\n]*(?:\n[ \t]+[^\n]+)*/gmu);
+    if (targets) goals.push(limitMathOutput(header, 240, 'head') + '\n' + targets.join('\n\n'));
+  }
+  if (!goals.length) return bounded(full, bytes);
+  const first = full.split('\n', 1)[0];
+  const prefix = goals[0].startsWith(first + '\n') ? '' : limitMathOutput(first, Math.floor(bytes / 4), 'head') + '\n';
+  const summary = prefix + goals.join('\n\n');
+  const marker = '\n[truncated context before the first goal; run a local Lean check for full diagnostics]\n';
+  const spare = bytes - Buffer.byteLength(summary + marker);
+  if (spare < 0) return bounded(summary + marker, bytes);
+  const context = full.slice(first.length, full.search(/^⊢/mu)).trimEnd();
+  return summary + marker + limitMathOutput(context, spare);
 }
 
 function leanErrorBlocks(output = ''): string[] {
@@ -177,11 +199,6 @@ export function solverProofFeedback(
       `This Lean failure has already occurred ${recurring.attempts} time(s) in this run. ${recurring.sourceDigest === check.sourceDigest ? 'The same proof source was previously rejected. ' : ''}Review the failed arguments in RESEARCH.md and test a different local argument or supply the missing premise. Retry an earlier argument when its relevant source, assumptions or instantiation have changed; this history is advisory.`,
     );
   }
-  for (const [file, diagnostics] of files) {
-    sections.push(
-      `File: ${file}\nTargets: ${diagnostics.targets.join(', ')}\nHost: ${[...diagnostics.errors].join('; ')}\n${bounded([...diagnostics.output].join('\n\n'), 6_000)}`,
-    );
-  }
   const output = [...files.values()].flatMap(file => [...file.output]).join('\n');
   if (/positivity|linarith failed/u.test(output)) {
     sections.splice(
@@ -189,6 +206,21 @@ export function solverProofFeedback(
       0,
       'For positivity/arithmetic failures, expose subtype .property facts, sign/nonzero assumptions and cast identities explicitly before retrying the tactic.',
     );
+  }
+  // Reserve space for later files before spending the remaining budget on context.
+  let remaining = MAX_FEEDBACK_BYTES - Buffer.byteLength(sections.join('\n\n'));
+  let pending = files.size;
+  for (const [file, diagnostics] of files) {
+    const allowance = Math.max(640, Math.floor(remaining / pending) - 2);
+    const header = bounded(
+      `File: ${file}\nTargets: ${diagnostics.targets.join(', ')}\nHost: ${[...diagnostics.errors].join('; ')}`,
+      Math.floor(allowance / 3),
+    );
+    const size = Math.min(6_000, allowance - Buffer.byteLength(header) - 1);
+    const section = header + '\n' + diagnosticPreview([...diagnostics.output], size);
+    sections.push(section);
+    remaining -= Buffer.byteLength(section) + 2;
+    pending--;
   }
   if (!files.size)
     sections.push(

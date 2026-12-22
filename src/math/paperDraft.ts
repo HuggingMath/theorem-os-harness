@@ -39,6 +39,25 @@ export const paperTemplate = {
   ].join('\n'),
 };
 
+function latexCode(row: string) {
+  return /^(?:\\[^\n]|[^%\\])*/u.exec(row)?.[0] ?? '';
+}
+
+export function paperExpositionIssues(main: string): PaperFinding[] {
+  const code = main.split('\n').map(latexCode).join('\n').replaceAll('\\\\', ' ');
+  const blocks = /\\begin\s*\{(theorem|lemma|proposition|corollary|proof)\}([\s\S]*?)\\end\s*\{\1\}/gu;
+  const present = new Set<string>();
+  for (const [, kind, body] of code.matchAll(blocks)) {
+    if (body.replace(/^\s*\[[^\]]*\]/u, '').trim()) present.add(kind === 'proof' ? 'proof' : 'statement');
+  }
+  const findings: PaperFinding[] = [];
+  if (!present.has('statement'))
+    findings.push({ message: 'State the selected result explicitly in a nonempty theorem-like environment.' });
+  if (!present.has('proof'))
+    findings.push({ message: 'Give the mathematical argument in a nonempty proof environment.' });
+  return findings;
+}
+
 export function paperStructureIssues(main: string): PaperFinding[] {
   const labels = new Set<string>();
   const references: { label: string; line: number }[] = [];
@@ -47,7 +66,7 @@ export function paperStructureIssues(main: string): PaperFinding[] {
   for (const [index, row] of main.split('\n').entries()) {
     const line = index + 1;
     // Read commands and escaped characters together, stopping at an unescaped comment.
-    const code = /^(?:\\[^\n]|[^%\\])*/u.exec(row)?.[0] ?? '';
+    const code = latexCode(row);
     for (const match of code.matchAll(/\\([a-zA-Z]+)(?![a-zA-Z])(?:\*?\s*\{([^{}\n]*)\})?|\\[^a-zA-Z]/gu)) {
       const [, command, arg] = match;
       if (!command) continue;

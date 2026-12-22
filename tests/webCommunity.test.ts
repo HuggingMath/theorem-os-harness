@@ -17,7 +17,7 @@ import { readWebConfig } from '../apps/web/config';
 import { WebStorage } from '../apps/web/storage';
 import type { WebPrecheckRunner } from '../apps/web/precheck';
 import type { WebRunner } from '../apps/web/runner';
-import { bulletinSource, bulletinSourceText } from '../apps/web/shared';
+import { bulletinSource, bulletinSourceText, premiseCheckSource, premiseIssues } from '../apps/web/shared';
 import type { WebSession, WorkerInput, WorkerMessage } from '../apps/web/shared';
 
 const good = (id = 'T1') =>
@@ -433,6 +433,273 @@ describe('community service', () => {
     post({ action: 'withdraw', id: reply.id });
     expect(() => replay.readBulletin(problem, root.id, second.id)).toThrow(/撤回/u);
     expect(replay.readBulletin(problem, root.id, body.source)).toEqual(first);
+  });
+
+  function premiseDiscussion() {
+    const { community, storage } = setup();
+    const problem = 'goldbach';
+    const reviewer = { key: 'd'.repeat(64) };
+    community.setProfile(reviewer, { handle: 'Dana' });
+    const post = (actor: typeof alice, input: unknown) => community.changeProof(actor, problem, input).steps;
+    const root = post(bob, { action: 'approach', title: 'Counting', body: 'Assume a uniform bound.' })[0]!;
+    const lemma = post(bob, {
+      action: 'reply',
+      parentId: root.id,
+      kind: 'lemma',
+      dependsOn: [root.id],
+      body: 'Bound the exception set.',
+    })[1]!;
+    const target = post(alice, {
+      action: 'reply',
+      parentId: root.id,
+      kind: 'step',
+      dependsOn: [lemma.id],
+      body: 'Thus finitely many exceptions.',
+    })[2]!;
+    const challenge = { action: 'review', id: root.id, verdict: 'missing', body: 'Which threshold?' };
+    post(alice, challenge);
+    const live = post(alice, { ...challenge, id: lemma.id });
+    const issues = premiseIssues(target, new Map(live.map(item => [item.id, item])));
+    const source = createHash('sha256').update(premiseCheckSource(target, issues)).digest('hex').slice(0, 16);
+    const note = post(alice, { action: 'checkPremises', id: target.id, source, body: 'Conditional only.' })[2]!
+      .premiseChecks![0]!;
+    const reply = {
+      action: 'replyPremiseCheck',
+      id: target.id,
+      checkId: note.id,
+      premiseId: root.id,
+      verdict: 'concern',
+      condition: 'A common threshold',
+      body: 'The two ranges must overlap.',
+    };
+    return { community, problem, storage, post, reviewer, root, lemma, target, challenge, reply };
+  }
+
+  it('opens one independent research question per current concern, without asserting a logical dependency', () => {
+    const { community, problem, storage, post, reviewer, target, reply } = premiseDiscussion();
+    const peer = post(bob, reply)[2]!.premiseChecks![0]!.replies![0]!;
+    const create = {
+      action: 'createSubproblem',
+      id: target.id,
+      checkId: reply.checkId,
+      replyId: peer.id,
+      title: '  Uniformity  ',
+      body: 'Is there a threshold independent of the parameter?',
+      reference: 'Section 2',
+    };
+    expect(() => post(reviewer, { ...create, body: '  ' })).toThrow();
+    expect(() => post(reviewer, { ...create, title: '  ' })).toThrow();
+    expect(() => post(reviewer, { ...create, premiseId: target.id })).toThrow();
+    expect(() => post(reviewer, { ...create, id: reply.premiseId })).toThrow(/分歧/u);
+    const question = post(reviewer, create).at(-1)!;
+    expect(question).toMatchObject({
+      kind: 'gap',
+      parentId: target.id,
+      author: { name: 'Dana' },
+      title: 'Uniformity',
+      subproblem: { checkId: reply.checkId, replyId: peer.id, premiseId: reply.premiseId },
+    });
+    expect(question.dependsOn).toBeUndefined();
+    expect(() => post(alice, create)).toThrow(/已有研究子问题/u);
+    for (const kind of ['step', 'counterexample', 'reference'])
+      post(alice, { action: 'reply', kind, parentId: question.id, body: 'Contribution: ' + kind });
+    const replay = new WebCommunity(storage).publicProof(problem).steps;
+    expect(replay.filter(item => item.parentId === question.id).map(item => item.kind)).toEqual([
+      'step',
+      'counterexample',
+      'reference',
+    ]);
+    const published = bulletinSource(replay, reply.premiseId)!;
+    expect(published.map(item => item.id)).toContain(question.id);
+    expect(published.find(item => item.id === question.id)?.gapResolution).toBeUndefined();
+    post(bob, { action: 'withdrawPremiseReply', id: target.id, checkId: reply.checkId, replyId: peer.id });
+    const remaining = community.publicProof(problem).steps;
+    expect(JSON.stringify(remaining)).not.toContain(peer.condition);
+    expect(remaining.find(item => item.id === question.id)?.body).toBe(create.body);
+    expect(() => post(reviewer, create)).toThrow(/分歧已变更/u);
+  });
+
+  it('never opens a question on an agreement, an outdated note or a superseded argument', () => {
+    const { post, reviewer, reply, target, challenge } = premiseDiscussion();
+    const create = (replyId: string) => ({
+      action: 'createSubproblem',
+      id: target.id,
+      checkId: reply.checkId,
+      replyId,
+      title: 'Threshold',
+      body: 'Can the threshold be chosen uniformly?',
+    });
+    const agree = post(reviewer, { ...reply, verdict: 'agree', condition: undefined })[2]!.premiseChecks![0]!
+      .replies![0]!;
+    expect(() => post(alice, create(agree.id))).toThrow(/分歧/u);
+    const peer = post(bob, reply)[2]!.premiseChecks![0]!.replies!.at(-1)!;
+    const question = post(bob, create(peer.id)).at(-1)!;
+    const removed = post(bob, { action: 'withdraw', id: question.id }).at(-1)!;
+    expect(removed.subproblem).toBeUndefined();
+    expect(removed.title).toBeUndefined();
+    expect(post(bob, create(peer.id)).at(-1)?.id).not.toBe(question.id);
+    post(alice, { ...challenge, body: 'New parameters.' });
+    expect(() => post(bob, create(peer.id))).toThrow(/分歧已变更/u);
+    post(alice, { action: 'revise', id: target.id, body: 'Updated argument.', summary: 'New case.' });
+    expect(() => post(bob, create(peer.id))).toThrow(/新版/u);
+  });
+
+  it('keeps independent peer responses on specific premises, separate from reviews and viewer flags', () => {
+    const { community, problem, storage, post, reviewer, lemma, target, reply } = premiseDiscussion();
+    expect(() => post(alice, reply)).toThrow(/自己的/u);
+    expect(() => post(bob, { ...reply, premiseId: target.id })).toThrow(/已变更/u);
+    expect(() => post(bob, { ...reply, condition: undefined })).toThrow(/条件/u);
+    expect(() => post(bob, { ...reply, condition: '   ' })).toThrow();
+    expect(() => post(bob, { ...reply, verdict: 'agree' })).toThrow(/条件/u);
+    expect(() => post(bob, { ...reply, body: '  ' })).toThrow();
+    const mine = post(bob, reply)[2]!.premiseChecks![0]!.replies![0]!;
+    expect(mine).toMatchObject({ mine: true, canWithdraw: true, author: { name: 'bob' }, condition: reply.condition });
+    expect(() => post(bob, reply)).toThrow(/已回应/u);
+    const agree = { ...reply, verdict: 'agree', condition: undefined, body: 'The threshold is assumed fixed.' };
+    post(bob, { ...agree, premiseId: lemma.id });
+    const seen = post(reviewer, agree);
+    const replay = new WebCommunity(storage).publicProof(problem).steps;
+    expect(replay[2]!.reviews).toBeUndefined();
+    const replies = replay[2]!.premiseChecks![0]!.replies!;
+    expect(replies.map(item => item.verdict)).toEqual(['concern', 'agree', 'agree']);
+    expect(replies.every(item => !item.mine && !item.canWithdraw)).toBe(true);
+    expect(bulletinSourceText(bulletinSource(seen, reply.premiseId)!)).toBe(
+      bulletinSourceText(bulletinSource(replay, reply.premiseId)!),
+    );
+    expect(JSON.stringify(replay)).not.toContain(bob.key);
+    expect(community.publicProof(problem, alice).steps[2]!.premiseChecks![0]!.replies![0]?.canWithdraw).toBe(false);
+  });
+
+  it('rejects responses to stale author notes and revokes archived replies by exact id', () => {
+    const { community, problem, post, reviewer, challenge, reply, root } = premiseDiscussion();
+    const saved = post(bob, reply);
+    const replyId = saved[2]!.premiseChecks![0]!.replies![0]!.id;
+    const source = createHash('sha256')
+      .update(bulletinSourceText(bulletinSource(saved, root.id)!))
+      .digest('hex')
+      .slice(0, 16);
+    const archive = community.archiveBulletin({ ...alice, account: true }, problem, root.id, {
+      action: 'archiveBulletin',
+      source,
+    });
+    const withdraw = { action: 'withdrawPremiseReply', id: reply.id, checkId: reply.checkId, replyId };
+    expect(() => post(alice, withdraw)).toThrow(/无权/u);
+    expect(() => post(reviewer, withdraw)).toThrow(/无权/u);
+    post(bob, withdraw);
+    post(bob, reply);
+    expect(() => post(bob, withdraw)).toThrow(/已撤回/u);
+    expect(() => community.readBulletin(problem, root.id, archive.id)).toThrow(/撤回/u);
+    const changed = post(alice, { ...challenge, body: 'What if the parameter varies?' });
+    expect(() => post(reviewer, reply)).toThrow(/已变更/u);
+    const nextId = changed[2]!.premiseChecks![0]!.replies![0]!.id;
+    expect(post(bob, { ...withdraw, replyId: nextId })[2]?.premiseChecks?.[0]?.replies).toBeUndefined();
+    post(alice, { action: 'withdrawPremiseCheck', id: reply.id, checkId: reply.checkId });
+    expect(() => post(reviewer, reply)).toThrow(/已变更/u);
+  });
+
+  it('pins signed author notes to the actual upstream objections and rejects stale or duplicate checks', () => {
+    const { community, storage } = setup();
+    const problem = 'goldbach';
+    const post = (who: typeof alice, action: unknown) => community.changeProof(who, problem, action).steps;
+    const root = post(bob, { action: 'approach', title: 'Counting', body: 'A global estimate.' })[0]!;
+    const bridge = post(bob, {
+      action: 'reply',
+      kind: 'lemma',
+      parentId: root.id,
+      dependsOn: [root.id],
+      body: 'Assume uniformity.',
+    })[1]!;
+    const target = post(alice, {
+      action: 'reply',
+      kind: 'step',
+      parentId: root.id,
+      dependsOn: [bridge.id],
+      body: 'Conditional bound.',
+    })[2]!;
+    const read = () => {
+      const steps = community.publicProof(problem).steps;
+      const step = steps[2]!;
+      const issues = premiseIssues(step, new Map(steps.map(item => [item.id, item])));
+      const source = createHash('sha256').update(premiseCheckSource(step, issues)).digest('hex').slice(0, 16);
+      return { action: 'checkPremises', id: step.id, source, body: 'Only the conditional inequality is used.' };
+    };
+    expect(() => post(alice, read())).toThrow(/已变更/u);
+    const challenge = { action: 'review', id: root.id, verdict: 'missing', body: 'Uniform in which parameters?' };
+    post(alice, challenge);
+    const stale = read();
+    expect(() => post(bob, stale)).toThrow(/只有推导作者/u);
+    expect(() => post(alice, { ...stale, body: '  ' })).toThrow();
+    post(alice, { ...challenge, body: 'What is the threshold?' });
+    expect(() => post(alice, stale)).toThrow(/已变更/u);
+    const check = read();
+    post(alice, { action: 'helpful', id: root.id, enabled: true });
+    const first = post(alice, check)[2]!.premiseChecks![0]!;
+    expect(first).toMatchObject({
+      author: { name: 'alice' },
+      body: check.body,
+      issues: [{ id: root.id, direct: false, state: 'disputed' }],
+    });
+    expect(() => post(alice, read())).toThrow(/已变更/u);
+    expect(() => post(alice, check)).toThrow(/已变更/u);
+    const revised = post(bob, {
+      action: 'revise',
+      id: bridge.id,
+      summary: 'Scope',
+      body: 'Uniform if the constant is fixed.',
+    }).at(-1)!;
+    const saved = post(alice, read())[2]!;
+    expect(saved.premiseChecks).toHaveLength(2);
+    expect(saved.premiseChecks![1]?.issues[0]).toMatchObject({ id: bridge.id, state: 'outdated', latest: revised.id });
+    const replay = new WebCommunity(storage).publicProof(problem);
+    expect(replay.steps[2]?.premiseChecks).toEqual(saved.premiseChecks);
+    expect(replay.steps[0]?.reviews?.[0]?.verdict).toBe('missing');
+    expect(JSON.stringify(replay)).not.toContain(alice.key);
+    const edit = post(alice, {
+      action: 'revise',
+      id: target.id,
+      body: target.body,
+      dependsOn: [revised.id],
+      summary: 'Use the new version.',
+    });
+    expect(edit.at(-1)?.premiseChecks).toBeUndefined();
+    expect(() => post(alice, read())).toThrow(/新版/u);
+  });
+
+  it('revokes archived author notes after withdrawal and erases the notes with their argument', () => {
+    const { community } = setup();
+    const actor = { ...alice, account: true };
+    const problem = 'goldbach';
+    const post = (who: typeof alice, input: unknown) => community.changeProof(who, problem, input).steps;
+    const outside = post(bob, { action: 'approach', title: 'Earlier work', body: 'Old condition.' })[0]!;
+    const target = post(actor, {
+      action: 'approach',
+      title: 'Bound',
+      body: 'If A, then B.',
+      dependsOn: [outside.id],
+    })[1]!;
+    const steps = post(bob, { action: 'withdraw', id: outside.id });
+    const issues = premiseIssues(target, new Map(steps.map(item => [item.id, item])));
+    const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+    const action = {
+      action: 'checkPremises',
+      id: target.id,
+      body: 'Conditional only.',
+      source: digest(premiseCheckSource(target, issues)),
+    };
+    const checked = post(actor, action);
+    const note = checked[1]!.premiseChecks![0]!;
+    expect(note.issues).toEqual([{ id: outside.id, direct: true, state: 'withdrawn' }]);
+    const edition = community.archiveBulletin(actor, problem, target.id, {
+      action: 'archiveBulletin',
+      source: digest(bulletinSourceText(bulletinSource(checked, target.id)!)),
+    });
+    const remove = { action: 'withdrawPremiseCheck', id: target.id, checkId: note.id };
+    expect(() => post(bob, remove)).toThrow(/无权/u);
+    expect(post(actor, remove)[1]?.premiseChecks).toBeUndefined();
+    expect(() => community.readBulletin(problem, target.id, edition.id)).toThrow(/撤回/u);
+    post(actor, action);
+    expect(() => post(actor, remove)).toThrow(/已变更/u);
+    expect(JSON.stringify(post(actor, { action: 'withdraw', id: target.id }))).not.toContain(action.body);
   });
 
   it('lets only the gap author confirm a specific live direct reply and invalidates superseded confirmations', () => {

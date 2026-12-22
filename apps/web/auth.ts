@@ -71,7 +71,7 @@ const derivePassword = (password: string, salt: Buffer) =>
     ),
   );
 const validPassword = (value: unknown): value is string =>
-  typeof value === 'string' && value.length >= 12 && Buffer.byteLength(value, 'utf8') <= 256;
+  typeof value === 'string' && value.length >= 8 && Buffer.byteLength(value, 'utf8') <= 256;
 const emailPattern =
   /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/u;
 export const normalizeEmail = (value: unknown) => {
@@ -426,7 +426,7 @@ export class WebAuth {
   async createUsernameAccount(value: unknown, password: unknown, huggingMathOnly = false): Promise<WebAccount> {
     const username = normalizeLogin(value);
     if (username.includes('@')) throw new WebAuthError(400, '请输入用户名，不要使用邮箱地址。');
-    if (!validPassword(password)) throw new WebAuthError(400, '密码至少 12 位且不超过 256 字节。');
+    if (!validPassword(password)) throw new WebAuthError(400, '密码至少 8 位且不超过 256 字节。');
     if (this.getAccount(username)) throw new WebAuthError(409, '这个用户名已存在。');
     const salt = crypto.randomBytes(16),
       digest = await derivePassword(password, salt);
@@ -541,7 +541,7 @@ export class WebAuth {
   async setPassword(login: string, next: unknown, current: unknown, verifiedByEmail: boolean, authorize?: () => void) {
     const account = this.getAccount(login);
     if (!account) throw new WebAuthError(404, '账号不存在。');
-    if (!validPassword(next)) throw new WebAuthError(400, '密码至少 12 位且不超过 256 字节。');
+    if (!validPassword(next)) throw new WebAuthError(400, '密码至少 8 位且不超过 256 字节。');
     if (!this.allow('password-change:' + login, 5, 60 * 60_000))
       throw new WebAuthError(429, '密码修改过于频繁，请一小时后再试。');
     const record = this.passwordRecord(login);

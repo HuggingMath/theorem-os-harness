@@ -10,6 +10,7 @@ import {
 import { assertMathCanonicalPath } from './paths';
 import { canonicalMathJson, mathDigest, writeMathJsonDurable } from './mathRuntimeIo';
 import { runMathematicsSandboxedCommand } from './verifier';
+import { runLeanWithDepthRetry } from './leanDepthRetry';
 import { resolveMathematicsRuntimeEnvironment } from './mathRuntimeEnvironment';
 import {
   acquireMathProofEnvironmentLease,
@@ -23,6 +24,7 @@ import type { LeanDiagnosticArtifactReference, LeanDiagnosticMessage } from './l
 import { leanDiagnosticEnvironmentIdentity } from './leanResidualGoals';
 import { getLeanTaskEnvironment } from './leanTaskEnvironment';
 import {
+  type LeanCompilationResult,
   completeLeanCompilationOutput,
   leanLibraryConfiguration,
   openLeanCompilationCache,
@@ -35,7 +37,14 @@ export type DiagnosticResult = {
   aborted?: boolean;
   stdout: string;
   stderr: string;
-  phases: { file: string; cached: boolean; durationMs: number; exitCode: number | null; cacheSource?: 'shared' }[];
+  phases: {
+    file: string;
+    cached: boolean;
+    durationMs: number;
+    exitCode: number | null;
+    cacheSource?: 'shared';
+    depthRetry?: string;
+  }[];
   sourceDigest: string;
   environmentDigest: string;
   firstBlocking?: LeanDiagnosticMessage & { truncated: boolean };
@@ -65,6 +74,7 @@ async function runWorkerLean(
   output: string,
   libraryDirectory: string,
   env: NodeJS.ProcessEnv,
+  flags: string[],
   timeoutMs: number,
   signal: AbortSignal | undefined,
   outputLimit: number,
@@ -110,7 +120,7 @@ async function runWorkerLean(
     signal?.throwIfAborted();
     const result = await runLeanProcess(
       readiness.leanPath!,
-      ['--json', '-j1', '-R', module.sourceRoot, '-o', output, module.file],
+      ['--json', '-j1', ...flags, '-R', module.sourceRoot, '-o', output, module.file],
       {
         cwd: project,
         env: { ...env, LEAN_PATH: libraries.join(path.delimiter), LEAN_NUM_THREADS: '1' },
@@ -207,13 +217,7 @@ export async function runLeanDiagnostics(input: {
   const sourceDigest = mathDigest(JSON.stringify([config, initialSources]));
   const builtModules = new Map<string, { digest: string; shareable: boolean }>();
   const deadline = Date.now() + input.timeoutMs;
-  const phases: {
-    file: string;
-    cached: boolean;
-    durationMs: number;
-    exitCode: number | null;
-    cacheSource?: 'shared';
-  }[] = [];
+  const phases: DiagnosticResult['phases'] = [];
   const cap = (text: string) => {
     if (Buffer.byteLength(text) <= outputLimit) return text;
     const notice = '\n[truncated; inspect diagnosticArtifacts for captured output and completeness]';
@@ -322,18 +326,7 @@ export async function runLeanDiagnostics(input: {
         /\[truncated;/u.test(stdout + stderr),
     };
   };
-  const retain = (
-    file: string,
-    result: {
-      stdout: string;
-      stderr: string;
-      stdoutSha256?: string;
-      stderrSha256?: string;
-      exitCode: number | null;
-      timedOut: boolean;
-      aborted?: boolean;
-    },
-  ) => {
+  const retain = (file: string, result: LeanCompilationResult) => {
     const context = {
       sourceDigest,
       environmentDigest: environmentIdentity,
@@ -361,6 +354,7 @@ export async function runLeanDiagnostics(input: {
       timedOut: result.timedOut,
       aborted: result.aborted ?? false,
       captureComplete,
+      ...(result.depthRetry && { depthRetry: result.depthRetry }),
       stdout: result.stdout,
       stderr: result.stderr,
       stdoutSha256: result.stdoutSha256 ?? null,
@@ -438,34 +432,46 @@ export async function runLeanDiagnostics(input: {
       if (remainingMs <= 0) return finish({ exitCode: null, timedOut: true, stdout, stderr, phases, ...summary() });
       const compile = async () => {
         input.onProgress?.(module.file);
-        return env[MATH_PROOF_ENVIRONMENT_SANDBOX_ENV]
-          ? await runWorkerLean(
-              project,
-              module,
-              output,
-              libraryDirectory,
-              env,
-              remainingMs,
-              input.signal,
-              DIAGNOSTIC_CAPTURE_LIMIT,
-              input.onLockProgress,
-            )
-          : await runMathematicsSandboxedCommand({
-              checkoutRoot: project,
-              command: 'lake',
-              args: [
-                'env',
-                '/bin/sh',
-                '-ceu',
-                `mkdir -p ${quote(path.posix.dirname(output))}\nexec lean --json -j1 -R ${quote(module.sourceRoot)} -o ${quote(output)} ${quote(module.file)}`,
-              ],
-              env,
-              signal: input.signal,
-              timeoutMs: Math.max(1, deadline - Date.now()),
-              outputCapture: 'head',
-              outputLimit: DIAGNOSTIC_CAPTURE_LIMIT,
-              onLockProgress: input.onLockProgress,
-            });
+        return runLeanWithDepthRetry<LeanCompilationResult>(
+          {
+            env,
+            file: module.file,
+            source: () => fs.readFileSync(path.join(project, module.file), 'utf8'),
+            current: () => sourceIdentity() === sourceDigest,
+            signal: input.signal,
+            deadline,
+          },
+          (flags, timeoutMs) =>
+            env[MATH_PROOF_ENVIRONMENT_SANDBOX_ENV]
+              ? runWorkerLean(
+                  project,
+                  module,
+                  output,
+                  libraryDirectory,
+                  env,
+                  flags,
+                  timeoutMs,
+                  input.signal,
+                  DIAGNOSTIC_CAPTURE_LIMIT,
+                  input.onLockProgress,
+                )
+              : runMathematicsSandboxedCommand({
+                  checkoutRoot: project,
+                  command: 'lake',
+                  args: [
+                    'env',
+                    '/bin/sh',
+                    '-ceu',
+                    `mkdir -p ${quote(path.posix.dirname(output))}\nexec lean --json -j1 ${flags.join(' ')} -R ${quote(module.sourceRoot)} -o ${quote(output)} ${quote(module.file)}`,
+                  ],
+                  env,
+                  signal: input.signal,
+                  timeoutMs,
+                  outputCapture: 'head',
+                  outputLimit: DIAGNOSTIC_CAPTURE_LIMIT,
+                  onLockProgress: input.onLockProgress,
+                }),
+        );
       };
       const shared =
         sharedCache && sharedInputs
@@ -501,6 +507,7 @@ export async function runLeanDiagnostics(input: {
         cached: shared.hit,
         durationMs: result.durationMs,
         exitCode: result.exitCode,
+        ...(result.depthRetry && { depthRetry: result.depthRetry }),
         ...(shared.hit ? { cacheSource: 'shared' as const } : {}),
       });
       const retained = retain(module.file, result);

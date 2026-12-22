@@ -241,7 +241,121 @@ export type GroupInvitation = Pick<PracticeNotification, 'id' | 'author' | 'crea
   title: string;
 };
 export type PracticeInbox = { items: (PracticeNotification | HostedNotification | GroupInvitation)[]; unread: number };
+export const researchMethods = [
+  { id: 'sieve', zh: '筛法', en: 'Sieve methods', pattern: /筛法|筛权|大筛不等式|\bsiev(?:es?|ing)\b/iu },
+  {
+    id: 'scaling',
+    zh: '尺度变换',
+    en: 'Rescaling',
+    pattern: /尺度变换|尺度归一化|重标度|\b(?:rescaling|scaling (?:argument|transformation)s?)\b/iu,
+  },
+  {
+    id: 'energy',
+    zh: '能量积分',
+    en: 'Energy integrals',
+    pattern: /能量积分|能量测度|能量概率测度|\benergy integrals?\b/iu,
+  },
+  {
+    id: 'distance',
+    zh: '距离测度',
+    en: 'Distance measures',
+    pattern: /距离测度|距离映射|距离集|\bdistance (?:measures?|sets?|maps?)\b/iu,
+  },
+  { id: 'fractions', zh: '连分数', en: 'Continued fractions', pattern: /连分数|\bcontinued fractions?\b/iu },
+  { id: 'rational', zh: '有理逼近', en: 'Rational approximation', pattern: /有理逼近|\brational approximations?\b/iu },
+  { id: 'moments', zh: '二阶矩', en: 'Second moments', pattern: /(?:二阶矩|第二矩)(?!阵)|\bsecond[- ]moments?\b/iu },
+  {
+    id: 'averages',
+    zh: '对数平均',
+    en: 'Logarithmic averages',
+    pattern: /对数平均|\blogarithmic(?:ally)? (?:averag(?:es?|ed|ing)|weights?)\b/iu,
+  },
+  { id: 'entropy', zh: '熵', en: 'Entropy', pattern: /度量熵|拓扑熵|测度熵|分辨率熵|\bentropy\b/iu },
+  { id: 'linear', zh: '线性形式', en: 'Linear forms', pattern: /线性形式|\blinear forms?\b/iu },
+  { id: 'intersection', zh: '交数', en: 'Intersection numbers', pattern: /交数|\bintersection numbers?\b/iu },
+  {
+    id: 'bezout',
+    zh: 'Bézout 定理',
+    en: 'Bézout’s theorem',
+    pattern: /B[ée]zout\s*定理|贝祖定理|B[ée]zout(?:['’]s)? theorem/iu,
+  },
+  { id: 'circle', zh: '圆法', en: 'Circle method', pattern: /圆法|\bcircle method\b/iu },
+  {
+    id: 'fourier',
+    zh: '傅里叶分析',
+    en: 'Fourier analysis',
+    pattern: /傅里叶(?:变换|系数|分析|衰减)|\bFourier (?:analysis|coefficients?|decay|transforms?)\b/iu,
+  },
+  { id: 'exponential', zh: '指数和', en: 'Exponential sums', pattern: /(?<!格)指数和(?!各处)|\bexponential sums?\b/iu },
+  {
+    id: 'frostman',
+    zh: 'Frostman 引理与测度',
+    en: 'Frostman’s lemma and measures',
+    pattern: /\bFrostman\b|Frostman(?:引理|测度)/iu,
+  },
+  { id: 'uniform', zh: '一致估计', en: 'Uniform estimates', pattern: /一致性?估计|\buniform estimates?\b/iu },
+  { id: 'parity', zh: '奇偶障碍', en: 'Parity problem', pattern: /奇偶障碍|\bparity (?:barrier|problem)\b/iu },
+  { id: 'sphere', zh: '球面平均', en: 'Spherical averages', pattern: /球面平均|\bspherical averages?\b/iu },
+  { id: 'field', zh: '有限域', en: 'Finite fields', pattern: /有限域|\bfinite fields?\b/iu },
+  { id: 'probability', zh: '概率方法', en: 'Probabilistic method', pattern: /概率方法|\bprobabilistic method\b/iu },
+  { id: 'incidence', zh: '关联不等式', en: 'Incidence bounds', pattern: /关联不等式|\bincidence bounds?\b/iu },
+  { id: 'wavelets', zh: '小波分解', en: 'Wavelet decomposition', pattern: /小波分解|\bwavelet decomposition\b/iu },
+] as const;
+export type MethodId = (typeof researchMethods)[number]['id'];
+export type MethodRecord = {
+  method: MethodId;
+  problemId: string;
+  stepId: string;
+  authors: ProofStep['author'][];
+  kind: ProofStep['kind'] | 'review' | 'check' | 'joint';
+  createdAt: string;
+  excerpt: string;
+};
+export function methodMentions(text: string) {
+  const mentions: { id: MethodId; index: number; term: string }[] = [];
+  for (const method of researchMethods) {
+    const match = method.pattern.exec(text);
+    if (match) mentions.push({ id: method.id, index: match.index, term: match[0] });
+  }
+  return mentions.sort((left, right) => left.index - right.index);
+}
+export type PeerOffer = {
+  source?: { problemId: string; stepId: string; review: boolean; checkId?: string };
+  problemId: string;
+  stepId: string;
+  number: number;
+  message: string;
+  recipient: string;
+  recipientId: string;
+  terms?: string;
+  status: 'pending' | 'proposed' | 'accepted' | 'declined' | 'withdrawn';
+};
+export type GapPeerEvidence = {
+  problemId: string;
+  stepId: string;
+  kind: ProofStep['kind'] | 'review';
+  reason: 'expertise' | 'gap' | 'lemma' | 'problem' | 'field';
+  methods?: MethodId[];
+  term?: string;
+  excerpt: string;
+};
+export type GapPeer = GapPeerEvidence & {
+  id: string;
+  name: string;
+  additional?: GapPeerEvidence[];
+};
+export type GapBrief = {
+  questionId: string;
+  number: number;
+  title: string;
+  version: number;
+  expertise: string;
+  progress: string;
+  obstacle: string;
+};
 export type GroupSummary = {
+  gapInvitation?: GapBrief & { invitationId: string };
+  offer?: PeerOffer;
   id: string;
   name: string;
   host: string;
@@ -266,6 +380,7 @@ export type ProofReview = Omit<ResearchEntry, 'id'> & {
   mine: boolean;
   canWithdraw: boolean;
 };
+export type CheckOpinion = { verdict: 'supports' | 'objects' | 'open'; reason: string };
 export type ProofCheck = Omit<ResearchEntry, 'reference'> & {
   participants: ResearchEntry['author'][];
   claimed: boolean;
@@ -283,12 +398,217 @@ export type ProofAnnotation = ResearchEntry & {
   canWithdraw: boolean;
 };
 export type GapResolution = Omit<ResearchEntry, 'reference'> & { replyId: string };
+export type PremiseIssue = {
+  id: string;
+  direct: boolean;
+  state: 'unavailable' | 'withdrawn' | 'outdated' | 'disputed';
+  latest?: string;
+  objections?: string[];
+};
+export type PremiseReply = Omit<ResearchEntry, 'reference'> & {
+  premiseId: string;
+  verdict: 'agree' | 'concern';
+  condition?: string;
+  canWithdraw?: boolean;
+  mine?: boolean;
+};
+export type PremiseCheck = Omit<ResearchEntry, 'reference'> & { issues: PremiseIssue[]; replies?: PremiseReply[] };
+export type LemmaUse = {
+  problemId: string;
+  stepId: string;
+  conditions: { assumption: string; basis: string; checked: boolean }[];
+};
+export function sameLemmaUse(left?: LemmaUse, right?: LemmaUse) {
+  if (!left || !right) return left === right;
+  return (
+    left.problemId === right.problemId &&
+    left.stepId === right.stepId &&
+    left.conditions.length === right.conditions.length &&
+    left.conditions.every((condition, index) => {
+      const other = right.conditions[index]!;
+      return (
+        condition.assumption.trim() === other.assumption.trim() &&
+        condition.basis.trim() === other.basis.trim() &&
+        condition.checked === other.checked
+      );
+    })
+  );
+}
+export type LemmaOrigin = {
+  status: 'current' | 'revised' | 'withdrawn';
+  latestId?: string;
+  author?: ResearchEntry['author'];
+  number?: number;
+  mine?: boolean;
+};
+export type LemmaImpactNode = {
+  problemId: string;
+  stepId: string;
+  number: number;
+  status: LemmaOrigin['status'];
+  latestId?: string;
+  authors: ResearchEntry['author'][];
+  excerpt: string;
+  checkers?: ResearchEntry['author'][];
+  reviewers?: ResearchEntry['author'][];
+  dependsOn?: string[];
+  citation?: Pick<LemmaUse, 'problemId' | 'stepId'> & { total: number; checked: number; pending?: string };
+};
+export type LemmaAlertTarget = Pick<LemmaImpactNode, 'problemId' | 'stepId' | 'number' | 'excerpt' | 'checkers'> & {
+  role: 'author' | 'checker' | 'reviewer';
+  distance: number;
+  direct: Pick<LemmaImpactNode, 'problemId' | 'stepId' | 'number'>;
+  assumption?: string;
+};
+export type LemmaAlert = {
+  id: string;
+  read: boolean;
+  source: Pick<LemmaImpactNode, 'problemId' | 'stepId' | 'number' | 'latestId' | 'status'>;
+  targets: LemmaAlertTarget[];
+};
+type ImpactPoint = Pick<LemmaImpactNode, 'problemId' | 'stepId'>;
+export const impactKey = (point: ImpactPoint) => point.problemId + '/' + point.stepId;
+export function impactNetwork(nodes: LemmaImpactNode[]) {
+  const byKey = new Map(nodes.map(item => [impactKey(item), item]));
+  const sources = new Map<string, LemmaImpactNode>();
+  const downstream = new Map<string, Set<LemmaImpactNode>>();
+  for (const item of nodes) {
+    if (item.status !== 'current') continue;
+    const parents = (item.dependsOn ?? []).map(stepId => ({ problemId: item.problemId, stepId }));
+    if (item.citation) {
+      const source = byKey.get(impactKey(item.citation));
+      if (source) {
+        sources.set(impactKey(source), source);
+        parents.push(source);
+      }
+    }
+    for (const parent of parents) {
+      const key = impactKey(parent);
+      const children = downstream.get(key) ?? new Set<LemmaImpactNode>();
+      children.add(item);
+      downstream.set(key, children);
+    }
+  }
+  const origins = [...sources.values()].sort(
+    (left, right) => left.problemId.localeCompare(right.problemId) || left.number - right.number,
+  );
+  function trace(root: LemmaImpactNode) {
+    const queue = [root];
+    const via = new Map<LemmaImpactNode, LemmaImpactNode>();
+    for (const parent of queue) {
+      for (const child of downstream.get(impactKey(parent)) ?? []) {
+        if (child === root || via.has(child)) continue;
+        if (parent === root && (!child.citation || impactKey(child.citation) !== impactKey(root))) continue;
+        via.set(child, parent);
+        queue.push(child);
+      }
+    }
+    function pathTo(target: LemmaImpactNode) {
+      const path = [target];
+      let previous = via.get(target);
+      while (previous) {
+        path.push(previous);
+        previous = via.get(previous);
+      }
+      return path.reverse();
+    }
+    const targets = queue.slice(1);
+    return {
+      targets,
+      via,
+      pathTo,
+      direct: targets.filter(item => via.get(item) === root).length,
+      problems: new Set(targets.map(item => item.problemId)).size,
+    };
+  }
+  return { origins, trace };
+}
+export const researchDirections = ['proof', 'counterexample', 'weaken'] as const;
+export type ReviewBranch = {
+  checkId: string;
+  condition: number;
+  direction: (typeof researchDirections)[number];
+  findingId: string;
+};
+
+export function checkSubjects(step: ProofStep) {
+  if (!step.check) return [];
+  return step.lemmaUse?.conditions.map(item => item.assumption) ?? [step.check.body];
+}
+export function checkMatrix(step: ProofStep, steps: ProofStep[]) {
+  const subjects = checkSubjects(step);
+  const results = step.check
+    ? steps.filter(
+        item => item.parentId === step.id && item.checkId === step.check?.id && item.body && !item.supersededBy,
+      )
+    : [];
+  const current = new Map<string, ProofStep>();
+  for (const result of results) {
+    if (result.checkOpinions?.length === subjects.length) current.set(result.author.id, result);
+  }
+  const authors = [...current.values()];
+  const rows = subjects.map((subject, index) => {
+    const entries = authors.map(result => ({ result, opinion: result.checkOpinions![index]! }));
+    const votes = new Set<CheckOpinion['verdict']>(entries.map(entry => entry.opinion.verdict));
+    const state: 'split' | 'concern' | 'open' | 'agree' | 'single' | 'empty' =
+      votes.has('supports') && votes.has('objects')
+        ? 'split'
+        : votes.has('objects')
+          ? 'concern'
+          : votes.has('open')
+            ? 'open'
+            : entries.length >= 2
+              ? 'agree'
+              : entries.length
+                ? 'single'
+                : 'empty';
+    const finding = entries.find(entry => entry.opinion.verdict !== 'supports')?.result;
+    return { subject, entries, state, finding };
+  });
+  return { rows, authors, results };
+}
+
+export const branchCitationLimit = 12;
+
+export function branchSources(argument: ProofStep, steps: ProofStep[]) {
+  const byId = new Map(steps.map(item => [item.id, item]));
+  const editions = new Set<string>();
+  let edition: ProofStep | undefined = argument;
+  while (edition && !editions.has(edition.id)) {
+    editions.add(edition.id);
+    edition = edition.previousId ? byId.get(edition.previousId) : undefined;
+  }
+  return steps
+    .flatMap(reply => {
+      if (!reply.body || reply.supersededBy || reply.kind === 'gap' || !reply.parentId) return [];
+      const branch = byId.get(reply.parentId);
+      if (
+        !branch?.body ||
+        !branch.reviewBranch ||
+        !branch.parentId ||
+        !editions.has(branch.parentId) ||
+        !byId.get(branch.parentId)?.body
+      )
+        return [];
+      return [{ branch, reply, confirmed: branch.gapResolution?.replyId === reply.id }];
+    })
+    .sort((left, right) => Number(right.confirmed) - Number(left.confirmed));
+}
+
 export type ProofStep = ResearchEntry & {
+  lemmaUse?: LemmaUse;
+  lemmaOrigin?: LemmaOrigin;
+  joint?: { coauthor: ResearchEntry['author']; contributions: [string, string] };
+  subproblem?: { checkId: string; replyId: string; premiseId: string };
+  reviewBranch?: ReviewBranch;
+  branchCitations?: string[];
+  premiseChecks?: PremiseCheck[];
   gapResolution?: GapResolution;
   annotations?: ProofAnnotation[];
   adopts?: { stepId: string; annotationIds: string[]; checks?: AnnotationCheck[] };
   check?: ProofCheck;
   checkId?: string;
+  checkOpinions?: CheckOpinion[];
   dependsOn?: string[];
   originalId?: string;
   previousId?: string;
@@ -367,13 +687,328 @@ export type ProofInboxRoute = {
   latestUnread?: ProofUpdate;
   objections: ProofUpdate[];
 };
-export type ResearchQuestion = ResearchEntry & { title: string; notes: ResearchNote[] };
-export type ResearchSummary = Pick<ResearchQuestion, 'id' | 'title' | 'author'> & { count: number; updatedAt: string };
+export type JointSignature = { author: ResearchEntry['author']; contribution: string };
+export type JointSource = { number: number; version: number };
+export function jointSourceCurrent(board: LemmaBoard | undefined, source: JointSource) {
+  const lemma = board?.lemmas[source.number - 1];
+  const review = lemma?.versions.at(-1)?.reviews.at(-1);
+  return (
+    lemma?.number === source.number &&
+    lemma.versions.length === source.version &&
+    review?.verdict === 'confirmed' &&
+    !review.superseded
+  );
+}
+export type JointManuscript = {
+  generation: number;
+  updatedAt?: string;
+  editions: { editor: ResearchEntry['author']; createdAt: string; body: string; sources?: JointSource[] }[];
+  signatures: JointSignature[];
+  publication?: string;
+};
+export type RouteComparison = {
+  left: number;
+  right: number;
+  leftStep: number;
+  rightStep: number;
+  relation: 'shared' | 'divergence' | 'missing' | 'bridge';
+  body: string;
+  author: ResearchEntry['author'];
+  createdAt: string;
+};
+
+export function routeSteps(body: string) {
+  return body
+    .split(/\r?\n(?:[^\S\r\n]*\r?\n)+/u)
+    .map(part => part.trim())
+    .filter(Boolean);
+}
+
+export const routeRoundLimit = 8;
+export type RouteRound = {
+  body: string;
+  createdAt: string;
+  answer?: { body: string; createdAt: string };
+};
+export type RouteChallenge = RouteRound & {
+  step?: number;
+  sourceStep?: number;
+  comparison?: number;
+  author: ResearchEntry['author'];
+  followUps?: RouteRound[];
+  resolvedAt?: string;
+};
+
+export function currentRouteRound(issue: RouteChallenge): RouteRound {
+  return issue.followUps?.at(-1) ?? issue;
+}
+
+export type LemmaRoute = {
+  number: number;
+  base: number;
+  continuation?: { route: number; summary: string };
+  author: ResearchEntry['author'];
+  title: string;
+  body: string;
+  createdAt: string;
+  challenges: RouteChallenge[];
+};
+export type ProofBlock = {
+  route: number;
+  step: number;
+  body: string;
+  clarifications?: number[];
+  citationChecks?: CitationCheck[];
+  revision?: { author: ResearchEntry['author']; createdAt: string };
+  editors?: ResearchEntry['author'][];
+};
+
+export type CitationCheck = {
+  number: number;
+  basis: string;
+  reviewer?: ResearchEntry['author'];
+  checkedAt?: string;
+  objections?: CitationObjection[];
+};
+
+export type CitationObjection = {
+  author: ResearchEntry['author'];
+  createdAt: string;
+  body: string;
+  passage: string;
+  clearedBy?: ResearchEntry['author'];
+};
+
+export const citationObjectionLimit = 8;
+
+export function openCitationObjection(check: CitationCheck, body: string) {
+  const pending = check.objections?.filter(item => !item.clearedBy);
+  return pending?.find(item => item.passage === body.trim()) ?? pending?.at(-1);
+}
+
+export function citationReviewer(block: ProofBlock, check: CitationCheck, isMember: (id: string) => boolean) {
+  const reviewer = openCitationObjection(check, block.body)?.author;
+  if (reviewer && reviewer.id !== block.revision?.author.id && isMember(reviewer.id)) return reviewer;
+}
+
+export function pendingCitations(block: ProofBlock) {
+  return (block.citationChecks ?? []).filter(
+    check =>
+      block.clarifications?.includes(check.number) &&
+      (check.basis !== block.body.trim() || !!openCitationObjection(check, block.body)),
+  );
+}
+
+export function routeClarification(route: LemmaRoute, step: number, number: number) {
+  const issue = route.challenges[number - 1];
+  if (!issue?.resolvedAt || (issue.step !== undefined && issue.step !== step)) return;
+  if (issue.sourceStep && !route.continuation) return;
+  return currentRouteRound(issue).answer ? issue : undefined;
+}
+
+export function assembledText(blocks: ProofBlock[]) {
+  return blocks.map(block => block.body.trim()).join('\n\n');
+}
+
+export function replaceProofStep(proof: string, step: number, replacement: string) {
+  let index = 0;
+  return proof
+    .split(/(\r?\n(?:[^\S\r\n]*\r?\n)+)/u)
+    .map(part => (part.trim() && ++index === step ? replacement : part))
+    .join('');
+}
+
+export type TeamLemma = {
+  number: number;
+  updatedAt?: string;
+  title: string;
+  statement: string;
+  dependsOn: number[];
+  proposer: ResearchEntry['author'];
+  assignee?: ResearchEntry['author'];
+  routes?: LemmaRoute[];
+  comparisons?: RouteComparison[];
+  corrections?: { reviewId: string; step: number; editor: ResearchEntry['author']; body?: string }[];
+  assembly?: { base: number; blocks: ProofBlock[]; editor: ResearchEntry['author']; updatedAt: string };
+  versions: {
+    correction?: {
+      reviewId: string;
+      step: number;
+      editor: ResearchEntry['author'];
+      contributors: ResearchEntry['author'][];
+    };
+    routes?: number[];
+    blocks?: ProofBlock[];
+    author: ResearchEntry['author'];
+    body: string;
+    createdAt: string;
+    reviews: {
+      author: ResearchEntry['author'];
+      body: string;
+      createdAt: string;
+      verdict: 'confirmed' | 'changes';
+      superseded?: true;
+    }[];
+  }[];
+};
+export function routeAuthors(lemma: TeamLemma, number: number) {
+  const authors = new Map<string, LemmaRoute['author']>();
+  let route = lemma.routes?.[number - 1];
+  while (route) {
+    authors.set(route.author.id, route.author);
+    const parent: number | undefined = route.continuation?.route;
+    if (!parent || parent >= route.number) break;
+    route = lemma.routes?.[parent - 1];
+  }
+  return [...authors.values()];
+}
+export function proofAuthors(lemma: TeamLemma, proof: TeamLemma['versions'][number]) {
+  const authors = new Map([[proof.author.id, proof.author]]);
+  if (proof.correction) {
+    for (const person of proof.correction.contributors) authors.set(person.id, person);
+    authors.set(proof.correction.editor.id, proof.correction.editor);
+  }
+  for (const block of proof.blocks ?? []) for (const editor of block.editors ?? []) authors.set(editor.id, editor);
+  for (const number of proof.routes ?? []) {
+    for (const writer of routeAuthors(lemma, number)) authors.set(writer.id, writer);
+  }
+  return [...authors.values()];
+}
+export function wroteLemma(lemma: TeamLemma, id: string) {
+  return lemma.versions.some(proof => proofAuthors(lemma, proof).some(person => person.id === id));
+}
+export type LemmaBoard = { generation: number; updatedAt: string; lemmas: TeamLemma[] };
+export type PaperThread = {
+  number: number;
+  target: 'proof' | 'note' | 'lemma';
+  section: number;
+  version: number;
+  start: number;
+  end: number;
+  quote: string;
+  author: ResearchEntry['author'];
+  body: string;
+  createdAt: string;
+  replies: {
+    kind: 'answer' | 'followup' | 'resolve' | 'consult' | 'support' | 'dispute' | 'withdraw';
+    version: number;
+    author: ResearchEntry['author'];
+    body: string;
+    createdAt: string;
+  }[];
+};
+export function paperTurn(thread: PaperThread, version: number) {
+  const last = thread.replies.at(-1);
+  if (last?.kind === 'resolve') return 'closed';
+  if (!last || last.version !== version || last.kind === 'followup') return 'answer';
+  return last.kind === 'consult' ? 'independent' : 'verify';
+}
+
+export function independentReader(thread: PaperThread, lemma: TeamLemma, memberId: string) {
+  return thread.target === 'lemma' && thread.author.id !== memberId && !wroteLemma(lemma, memberId);
+}
+
+export type TeamPaper = {
+  threads?: PaperThread[];
+  generation: number;
+  updatedAt: string;
+  edits: { section: number; body: string; editor: ResearchEntry['author']; createdAt: string; proofVersion?: number }[];
+  signatures: JointSignature[];
+};
+export type ResearchQuestion = ResearchEntry & {
+  title: string;
+  notes: ResearchNote[];
+  board?: LemmaBoard;
+  paper?: TeamPaper;
+  manuscript?: JointManuscript;
+};
+export type CollaborationBoard = {
+  groupId: string;
+  questionId: string;
+  lemmas: Pick<TeamLemma, 'number' | 'title' | 'dependsOn'>[];
+};
+export type CollaborationItem = {
+  id: string;
+  read: boolean;
+  groupId: string;
+  groupName: string;
+  questionId: string;
+  questionTitle: string;
+  kind:
+    | 'review'
+    | 'recheck'
+    | 'answer'
+    | 'verify'
+    | 'independent'
+    | 'revision'
+    | 'changes'
+    | 'confirmed'
+    | 'sign'
+    | 'publish'
+    | 'published'
+    | 'progress'
+    | 'sources'
+    | 'prove'
+    | 'claim'
+    | 'replyRoute'
+    | 'verifyRoute'
+    | 'checkCitation'
+    | 'reviseCitation'
+    | 'assignCorrection'
+    | 'draftCorrection'
+    | 'applyCorrection';
+  target: 'lemma' | 'thread' | 'note' | 'annotation' | 'manuscript' | 'progress' | 'routes';
+  route?: number;
+  sourcePassage?: { route: number; step: number };
+  challenge?: number;
+  challengeRound?: number;
+  reviewId?: string;
+  step?: number;
+  number: number;
+  section: number;
+  lemmaTitle?: string;
+  author: string;
+  version: number;
+  updatedAt: string;
+};
+export type ResearchSummary = Pick<ResearchQuestion, 'id' | 'title' | 'author'> & {
+  lemmaCount?: number;
+  edition?: number;
+  signed?: number;
+  published?: boolean;
+  count: number;
+  updatedAt: string;
+};
+export type ExternalReview = {
+  recheckOf?: string;
+  focusStep?: number;
+  id: string;
+  number: number;
+  version: number;
+  reviewer: ResearchEntry['author'];
+  prompt: string;
+  createdAt: string;
+  response?: { verdict: 'support' | 'dispute'; body: string; createdAt: string };
+  closed?: 'withdrawn' | 'declined';
+};
+export type ExternalInvitation = Pick<ExternalReview, 'id' | 'number' | 'version'> & {
+  groupId: string;
+  host: string;
+  title: string;
+};
+export type ExternalPacket = ExternalInvitation & {
+  previous?: { version: number; step: number; body: string; opinion: string };
+  focusStep?: number;
+  prompt: string;
+  statement: string;
+  proof: string;
+};
 export type StudyGroup = GroupSummary & {
+  externalReviews?: ExternalReview[];
   questions?: ResearchSummary[];
   question?: ResearchQuestion;
   members: { id: string; name: string; mine: boolean; owner: boolean }[];
-  invitations?: { id: string; name: string }[];
+  invitations?: { id: string; name: string; gapInvitation?: GapBrief & { invitationId: string } }[];
   sharing: boolean;
   total: number;
   board: { id: string; name: string; rank: number; solved: number; mine: boolean }[];
@@ -425,6 +1060,17 @@ export type RatingPlayer = {
   mine: boolean;
 };
 export type RatingProfile = { player: RatingPlayer; history: RatingEvent[]; contributions?: ContributionCounts };
+export type ResearchRecord = {
+  problemId: string;
+  stepId: string;
+  createdAt: string;
+  kind: ProofStep['kind'] | 'joint' | 'review' | 'check';
+  title?: string;
+  excerpt: string;
+  contribution?: string;
+  colleagues: { id: string; name: string; role: 'coauthor' | 'reviewed' | 'reviewer' }[];
+};
+export type PublicResearcher = { id: string; name: string; records: ResearchRecord[] };
 export type CommunityMember = {
   id: string;
   name: string;

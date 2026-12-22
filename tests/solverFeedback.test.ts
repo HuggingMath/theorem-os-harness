@@ -195,3 +195,56 @@ describe('proof progress feedback', () => {
     expect(solverProofFeedback(unavailable, failed('old-source'))).not.toContain('same Lean errors and goal contexts');
   });
 });
+
+describe('bounded Lean feedback', () => {
+  const context = 'h : ∀ n : ℕ, n ≥ 0\n'.repeat(500);
+  it('keeps the first error, later location and multiline goals after long Unicode hypotheses', () => {
+    const check = failed('new');
+    for (const result of check.verification.results) {
+      result.stdoutPreview =
+        'Submission.lean:3:8: error(lean.unknownIdentifier): Unknown identifier x\n' +
+        'Submission.lean:10:2: error: unsolved goals\ncase left\n' +
+        context +
+        '⊢ ∀ n : ℕ,\n  n ≥ 0\n\ncase right\n' +
+        context +
+        '⊢ False\n';
+    }
+    const message = solverProofFeedback(check);
+    expect(message.indexOf('Unknown identifier x')).toBeGreaterThan(0);
+    expect(message.indexOf('Unknown identifier x')).toBeLessThan(message.indexOf('⊢'));
+    expect(message).toContain('Submission.lean:10:2: error: unsolved goals');
+    expect(message).toContain('⊢ ∀ n : ℕ,\n  n ≥ 0');
+    expect(message.match(/⊢ False/gu)).toHaveLength(1);
+    expect(message).not.toContain('�');
+    expect(Buffer.byteLength(message.split('Host: lean_compilation_failed\n')[1])).toBeLessThanOrEqual(6000);
+  });
+  it('leaves room for later files with large JSON diagnostics', () => {
+    const check = failed('new');
+    const first = check.verification.results[0];
+    const results = Array.from({ length: 5 }, (_, i) => ({
+      ...first,
+      proofPath: 'Part' + i + '.lean',
+      stdoutPreview: JSON.stringify({
+        severity: 'error',
+        kind: 'Tactic.unsolvedGoals',
+        data: 'unsolved goals\n' + context + '⊢ target' + i,
+        fileName: 'Part' + i + '.lean',
+        pos: { line: 12, column: 0 },
+      }),
+    }));
+    const message = solverProofFeedback({ ...check, verification: { ...check.verification, results } });
+    expect(Buffer.byteLength(message)).toBeLessThanOrEqual(16000);
+    for (let i = 0; i < 5; i++) {
+      expect(message).toContain('Part' + i + '.lean:12:1: error(Tactic.unsolvedGoals)');
+      expect(message).toContain('⊢ target' + i);
+    }
+    expect(message).not.toContain('�');
+  });
+  it('marks oversized targets explicitly and never fabricates a goal absent from the preview', () => {
+    const message = solverProofFeedback(failed('new', 4, '⊢ ' + '測試'.repeat(5000)));
+    expect(message).toContain('⊢ 測試');
+    expect(message).toContain('[truncated;');
+    expect(message).not.toContain('�');
+    expect(solverProofFeedback(failed('new', 4, context))).not.toContain('⊢');
+  });
+});

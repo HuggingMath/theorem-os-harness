@@ -51,6 +51,106 @@ describe('bounded local Lean diagnostics', () => {
   });
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
+  it('recompiles when the Lean resource limits change and rejects malformed shell arguments', async () => {
+    const input = { projectRoot: root, files: ['Submission.lean'], timeoutMs: 1000 };
+    const first = await runLeanDiagnostics({ ...input, env: {} });
+    expect(run.mock.calls[0][0].args.at(-1)).toContain('-DmaxHeartbeats=2000000 -DmaxRecDepth=8192');
+    const env = { DEEPSCIENTIST_MATH_LEAN_MAX_HEARTBEATS: '0', DEEPSCIENTIST_MATH_LEAN_MAX_REC_DEPTH: '4096' };
+    const revised = await runLeanDiagnostics({ ...input, env });
+    expect(revised.environmentDigest).not.toEqual(first.environmentDigest);
+    expect(revised.phases.map(phase => phase.cached)).toEqual([false, false]);
+    expect(run.mock.calls.at(-1)![0].args.at(-1)).toContain('-DmaxHeartbeats=0 -DmaxRecDepth=4096');
+    const invalid = { ...env, DEEPSCIENTIST_MATH_LEAN_MAX_REC_DEPTH: '512 -Dother=1' };
+    await expect(runLeanDiagnostics({ ...input, env: invalid })).rejects.toThrow(
+      'DEEPSCIENTIST_MATH_LEAN_MAX_REC_DEPTH',
+    );
+    expect(run).toHaveBeenCalledTimes(4);
+  });
+
+  const depthFailure = {
+    started: true,
+    exitCode: 1,
+    timedOut: false,
+    aborted: false,
+    durationMs: 17,
+    stderr: '',
+    stdout: JSON.stringify({
+      severity: 'error',
+      kind: 'runtime.maxRecDepth',
+      fileName: 'ChallengeDeps.lean',
+      pos: { line: 1, column: 4 },
+      data: 'maximum recursion depth has been reached',
+    }),
+  };
+
+  it('escalates only the failing module and separates automatic and explicitly pinned cache entries', async () => {
+    const input = { projectRoot: root, files: ['Submission.lean'], timeoutMs: Infinity, env: {} };
+    run.mockResolvedValueOnce(depthFailure);
+    const checked = await runLeanDiagnostics(input);
+    expect(checked.exitCode).toBe(0);
+    expect(checked.firstBlocking).toBeUndefined();
+    expect(checked.phases[0]).toMatchObject({ durationMs: 18, depthRetry: expect.stringContaining('8192 -> 16384') });
+    expect(run.mock.calls.map(([command]) => command.args.at(-1).match(/-DmaxRecDepth=(\d+)/u)[1])).toEqual([
+      '8192',
+      '16384',
+      '8192',
+    ]);
+    expect((await runLeanDiagnostics(input)).phases.every(phase => phase.cached)).toBe(true);
+    run.mockResolvedValueOnce(depthFailure);
+    const pinned = await runLeanDiagnostics({ ...input, env: { DEEPSCIENTIST_MATH_LEAN_MAX_REC_DEPTH: '8192' } });
+    expect(pinned.exitCode).toBe(1);
+    expect(pinned.environmentDigest).not.toEqual(checked.environmentDigest);
+    expect(run).toHaveBeenCalledTimes(4);
+  });
+
+  it('reports a persistent recursion error with its source while preserving the original compiler output', async () => {
+    run.mockResolvedValue(depthFailure);
+    const result = await runLeanDiagnostics({
+      projectRoot: root,
+      files: ['Submission.lean'],
+      timeoutMs: 1000,
+      env: {},
+    });
+    expect(result.exitCode).toBe(1);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(result.phases[0].depthRetry).toContain('ChallengeDeps.lean:1:5 "def fixed : Nat := 2"');
+    const artifact = JSON.parse(fs.readFileSync(path.join(root, result.diagnosticArtifacts[0].path), 'utf8'));
+    expect(artifact.stdout).toBe(depthFailure.stdout);
+    expect(artifact.depthRetry).toBe(result.phases[0].depthRetry);
+  });
+
+  it('identifies recursion inside a linter without attributing its file-level location to a proof step', async () => {
+    const error = 'linter Lean.Linter.constructorNameAsVariable failed: maximum recursion depth has been reached';
+    run.mockResolvedValue({ ...depthFailure, stdout: 'ChallengeDeps.lean:1:1: error: ' + error });
+    const result = await runLeanDiagnostics({
+      projectRoot: root,
+      files: ['Submission.lean'],
+      timeoutMs: 1000,
+      env: {},
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(result.phases[0].depthRetry).toContain('Lean.Linter.constructorNameAsVariable');
+    expect(result.phases[0].depthRetry).not.toContain('def fixed');
+  });
+
+  it('stops retrying after cancellation, stale sources or unrelated errors', async () => {
+    const input = { projectRoot: root, files: ['Submission.lean'], timeoutMs: 1000, env: {} };
+    const controller = new AbortController();
+    run.mockImplementationOnce(async () => {
+      controller.abort();
+      return depthFailure;
+    });
+    await runLeanDiagnostics({ ...input, signal: controller.signal });
+    run.mockImplementationOnce(async () => {
+      fs.appendFileSync(path.join(root, 'Submission.lean'), '-- edit\n');
+      return depthFailure;
+    });
+    expect((await runLeanDiagnostics(input)).stderr).toContain('math_diagnostics_source_changed');
+    run.mockResolvedValueOnce({ ...depthFailure, stdout: 'ChallengeDeps.lean:1:5: error: type mismatch' });
+    await runLeanDiagnostics(input);
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
   it('prepares imports, reuses unchanged artifacts, and rebuilds changed dependencies', async () => {
     const input = { projectRoot: root, files: ['Submission.lean'], timeoutMs: 1000 };
     const prepared = await runLeanDiagnostics({ ...input, dependenciesOnly: true });
@@ -537,6 +637,7 @@ setInterval(() => {}, 1000);\n`,
 const args = process.argv.slice(2), file = args.at(-1), source = fs.readFileSync(file, 'utf8');
 if (file === 'Submission.lean' && source !== ${JSON.stringify(fs.readFileSync(path.join(root, 'Submission.lean'), 'utf8'))}) process.exit(9);
 if (!(process.env.LEAN_PATH || '').split(require('node:path').delimiter).includes(${JSON.stringify(packageLibrary)})) process.exit(10);
+if (!args.includes('-DmaxHeartbeats=2000000') || !args.includes('-DmaxRecDepth=8192')) process.exit(11);
 fs.writeFileSync(args[args.indexOf('-o') + 1], source); console.log(file);
 `,
       );

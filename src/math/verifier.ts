@@ -13,6 +13,7 @@ import {
 } from './leanDiagnosticMessages';
 import type { LeanDiagnosticMessage } from './leanTypes';
 type ProcessResult = MathProcessResult & {
+  depthRetry?: string;
   sandboxBackend?: SandboxBackend;
   sourceDiagnostics?: { stdout?: LeanDiagnosticMessage; stderr?: LeanDiagnosticMessage };
 };
@@ -69,7 +70,8 @@ import {
   type MathProblemContract,
 } from './contracts';
 import { readMathematicsReceiptSecret } from './receiptAttestation';
-import { resolveMathematicsRuntimeEnvironment } from './mathRuntimeEnvironment';
+import { runLeanWithDepthRetry } from './leanDepthRetry';
+import { leanCompilerLimits, resolveMathematicsRuntimeEnvironment } from './mathRuntimeEnvironment';
 import { createMathOperationLimiter, forEachWithConcurrency } from './concurrency';
 import { canonicalMathJson, mathDigest, mathFileIdentity, readMathFile, readMathText } from './mathRuntimeIo';
 import { repositoryRelativePath } from './paths';
@@ -258,7 +260,7 @@ type PreparedFile = {
   usedDeclarationDependencies?: Map<string, string[]>;
   declarationReferences?: Map<string, LeanDeclarationReferences>;
   proofHash: string;
-  inspection: Pick<MathematicsVerifierResult, 'sorryCount' | 'admitCount' | 'axioms'>;
+  inspection: ReturnType<typeof inspectLeanSource>;
   declarationInspections?: Map<string, PreparedFile['inspection']>;
   items: PreparedItem[];
 };
@@ -2086,6 +2088,7 @@ const prepareFiles = async (
 
 type LeanDeclarationQuery = Readonly<{
   nativeInput: { queries: readonly unknown[]; options: unknown };
+  sourceLineOffset: number;
   relativePath: string;
   absolutePath: string;
   parse: (stdout: string) => {
@@ -2110,7 +2113,7 @@ const prepareLeanDeclarationQuery = async (
     dependencyCandidates?: readonly string[];
     referenceModules?: readonly { module: string; file: string }[];
   }>,
-  privateMarkers = false,
+  privateMarkers = true,
 ): Promise<LeanDeclarationQuery | undefined> => {
   const theoremNameSet = new Set<string>();
   for (const item of items) {
@@ -2181,9 +2184,10 @@ const prepareLeanDeclarationQuery = async (
     expectedTypes.some(item => !item.rawType || Buffer.byteLength(item.rawType) > MAX_LEAN_EXPECTED_TYPE_BYTES)
   )
     throw new Error('Helper expected type requires one bounded declaration.');
+  const queryImports = ['import Lean.Elab.BuiltinCommand', 'import Lean.Elab.SyntheticMVars'];
   const externalChecks = options
     ? [
-        'import Lean.Elab.BuiltinCommand\nimport Lean.Elab.SyntheticMVars',
+        ...queryImports,
         options.moduleName ? `import ${options.moduleName}` : file.source,
         ...(options.forbiddenImportModules?.length
           ? [
@@ -2253,6 +2257,7 @@ const prepareLeanDeclarationQuery = async (
   await fs.promises.writeFile(queryAbsolutePath, `${externalChecks}\n${queries}\n`, 'utf8');
   return {
     nativeInput: { queries: queriesWithMarkers, options },
+    sourceLineOffset: options ? queryImports.length : 0,
     relativePath: queryRelativePath,
     absolutePath: queryAbsolutePath,
     parse: (stdout: string): ReturnType<LeanDeclarationQuery['parse']> => {
@@ -2292,8 +2297,13 @@ const prepareLeanDeclarationQuery = async (
       for (const query of theoremQueries) {
         const start = stdout.indexOf(query.declarationBegin);
         const finish = start >= 0 ? stdout.indexOf(query.declarationEnd, start + query.declarationBegin.length) : -1;
-        if (start < 0 || finish < 0) {
-          return { error: `Lean did not export the requested theorem declaration: ${query.name}` };
+        if (
+          start < 0 ||
+          finish < 0 ||
+          stdout.lastIndexOf(query.declarationBegin) !== start ||
+          stdout.lastIndexOf(query.declarationEnd) !== finish
+        ) {
+          return { error: `Lean did not export a unique theorem declaration: ${query.name}` };
         }
         const elaboratedType = stdout.slice(start + query.declarationBegin.length, finish).trim();
         if (!elaboratedType) return { error: `Lean exported an empty theorem declaration: ${query.name}` };
@@ -2305,8 +2315,13 @@ const prepareLeanDeclarationQuery = async (
 
         const axiomStart = stdout.indexOf(query.axiomBegin, finish + query.declarationEnd.length);
         const axiomFinish = axiomStart >= 0 ? stdout.indexOf(query.axiomEnd, axiomStart + query.axiomBegin.length) : -1;
-        if (axiomStart < 0 || axiomFinish < 0) {
-          return { error: `Lean did not export axiom dependencies for the requested theorem: ${query.name}` };
+        if (
+          axiomStart < 0 ||
+          axiomFinish < 0 ||
+          stdout.lastIndexOf(query.axiomBegin) !== axiomStart ||
+          stdout.lastIndexOf(query.axiomEnd) !== axiomFinish
+        ) {
+          return { error: `Lean did not export unique axiom dependencies for the requested theorem: ${query.name}` };
         }
         const axiomOutput = stdout.slice(axiomStart + query.axiomBegin.length, axiomFinish);
         const dependencyMatch = /depends on axioms:\s*\[([^\]]*)\]/iu.exec(axiomOutput);
@@ -2376,6 +2391,7 @@ const leanModuleEnvironmentDigest = (input: {
   return mathDigest(
     canonicalMathJson({
       toolIdentity,
+      leanOptions: leanCompilerLimits(input.env),
       verifierCommand: input.verifierCommand,
       verifierExecutable: executable ? fingerprintVerifierDependency(executable) : null,
       // The overrides file is rewritten for each sandbox; the manifest pins the packages it binds.
@@ -2447,24 +2463,34 @@ function createVerifierModuleBuilder(input: {
         const availableMs = input.batchDeadlineAt - Date.now();
         if (availableMs < MIN_TIMEOUT_MS) throw new FormalVerificationBatchDeadlineError();
         const output = `.lake/build/lib/lean/${path.posix.relative(module.sourceRoot, module.file).replace(/\.lean$/u, '.olean')}`;
-        return runLeanSandboxed({
-          checkoutRoot: root,
-          projectRelative: relativeProjectRoot,
-          command: input.verifierCommand,
-          args: [
-            'env',
-            '/bin/sh',
-            '-ceu',
-            `mkdir -p ${quote(path.posix.dirname(output))}\nexec lean -j1 -R ${quote(module.sourceRoot)} -o ${quote(output)} ${quote(module.file)} 1>&2`,
-          ],
-          env: input.runtimeEnvironment,
-          sandboxCapability: input.sandboxCapability,
-          signal: input.options.signal,
-          timeoutMs: Math.min(clampTimeout(input.request.timeoutMs), availableMs),
-          outputLimit: MATH_PROCESS_OUTPUT_LIMIT,
-          captureSourceDiagnostics: true,
-          lakePackagesPath: input.lakePackagesPath,
-        });
+        return runLeanWithDepthRetry(
+          {
+            file: module.file,
+            source: () => readMathText(path.join(input.verificationProjectRoot, module.file)),
+            env: input.runtimeEnvironment,
+            signal: input.options.signal,
+            deadline: Math.min(input.batchDeadlineAt, Date.now() + clampTimeout(input.request.timeoutMs)),
+          },
+          (flags, timeoutMs) =>
+            runLeanSandboxed({
+              checkoutRoot: root,
+              projectRelative: relativeProjectRoot,
+              command: input.verifierCommand,
+              args: [
+                'env',
+                '/bin/sh',
+                '-ceu',
+                `mkdir -p ${quote(path.posix.dirname(output))}\nexec lean -j1 ${flags.join(' ')} -R ${quote(module.sourceRoot)} -o ${quote(output)} ${quote(module.file)} 1>&2`,
+              ],
+              env: input.runtimeEnvironment,
+              sandboxCapability: input.sandboxCapability,
+              signal: input.options.signal,
+              timeoutMs,
+              outputLimit: MATH_PROCESS_OUTPUT_LIMIT,
+              captureSourceDiagnostics: true,
+              lakePackagesPath: input.lakePackagesPath,
+            }),
+        );
       }, input.options.signal);
       return leanModuleSucceeded(result) ? { ok: true as const } : { ok: false as const, failure: result };
     },
@@ -2522,7 +2548,7 @@ function classifyLeanCheck(
     return {
       status: 'failed',
       verifier: 'lean-kernel',
-      error: `Lean exited with status ${result.exitCode ?? 'unknown'}.`,
+      error: [`Lean exited with status ${result.exitCode ?? 'unknown'}.`, result.depthRetry].filter(Boolean).join(' '),
     };
   }
   return context.exportError ? blocked(context.exportError) : { status: 'kernel_verified', verifier: 'lean-kernel' };
@@ -2653,7 +2679,11 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
   if (verifiableItems.length === 0) return;
 
   const checkDraft = (inspection: PreparedFile['inspection']) => {
-    const accepted = !inspection.sorryCount && !inspection.admitCount && !inspection.axioms.length;
+    const accepted =
+      !inspection.sorryCount &&
+      !inspection.admitCount &&
+      !inspection.axioms.length &&
+      !inspection.unsafeConstructs.length;
     emit('check.draft_checked', {
       proofPath: file.relativeProofPath,
       status: accepted ? 'accepted' : 'rejected',
@@ -2661,7 +2691,7 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
     });
     return accepted;
   };
-  if (options.checkDeclarationsInDraft && !file.inspection.axioms.length) {
+  if (options.checkDeclarationsInDraft && !file.inspection.axioms.length && !file.inspection.unsafeConstructs.length) {
     const positions = new Map(
       inspectScopedLeanDeclarations(file.source).map(item => [item.qualifiedName, item.startOffset]),
     );
@@ -2677,7 +2707,12 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
       const inspection = inspectLeanSource(file.source.slice(region.startOffset, region.endOffset));
       inspections.set(item.theoremName, inspection);
       if (!checkDraft(inspection)) {
-        reject('Helper source contains sorry or admit.', [item]);
+        reject(
+          inspection.unsafeConstructs.length
+            ? `Helper source contains forbidden constructs: ${inspection.unsafeConstructs.join(', ')}.`
+            : 'Helper source contains sorry or admit.',
+          [item],
+        );
         return false;
       }
       return true;
@@ -2687,7 +2722,9 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
     const error =
       file.inspection.sorryCount || file.inspection.admitCount
         ? 'Proof source contains sorry or admit.'
-        : `Proof source declares explicit axioms: ${file.inspection.axioms.join(', ')}.`;
+        : file.inspection.unsafeConstructs.length
+          ? `Proof source contains forbidden constructs: ${file.inspection.unsafeConstructs.join(', ')}.`
+          : `Proof source declares explicit axioms: ${file.inspection.axioms.join(', ')}.`;
     reject(error, verifiableItems);
     return;
   }
@@ -2732,7 +2769,7 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
             : undefined,
         }
       : undefined,
-    options.checkDeclarationsInDraft || options.continuationDeclarations,
+    true,
   );
   const verificationPath = declarationQuery?.relativePath || file.relativeProofPath;
   let processResult: ProcessResult;
@@ -2742,21 +2779,32 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
     withLeanProcessSlot(async () => {
       const availableMs = batchDeadlineAt - Date.now();
       if (availableMs < MIN_TIMEOUT_MS) throw new FormalVerificationBatchDeadlineError();
-      return runLeanSandboxed({
-        checkoutRoot: root,
-        projectRelative: relativeProjectRoot,
-        command: verifierCommand,
-        args: lakeFile ? ['env', 'lean', '-j', '1', verificationPath] : ['-j', '1', verificationPath],
-        env: runtimeEnvironment,
-        sandboxCapability: context.sandboxCapability,
-        signal: options.signal,
-        timeoutMs: Math.min(requestedTimeoutMs, availableMs),
-        outputLimit:
-          (declarationQuery ? LEAN_DECLARATION_QUERY_OUTPUT_LIMIT : MATH_PROCESS_OUTPUT_LIMIT) *
-          Math.min(64, verifiableItems.length),
-        captureSourceDiagnostics: true,
-        lakePackagesPath,
-      });
+      return runLeanWithDepthRetry(
+        {
+          file: file.relativeProofPath,
+          source: () => (helperModule ? '' : file.source),
+          sourceLineOffset: declarationQuery?.sourceLineOffset,
+          env: runtimeEnvironment,
+          signal: options.signal,
+          deadline: Math.min(batchDeadlineAt, Date.now() + requestedTimeoutMs),
+        },
+        (flags, timeoutMs) =>
+          runLeanSandboxed({
+            checkoutRoot: root,
+            projectRelative: relativeProjectRoot,
+            command: verifierCommand,
+            args: [...(lakeFile ? ['env', 'lean'] : []), '-j', '1', ...flags, verificationPath],
+            env: runtimeEnvironment,
+            sandboxCapability: context.sandboxCapability,
+            signal: options.signal,
+            timeoutMs,
+            outputLimit:
+              (declarationQuery ? LEAN_DECLARATION_QUERY_OUTPUT_LIMIT : MATH_PROCESS_OUTPUT_LIMIT) *
+              Math.min(64, verifiableItems.length),
+            captureSourceDiagnostics: true,
+            lakePackagesPath,
+          }),
+      );
     }, options.signal);
   try {
     if (!modulesToBuild?.length) processResult = await runFinal(checkoutRoot);
@@ -2795,6 +2843,7 @@ async function verifyFormalFile(file: PreparedFile, context: FormalFileVerificat
   } finally {
     if (declarationQuery) fs.rmSync(declarationQuery.absolutePath, { force: true });
   }
+  if (processResult.depthRetry && processResult.exitCode === 0) diagnostic('process', 'info', processResult.depthRetry);
   const stdoutPreview = leanDiagnosticPreview(processResult.stdout, processResult.sourceDiagnostics?.stdout);
   const stderrPreview = leanDiagnosticPreview(processResult.stderr, processResult.sourceDiagnostics?.stderr);
   if (stdoutPreview) diagnostic('stdout', processResult.exitCode === 0 ? 'info' : 'warning', stdoutPreview);
@@ -3411,7 +3460,7 @@ const subscribeToFormalVerification = (
 
 async function buildFormalVerificationCacheKey(
   request: MathematicsVerifierBatchRequest,
-  options: MathematicsVerifierExecutionOptions,
+  options: MathematicsVerifierExecutionOptions & { env: NodeJS.ProcessEnv },
 ): Promise<FormalVerificationCachePreparation | undefined> {
   let projectRoot: string;
   try {
@@ -3523,6 +3572,7 @@ async function buildFormalVerificationCacheKey(
   const cacheKey = mathDigest(
     JSON.stringify({
       schema: 'deepscientist.formal-verification-cache.v3',
+      leanOptions: leanCompilerLimits(options.env),
       projectRootHash: mathDigest(projectRoot),
       targetCommit: resolvedTarget,
       verifierCommandPath: options.verifierCommandPath || null,

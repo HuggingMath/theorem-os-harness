@@ -30,6 +30,10 @@ export type WebConversation = {
   /** New primary conversations follow candidate revisions; older saved run associations stay fixed. */
   followFormalization?: true;
 };
-export type WebConversationSummary = Omit<WebConversation, 'messages'> & { answering: boolean };
+export type WebConversationSummary = Omit<WebConversation, 'messages'> & {
+  answering: boolean;
+  adminSharedAt?: string;
+  adminShareOngoing?: true;
+};
 export type WebConversationRequest = { text: string; apiKey: string; requestId?: string };
 export const webConversationLimits = { question: 4_000, historyTurns: 8, messages: 202 } as const;

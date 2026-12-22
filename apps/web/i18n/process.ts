@@ -106,8 +106,9 @@ export const process: Record<string, string> = {
   待证目标: 'Proof goal',
   检查环境: 'Check environment',
   诊断产物: 'Diagnostic artifact',
-  '这次检查的文件没有单独保存，下面是任务当前的文件。':
-    "This check kept no file of its own; below is the task's current file.",
+  自查: 'Self-check',
+  'Lean 警告': 'Lean warning',
+  'Lean 报错': 'Lean error',
   '文件较长，后面的部分没有保存。': 'The file is long; the rest was not saved.',
   '另有 {0} 条消息对不上这份文件的行': '{0} more messages do not match lines of this file',
   反馈全文: 'Full feedback',

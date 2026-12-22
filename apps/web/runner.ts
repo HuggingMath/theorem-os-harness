@@ -534,8 +534,24 @@ export class DockerWebRunner implements WebRunner {
   };
   private active = new Set<string>();
   private readonly ownerArgs: string[];
-  constructor(private readonly config: Pick<WebConfig, 'workerImage'> & Partial<Pick<WebConfig, 'texImage' | 'dataRoot'>>) {
+  constructor(
+    private readonly config: Pick<WebConfig, 'workerImage' | 'sharedMathlibRoot'> &
+      Partial<Pick<WebConfig, 'texImage' | 'dataRoot'>>,
+  ) {
     this.ownerArgs = config.dataRoot ? ['--label', `${workerOwnerLabel}=${ensureWorkerOwner(config.dataRoot)}`] : [];
+  }
+
+  private mathlibMounts(): string[] {
+    const root = this.config.sharedMathlibRoot;
+    if (!root) return ['--device=/dev/fuse:/dev/fuse:rw'];
+    if (!path.isAbsolute(root) || /[,\r\n"]/u.test(root) || path.resolve(root) === '/')
+      throw new Error('Invalid shared Mathlib directory.');
+    return [
+      '--env',
+      'THEOREMOS_SHARED_MATHLIB=1',
+      '--mount',
+      `type=bind,source=${root},destination=/opt/theoremos-shared-mathlib,readonly`,
+    ];
   }
 
   /**
@@ -963,7 +979,7 @@ export class DockerWebRunner implements WebRunner {
       `THEOREMOS_WORKER_JOURNAL=${webProofJournalDirectory}`,
       ...(workerControl ? ['--env', 'THEOREMOS_WORKER_CONTROL=1'] : []),
       ...(mathlib
-        ? ['--device=/dev/fuse:/dev/fuse:rw', '--mount', 'type=volume,destination=/var/tmp']
+        ? [...this.mathlibMounts(), '--mount', 'type=volume,destination=/var/tmp']
         : ['--tmpfs', '/var/tmp:rw,nosuid,nodev,size=536870912,uid=10001,gid=10001,mode=0700']),
       workerImage,
       environment,
@@ -1183,7 +1199,7 @@ export class DockerWebRunner implements WebRunner {
           'nofile=4096:4096',
           '--mount',
           'type=volume,destination=/var/tmp',
-          ...(mathlib ? ['--device=/dev/fuse:/dev/fuse:rw'] : []),
+          ...(mathlib ? this.mathlibMounts() : []),
           this.config.workerImage,
           input.environment,
           operation,

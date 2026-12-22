@@ -356,9 +356,13 @@ async function prepareEnvironment(
     }
   };
   assertMathCanonicalPath(authorizedPackagesRoot);
-  report('enumerating_dependencies');
   const config = projectConfiguration(projectRoot);
-  const inputs = listLeanProbePackageInputs(authorizedPackagesRoot, checkpoint, options.contents);
+  // A deployment can publish both views of the pinned seed once, outside all job workspaces.
+  const sharedRoot = '/opt/theoremos-shared-mathlib';
+  const shared = process.env.THEOREMOS_SHARED_MATHLIB === '1';
+  const sharedPackages = path.join(sharedRoot, options.contents ?? 'complete');
+  report(shared ? 'opening_shared_environment' : 'enumerating_dependencies');
+  const inputs = shared ? [] : listLeanProbePackageInputs(authorizedPackagesRoot, checkpoint, options.contents);
   if (inputs.some(input => input.relative === METADATA)) throw new Error('Reserved proof environment metadata path.');
   if (
     inputs.some(
@@ -368,7 +372,6 @@ async function prepareEnvironment(
     )
   )
     throw new Error('Lean probe snapshot contains an unauthorized path.');
-  const bytes = inputs.reduce((sum, input) => sum + fs.statSync(input.source).size, 0);
   const sourceFingerprint = (
     packageInputs = listLeanProbePackageInputs(authorizedPackagesRoot, checkpoint, options.contents),
     configuration = projectConfiguration(projectRoot),
@@ -390,34 +393,36 @@ async function prepareEnvironment(
         })),
       }),
     );
-  const cache = options.cacheRoot ? openMathProofEnvironmentCache(options.cacheRoot) : undefined;
+  const cache = !shared && options.cacheRoot ? openMathProofEnvironmentCache(options.cacheRoot) : undefined;
   // Reuse the inventory just checked above. The final fingerprint still takes
   // a fresh inventory, including links and project configuration, before use.
   const fingerprint = cache ? sourceFingerprint(inputs, config) : undefined;
   if (lockedFingerprint && fingerprint !== lockedFingerprint)
     throw new Error('Proof environment dependency changed while waiting for preparation.');
-  const cached = fingerprint ? cache?.read(fingerprint) : undefined;
-  if (cache && fingerprint && !cached && !lockedFingerprint) {
-    // Independent problem processes share one build; each still opens its own
-    // immutable image and verifies its project and source identity afterward.
-    for (;;) {
+  let cached = fingerprint ? cache?.read(fingerprint) : undefined;
+  while (cache && fingerprint && !cached && !lockedFingerprint) {
+    checkpoint();
+    try {
+      const result = await withMathRuntimeLease(
+        {
+          lockPath: path.join(options.cacheRoot!, `${fingerprint}.lock`),
+          flockExecutable: '/usr/bin/flock',
+          signal: options.signal,
+        },
+        async () =>
+          cache.read(fingerprint) ?? prepareEnvironment(projectRoot, authorizedPackagesRoot, options, fingerprint),
+      );
+      if ('environmentValue' in result) return result;
+      cached = result;
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== 'math_runtime_lease_busy') throw error;
+      report('waiting_for_cached_image');
+      await delay(1000, undefined, { signal: options.signal });
       checkpoint();
-      try {
-        return await withMathRuntimeLease(
-          {
-            lockPath: path.join(options.cacheRoot!, `${fingerprint}.lock`),
-            flockExecutable: '/usr/bin/flock',
-            signal: options.signal,
-          },
-          () => prepareEnvironment(projectRoot, authorizedPackagesRoot, options, fingerprint),
-        );
-      } catch (error) {
-        if (!(error instanceof Error) || error.message !== 'math_runtime_lease_busy') throw error;
-        report('waiting_for_cached_image');
-        await delay(1000, undefined, { signal: options.signal });
-      }
+      cached = cache.read(fingerprint);
     }
   }
+  const bytes = cached?.stats.bytes ?? inputs.reduce((sum, input) => sum + fs.statSync(input.source).size, 0);
   report(cached ? 'cache_hit' : 'cache_miss', { files: inputs.length, bytes, cacheHit: Boolean(cached) });
   const seed = cached
     ? undefined
@@ -429,6 +434,11 @@ async function prepareEnvironment(
         config,
         options.contents,
       );
+  if (shared) {
+    assertMathCanonicalPath(sharedPackages);
+    if (!seed || seed.metadata.sourceCacheRoot !== authorizedPackagesRoot)
+      throw new Error('Shared proof environment does not match the pinned dependencies.');
+  }
   if (seed) report('seed_selected', { imageBytes: seed.imageBytes });
   const fingerprintedSeed = Boolean(seed && fingerprint);
   const preflight = spawnSync(
@@ -453,11 +463,13 @@ async function prepareEnvironment(
   // Source staging and its immutable disk image may coexist. This is a preparation
   // resource check, independent from the unchanged private editable-source quota.
   const capacity = fs.statfsSync('/var/tmp', { bigint: true });
-  const requiredBytes = cached
-    ? BigInt(cached.imageBytes)
-    : seed
-      ? BigInt(seed.imageBytes) * BigInt(cache ? 2 : 1)
-      : BigInt(bytes) * BigInt(cache ? 3 : 2);
+  const requiredBytes = shared
+    ? BigInt(0)
+    : cached
+      ? BigInt(cached.imageBytes)
+      : seed
+        ? BigInt(seed.imageBytes) * BigInt(cache ? 2 : 1)
+        : BigInt(bytes) * BigInt(cache ? 3 : 2);
   if (requiredBytes + BigInt(64 * 1024 * 1024) > capacity.bavail * capacity.bsize)
     throw new Error('Insufficient disk capacity for complete proof environment preparation.');
   const temporary = fs.realpathSync(fs.mkdtempSync(path.join('/var/tmp', 'math-proof-environment-')));
@@ -484,8 +496,13 @@ async function prepareEnvironment(
       files.push({ path: input.relative, digest: copied.digest, identity: copied.identity, mode: copied.mode });
       if (index % 64 === 0) await new Promise<void>(resolve => setImmediate(resolve));
     }
-    const stats = cached?.stats ?? { files: files.length, bytes, publications: 1 as const };
+    const stats = (shared ? seed?.metadata.stats : cached?.stats) ?? {
+      files: files.length,
+      bytes,
+      publications: 1 as const,
+    };
     if (
+      !shared &&
       seed &&
       (seed.metadata.sourceIdentity !== mathProofEnvironmentSeedContentDigest(files) ||
         canonicalMathJson(seed.metadata.stats) !== canonicalMathJson(stats))
@@ -498,6 +515,7 @@ async function prepareEnvironment(
       )
         throw new Error('Proof environment dependency set changed during preparation.');
       for (const [index, input] of inputs.entries()) {
+        if (disposal) return;
         report('verifying_source', { files: index, bytes });
         const current = readInput(input.source);
         if (current.digest !== files[index].digest || current.identity !== files[index].identity)
@@ -522,25 +540,32 @@ async function prepareEnvironment(
         },
       ),
     );
-    if (!cached) {
+    if (!cached && !shared) {
       if (!seed) fs.writeFileSync(path.join(source, METADATA), metadataBytes, { flag: 'wx', mode: 0o400 });
       // A seeded private-cache import hashes every source and mounted file.
       // Its final fresh fingerprint also binds the original inventory, links,
       // configuration and nanosecond file identities, as on a cache hit. Avoid
       // two more full source reads; imports without that binding retain them.
-      if (!fingerprintedSeed) {
+      if (seed && !fingerprintedSeed) {
         report('verifying_source', { files: files.length, bytes });
         await verifySource();
       }
     }
     checkpoint();
-    const imagePhase = cached ? 'mounting_cached_image' : seed ? 'mounting_seed_image' : 'building_image';
+    const imagePhase = shared
+      ? 'leasing_shared_environment'
+      : cached
+        ? 'mounting_cached_image'
+        : seed
+          ? 'mounting_seed_image'
+          : 'building_image';
     report(imagePhase, { cacheHit: Boolean(cached) });
     child = spawn(
       '/usr/bin/python3',
       [
         '-c',
         MATH_SEALED_ENVIRONMENT_HELPER,
+        ...(shared ? ['--shared-root', sharedPackages] : []),
         ...(cached
           ? ['--image', cache!.imagePath(cached), '--expected-image-sha256', cached.imageSha256]
           : [
@@ -560,7 +585,7 @@ async function prepareEnvironment(
     // Heartbeats keep long image builds visible; stdout keeps draining shutdown diagnostics without retaining them.
     const heartbeat = setInterval(() => report(imagePhase, { cacheHit: Boolean(cached) }), 5000);
     child.stderr.resume();
-    const ready = await readJsonLine({
+    const imageReady = readJsonLine({
       data: child.stdout,
       owner: child,
       end: 'exit',
@@ -579,6 +604,7 @@ async function prepareEnvironment(
       clearInterval(heartbeat);
       child!.stdout.resume();
     });
+    const [ready] = await Promise.all([imageReady, imagePhase === 'building_image' ? verifySource() : undefined]);
     checkpoint();
     if (ready.pid !== child.pid)
       throw new Error('Proof environment helper process identity does not match its launcher.');
@@ -625,9 +651,10 @@ async function prepareEnvironment(
         } else throw new Error('Sealed proof environment contains an unexpected path kind.');
       }
     };
-    if (!cached) visitSealed('');
+    if (!cached && !shared) visitSealed('');
     if (
       !cached &&
+      !shared &&
       canonicalMathJson(sealedPaths.toSorted()) !== canonicalMathJson(files.map(file => file.path).toSorted())
     )
       throw new Error('Sealed proof environment input set differs from the authorized source.');
@@ -654,7 +681,9 @@ async function prepareEnvironment(
       if (index % 64 === 0) await new Promise<void>(resolve => setImmediate(resolve));
     }
     sealed.verify();
-    if (cached || fingerprintedSeed) {
+    if (shared) {
+      report('shared_environment_ready', { files: stats.files, bytes: stats.bytes });
+    } else if (cached || fingerprintedSeed) {
       report('verifying_cache_identity', { files: inputs.length, bytes });
     } else {
       report('verifying_source', { files: files.length, bytes });

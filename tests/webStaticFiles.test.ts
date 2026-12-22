@@ -45,6 +45,28 @@ const get = (name: string, headers: Record<string, string> = {}, method = 'GET')
   });
 
 describe('static workbench files', () => {
+  it.each([
+    { login: 'login.html', lang: 'zh', lean: '' },
+    { login: 'login.en.html', lang: 'en', lean: '&communityLean=1' },
+  ])('preserves the community version across legal pages in $lang', async ({ login, lang, lean }) => {
+    const suffix = lang === 'en' ? '.en.html' : '.html';
+    const query = `communityProblem=res_0607bc5d24d83c663d6abe16&communityVersion=1${lean}&lang=${lang}`;
+    const escaped = query.replaceAll('&', '&amp;');
+    for (const page of ['terms', 'privacy']) {
+      const href = `${page}.html${lang === 'en' ? '?lang=en' : ''}`;
+      fs.writeFileSync(path.join(directory, login), `<a href="${href}" data-en-href="${page}.html?lang=en">`);
+      const loginPage = await get(`${login}?${query}&unused=discard`);
+      expect(loginPage.body.toString()).toContain(`href="${page}.html?${escaped}"`);
+      expect(loginPage.body.toString()).toContain(`data-en-href="${page}.html?${escaped.replace(/lang=zh$/, 'lang=en')}"`);
+      const doc = page + suffix;
+      fs.writeFileSync(path.join(directory, doc), '<a href="./">Workbench</a><a href="privacy.html">Privacy</a>');
+      const legal = await get(`${doc}?${query}`);
+      expect(legal.body.toString()).toContain(`href="./?${escaped}"`);
+      if (page === 'terms') expect(legal.body.toString()).toContain(`href="privacy.html?${escaped}"`);
+      expect((await get(doc)).body.toString()).toContain('href="./"');
+    }
+  });
+
   it('picks br before gzip and honours q=0', () => {
     expect(acceptedEncoding('gzip, deflate, br')).toBe('br');
     expect(acceptedEncoding('gzip;q=1.0, br;q=0')).toBe('gzip');

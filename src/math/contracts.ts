@@ -210,7 +210,6 @@ export function canonicalMathProblemNegationPayload(
 export const MATH_FOUNDATIONAL_LEAN_AXIOMS = Object.freeze([
   'Classical.choice',
   'Quot.sound',
-  'choice',
   'propext',
 ] as const);
 

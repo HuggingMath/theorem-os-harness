@@ -12,6 +12,7 @@ import { SUB2API_PROVIDER } from './sub2api';
 import { createCodexTurnRequests } from './codexTurnRequests';
 import { prepareFormalizationSandbox } from './formalizationSandbox';
 import { startFormalizationRelay } from './formalizationRelay';
+import { customProviderEnvKey } from './codexConnectivity';
 import { createCodexOutputWatch } from './codexOutputWatch';
 import { scheduleMathTimeout } from '../math/mathTimers';
 import { assertMathAgentSkillsCurrent, assertMathAgentSkillsDiscovered } from './codexSkills';
@@ -219,8 +220,9 @@ async function openCodexMathSession(
       : undefined;
   const enableSharedTeam = sharedTeam && !options.readOnlyWorkspace;
   const webSharedTeam = providerId === 'web_provider' && Boolean(sharedTeam);
-  const useResponsesRelay =
-    (providerId === SUB2API_PROVIDER.id || webSharedTeam) && !options.readIsolation && Boolean(options.requestGate);
+  const customProvider = providerId === 'web_provider' && provider?.env_key === customProviderEnvKey;
+  const useResponsesRelay = !options.readIsolation &&
+    (customProvider || ((providerId === SUB2API_PROVIDER.id || webSharedTeam) && Boolean(options.requestGate)));
   if (sharedTeam?.requireMetering && !useResponsesRelay)
     throw new Error('math_shared_team_token_budget_requires_metered_provider');
   const executionPlan = planMathAgentSession(options);

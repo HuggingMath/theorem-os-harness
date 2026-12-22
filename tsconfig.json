@@ -9,6 +9,7 @@
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
+    "strictNullChecks": true,
     "noEmit": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,

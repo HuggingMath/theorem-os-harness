@@ -9,6 +9,8 @@ import { createWebService } from '../apps/web/server';
 import { readWebConfig, type WebConfig } from '../apps/web/config';
 import { WebKeyVault } from '../apps/web/keyVault';
 import { WebStorage } from '../apps/web/storage';
+import { customProviderId } from '../apps/web/harness';
+import { publicProviderAddress, publicProviderBase } from '../src/runtime/codexConnectivity';
 import type { WebRunner } from '../apps/web/runner';
 import type { WebRunRequest, WebSession, WorkerInput, WorkerMessage } from '../apps/web/shared';
 
@@ -80,11 +82,13 @@ describe('the key vault', () => {
 
 class RecordingRunner implements WebRunner {
   keys: string[] = [];
+  endpoints: string[] = [];
   inputs: unknown[] = [];
   async readiness() {
     return { ready: true, message: 'Test worker ready' };
   }
   async run(value: WorkerInput, send: (message: WorkerMessage) => void) {
+    this.endpoints.push(value.provider.baseUrl);
     this.keys.push(value.input.apiKey);
     this.inputs.push(value.input);
     send({
@@ -183,6 +187,59 @@ describe('saving a key to the account', () => {
           : fs.readFileSync(path.join(directory, entry.name), 'utf8'),
       )
       .join('\n');
+
+  it('adds private endpoints without sharing credentials, changing defaults or retargeting stale tabs', async () => {
+    const alice = await login('alice@example.org');
+    const bob = await login('bob@example.org');
+    const route = '/api/providers/custom';
+    const add = (client: Client, address: string) => request(route, client, { baseUrl: address }, 'PUT');
+    const official = 'https://api.openai.com/v1';
+    const alternate = 'https://models.example.org/openai/v1';
+    const first = customProviderId(official);
+    const second = customProviderId(alternate);
+    expect(first).toMatch(/^byok-[a-f0-9]{32}$/u);
+    expect((await add({ ...alice, csrf: 'invalid' }, official)).status).toBe(403);
+    expect((await request(route, alice, { baseUrl: official, apiKey: aliceKey }, 'PUT')).status).toBe(400);
+    expect((await add(alice, 'http://127.0.0.1/v1')).status).toBe(400);
+    const result = await (await add(alice, official + '/')).json();
+    expect(result.selected).toMatchObject({ id: first, baseUrl: official });
+    expect(result.providers[0].id).toBe('sub2api');
+    expect((await (await add(alice, official)).json()).providers).toEqual(result.providers);
+    expect((await request(`/api/auth/keys/${first}`, alice, { apiKey: aliceKey }, 'PUT')).status).toBe(200);
+    expect((await add(alice, alternate)).status).toBe(200);
+    const generation = (await (await request('/api/formalizations', alice)).json()).generation;
+    expect(generation.providers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: first, custom: true, key: 'saved', keyUrl: 'https://platform.openai.com/api-keys' }),
+      expect.objectContaining({ id: second, custom: true, key: 'required' }),
+    ]));
+    expect(await (await request('/api/session', bob)).text()).not.toContain(first);
+    expect((await request('/api/runs', bob, input('', { providerId: first }))).ok).toBe(false);
+    expect((await add(bob, official)).status).toBe(200);
+    expect((await request('/api/runs', bob, input('', { providerId: first }))).status).toBe(400);
+    expect((await request('/api/runs', alice, input('', { providerId: second }))).status).toBe(400);
+    expect((await request('/api/runs', alice, input('', { providerId: first, model: 'gpt-5.4' }))).status).toBe(201);
+    await settle();
+    expect(runner.endpoints).toEqual([official]);
+    expect(runner.keys).toEqual([aliceKey]);
+    expect((await request(`${route}/${first}`, alice, undefined, 'DELETE')).status).toBe(200);
+    expect((await request('/api/runs', alice, input(aliceKey, { providerId: first }))).ok).toBe(false);
+    expect((await (await add(alice, official)).json()).savedKeys).toEqual([]);
+    expect(runner.keys).toHaveLength(1);
+    expect(stored()).not.toContain(aliceKey);
+  });
+
+  it('accepts only HTTPS provider bases and globally routable IPv4 destinations', () => {
+    expect(publicProviderBase(' https://API.OpenAI.com:443/v1/ ')).toBe('https://api.openai.com/v1');
+    for (const invalid of ['http://model.example/v1', 'https://user@models.example/v1', 'https://host.docker.internal/v1',
+      'https://[::1]/v1', 'https://127.1/v1', 'https://2130706433/v1', 'https://example.org/v1?key=value',
+      'https://example.org:8443/v1', 'https://example.org/v1#fragment', 'https://example.org/v1/responses',
+      'https://example.org/v1/chat/completions', 'https://example.org/../api', 'https://example.org/%2e%2e/api'])
+      expect(() => publicProviderBase(invalid)).toThrow();
+    for (const blocked of ['0.0.0.0', '10.0.0.1', '100.64.0.1', '127.0.0.1', '169.254.169.254', '172.31.4.5',
+      '192.168.0.1', '192.0.2.2', '198.18.1.1', '203.0.113.6', '224.1.1.1', '::1', '::ffff:10.0.0.1'])
+      expect(publicProviderAddress(blocked)).toBe(false);
+    expect(publicProviderAddress('1.1.1.1')).toBe(true);
+  });
 
   it('saves and replaces a provider key without starting research, returns only endings and isolates accounts', async () => {
     const alice = await login('alice@example.org'),

@@ -20,8 +20,8 @@ export const guide: Record<string, string> = {
   快捷键: 'Keyboard shortcuts',
   数据与费用: 'Data and cost',
   先看示例: 'Look at the sample first',
-  '在经典题库浏览已有证明，或打开「先看一次完整运行」查看运行记录，都不需要 API Key。「试试例题」只把原题填入输入框，发送后才调用模型。':
-    'Browse existing proofs in the classics library, or open “See a complete run first” for the run record. Neither needs an API key. “Try an example” only fills the composer; model calls begin when you send.',
+  '无需 API Key 就能在「已有解答」中阅读证明，或打开「先看一次完整运行」查看运行记录。点击「试试例题」会把原题填入输入框，发送后才调用模型。':
+    'Read proofs in Solutions or open “See a complete run” to browse run history without an API key. “Try an example” fills in the problem. The model runs when you send it.',
   '直接在首页输入完整的自然语言或 TeX 原题，包括对象、假设与结论。已有 Lean 文件时，在顶栏「导航」或题目输入方式栏切换到「Lean 源码」粘贴或导入文件，待证部分用 sorry 留空。':
     'Enter the complete problem in natural language or TeX, including its objects, assumptions and conclusion. If you already have a Lean file, choose Lean source from the top-bar navigation menu or the input mode bar, then paste the source or import the file, leaving the proof as sorry.',
   选择服务商与模型: 'Choose a provider and model',

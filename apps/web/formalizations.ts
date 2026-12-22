@@ -19,7 +19,7 @@ import { getLeanTaskEnvironment, recordedLeanTaskEnvironment } from '../../src/m
 import { canonicalMathJson, mathDigest } from '../../src/math/mathRuntimeIo';
 import { LEAN_STATEMENT_CONTEXT_PROTOCOL } from '../../src/math/leanStatementSemantic';
 import { webLimits } from './config';
-import { formalizationReport } from './formalizationReport';
+import { draftAssessment, formalizationReport } from './formalizationReport';
 import {
   webFormalizationActivityLimits,
   webFormalizationDefaults,
@@ -28,6 +28,7 @@ import {
   webFormalizationTokenBudgets,
   type WebFormalization,
   type WebFormalizationActivity,
+  type WebFormalizationProgress,
   type WebFormalizationRequest,
   type WorkerFormalizationInput,
   type WorkerFormalizationMessage,
@@ -36,6 +37,26 @@ import {
 import type { WebRunner } from './runner';
 import type { WebProvider } from './shared';
 import { WebStorage, WebStorageError, type WebCreation } from './storage';
+
+// Time phases at the supervisor boundary. Token reports do not restart the clock.
+function recordProgress(item: WebFormalization, progress: WebFormalizationProgress) {
+  const previous = item.progress;
+  const now = new Date().toISOString();
+  const changed = previous?.phase !== progress.phase;
+  const elapsedMs = { ...previous?.elapsedMs };
+  if (previous?.startedAt && changed) {
+    const duration = Math.max(0, Date.parse(now) - Date.parse(previous.startedAt));
+    elapsedMs[previous.phase] = (elapsedMs[previous.phase] ?? 0) + duration;
+  }
+  item.progress = {
+    ...progress,
+    startedAt: changed ? now : (previous?.startedAt ?? now),
+    elapsedMs,
+    updatedAt: now,
+  };
+  item.updatedAt = now;
+  return changed;
+}
 
 type Record = {
   owner: string;
@@ -180,10 +201,8 @@ export class WebFormalizations {
   constructor(
     private readonly runner: WebRunner,
     private readonly storage: WebStorage,
-    private readonly limits: Pick<
-      typeof webFormalizationLimits,
-      'concurrency' | 'queueLimit' | 'perOwner' | 'recordsPerOwner'
-    > = webFormalizationLimits,
+    private readonly limits: Pick<typeof webFormalizationLimits, 'concurrency' | 'queueLimit' | 'perOwner'> =
+      webFormalizationLimits,
     private readonly startResearch?: StartResearch,
     private readonly backgroundResearch?: BackgroundResearch,
   ) {
@@ -306,8 +325,10 @@ export class WebFormalizations {
   read(owner: string, id: string): WebFormalization {
     const record = this.required(owner, id),
       value = record.formalization;
-    if (value.compiled) this.compiled(record);
-    return value.status === 'review' || value.status === 'confirmed' ? this.withReport(record) : this.view(value);
+    const compiled = value.compiled && this.compiled(record);
+    if (value.status === 'review' || value.status === 'confirmed') return this.withReport(record);
+    if (value.compiled && compiled) return { ...value, compiled: { ...value.compiled, ...draftAssessment(compiled) } };
+    return this.view(value);
   }
   private withReport(record: Record) {
     const evidence = this.evidence(record),
@@ -486,8 +507,6 @@ export class WebFormalizations {
     if (this.jobs.size >= this.limits.queueLimit) throw new WebStorageError(429, '形式化队列已满，请稍后重试。');
     if ([...this.jobs.values()].filter(job => job.record.owner === owner).length >= this.limits.perOwner)
       throw new WebStorageError(429, '当前账号的形式化队列已满，请等待已有任务结束。');
-    if (this.list(owner).length >= this.limits.recordsPerOwner)
-      throw new WebStorageError(429, '形式化记录已满，请先删除不需要的记录。');
     const now = new Date().toISOString(),
       id = crypto.randomUUID();
     const formalization: WebFormalization = {
@@ -511,7 +530,7 @@ export class WebFormalizations {
       status: 'queued',
       createdAt: now,
       updatedAt: now,
-      progress: { phase: 'queued', updatedAt: now },
+      progress: { phase: 'queued', startedAt: now, updatedAt: now },
       ...(request.solve ? { workflow: 'solve' } : {}),
       ...(request.humanReview ? { humanReview: true } : {}),
     };
@@ -875,10 +894,8 @@ export class WebFormalizations {
       const job = [...this.jobs.values()].find(item => item.record.formalization.status === 'queued');
       if (!job) break;
       this.running++;
-      Object.assign(job.record.formalization, {
-        status: 'running',
-        progress: { phase: 'preparing', updatedAt: new Date().toISOString() },
-      });
+      job.record.formalization.status = 'running';
+      recordProgress(job.record.formalization, { phase: 'preparing' });
       void this.execute(job).finally(() => {
         this.running--;
         this.pump();
@@ -930,11 +947,8 @@ export class WebFormalizations {
               this.persist(job);
               return;
             }
-            const previous = job.record.formalization.progress,
-              now = new Date().toISOString();
-            job.record.formalization.progress = { ...message.progress, updatedAt: now };
-            job.record.formalization.updatedAt = now;
-            this.persist(job, previous?.phase !== message.progress.phase);
+            const changed = recordProgress(job.record.formalization, message.progress);
+            this.persist(job, changed);
           } catch (error) {
             messageError = error;
             job.controller.abort();

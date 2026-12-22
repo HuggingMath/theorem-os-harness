@@ -19,6 +19,24 @@ const OPTIONAL_ENV_FILE_KEYS = new Set(runtimeKeys.optional);
 
 export const DEFAULT_MATHEMATICS_ENV_FILE = path.join(os.homedir(), '.config', 'deepscientist-math', 'math.env');
 
+/** Compiler defaults for TheoremOS proof checks. Only decimal values may enter sandbox commands. */
+export function leanCompilerLimits(env: NodeJS.ProcessEnv) {
+  const value = (key: string, fallback: number, minimum: number) => {
+    const raw = env[key]?.trim();
+    if (!raw) return fallback;
+    const n = Number(raw);
+    if (!/^\d+$/u.test(raw) || !Number.isSafeInteger(n) || n < minimum)
+      throw new Error(`Invalid ${key}: expected an integer >= ${minimum}.`);
+    return n;
+  };
+  // Lean accepts zero heartbeats as unlimited. Older toolchains require a positive depth.
+  const heartbeats = value('DEEPSCIENTIST_MATH_LEAN_MAX_HEARTBEATS', 2_000_000, 0);
+  const depth = value('DEEPSCIENTIST_MATH_LEAN_MAX_REC_DEPTH', 8192, 1);
+  // An explicit maximum is a hard cap, including an explicit value equal to the initial default.
+  const retryDepth = env.DEEPSCIENTIST_MATH_LEAN_MAX_REC_DEPTH?.trim() ? null : 16384;
+  return { heartbeats, depth, retryDepth };
+}
+
 function parseValue(raw: string): string {
   const value = raw.trim();
   if (

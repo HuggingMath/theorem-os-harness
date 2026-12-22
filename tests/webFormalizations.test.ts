@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWebService } from '../apps/web/server';
 import { readWebConfig, webDefaults, webLimits, type WebConfig } from '../apps/web/config';
 import { WebFormalizations, verifyWebFormalizationEvidence } from '../apps/web/formalizations';
@@ -1674,6 +1674,63 @@ describe('online formalization ownership and evidence handoff', () => {
       status: 'error',
       reason: 'formalization_binding_mismatch',
     });
+  });
+
+  it.each(['reviewed', 'unreviewed'])('reports a %s draft before and after proof handoff', async status => {
+    const alice = await client();
+    const original = 'For natural n prove n + 1 = 1 + n. My proof: n must be zero, so both sides are one.';
+    const response = await request(alice, '/api/formalizations', { ...body, original, solve: true });
+    expect(response.status).toBe(201);
+    await settle();
+    const pending = runner.pending.at(-1)!;
+    const evidence = webDirectFormalizationEvidence(pending.input);
+    const attemptReview = {
+      step: 'n must be zero',
+      verdict: 'incorrect' as const,
+      reason: 'The hypotheses allow n = 1.',
+      correction: 'Use commutativity of addition.',
+    };
+    const assessment = status === 'reviewed' ? attemptReview : null;
+    evidence.candidate.attemptReview = assessment;
+    evidence.generation.output.attemptReview = assessment;
+    evidence.sessions[0].outputDigest = formalizationDigest(evidence.generation.output);
+    evidence.inputDigest = formalizationInputDigest(evidence.request, evidence.candidate);
+    const route = '/api/formalizations/' + pending.input.id;
+    pending.send({ type: 'compiled', candidate: formalizationCompiledCandidate(evidence) });
+    const live = (await (await request(alice, route)).json()).formalization;
+    const expected = assessment ? { attemptReview } : { attemptReviewStatus: 'unreviewed' };
+    expect(live.compiled).toMatchObject(expected);
+    pending.send({ type: 'result', status: 'approved', evidence });
+    pending.resolve();
+    await settle();
+    const saved = (await (await request(alice, route)).json()).formalization;
+    expect(saved.report).toMatchObject({ ...expected, semanticReview: 'not-performed', reviews: [] });
+    if (!assessment) expect(saved.report).not.toHaveProperty('attemptReview');
+    expect(runner.runs).toHaveLength(1);
+    expect(runner.runs[0].input.source).toBe(evidence.candidate.source);
+  });
+
+  it('times generation across heartbeats and a Lean retry using the supervisor clock', async () => {
+    const alice = await client();
+    const value = await create(alice);
+    const pending = runner.pending.at(-1)!;
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const phase = (seconds: number, phase: 'generating' | 'compiling') => {
+        vi.setSystemTime(start + seconds * 1000);
+        pending.send({ type: 'progress', progress: { phase } });
+      };
+      phase(0, 'generating');
+      phase(300, 'generating');
+      phase(600, 'compiling');
+      phase(630, 'generating');
+      phase(1230, 'compiling');
+    } finally {
+      vi.useRealTimers();
+    }
+    const current = (await (await request(alice, '/api/formalizations/' + value.id)).json()).formalization;
+    expect(current.progress.elapsedMs).toMatchObject({ generating: 1_200_000, compiling: 30_000 });
   });
 
   it('defaults new formalizations to direct compilation and hands the original to proof without semantic review claims', async () => {

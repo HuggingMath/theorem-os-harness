@@ -1,13 +1,11 @@
 import { queueCounts } from './queueCounts';
+import { fetchPublicProvider } from '../../src/runtime/codexConnectivity';
 import type { TrajectoryVersionDetail } from './trajectory';
 import type { WebCheckReceipt } from './collaboration';
-import type { WebEffort, WebRun } from './shared';
+import type { WebEffort, WebExplainAnswer, WebExplainTurn, WebExplainUsage, WebRun } from './shared';
 import { withoutCheckMarkers } from './report';
 
-/** One answered question about a failed version, as the browser keeps it and sends it back for a follow-up. */
-export type WebExplainTurn = { question: string; answer: string };
-export type WebExplainUsage = { inputTokens?: number; outputTokens?: number; totalTokens?: number };
-export type WebExplainAnswer = { answer: string; truncated?: true; usage?: WebExplainUsage };
+export type { WebExplainAnswer, WebExplainTurn, WebExplainUsage } from './shared';
 // The browser mirrors these in client/trajectoryView.tsx.
 export const webExplainLimits = { question: 2_000, answer: 6_000, turns: 5 } as const;
 const contextLimits = { problem: 12_000, task: 4_000, objective: 1_000, source: 24_000, feedback: 12_000 } as const;
@@ -103,6 +101,7 @@ const upstreamStatus: Record<number, string> = {
 };
 
 export type WebExplainCall = {
+  custom?: boolean;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -124,7 +123,8 @@ export async function askProvider(call: WebExplainCall, signal?: AbortSignal): P
   const limit = call.maxAnswer ?? webExplainLimits.answer;
   try {
     // Redirects are refused so the key is never sent anywhere but the configured address.
-    const response = await fetch(`${call.baseUrl}/responses`, {
+    const send = call.custom ? fetchPublicProvider : fetch;
+    const response = await send(`${call.baseUrl}/responses`, {
       method: 'POST',
       redirect: 'error',
       signal: active,
@@ -254,12 +254,18 @@ function usageOf(value: unknown): WebExplainUsage | undefined {
 
 /**
  * Answers a reader's questions about a failed version with the run's own model and provider: a call the reader pays
- * for, separate from the run, which it never reaches. Nothing is stored; the browser keeps the thread.
+ * for, separate from the run, which it never reaches. The browser keeps the thread. Usage metadata is recorded separately.
  */
 export class WebExplainer {
-  private readonly busy = new Set<string>();
+  private readonly busy = new Map<string, { at: string; model: string; topic?: string }>();
+  current(owner: string) {
+    return this.busy.get(owner);
+  }
   private readonly asked = new Map<string, number[]>();
-  constructor(private readonly timeoutMs = 0) {}
+  constructor(
+    private readonly timeoutMs = 0,
+    private readonly onAnswer?: (owner: string, usage: WebExplainUsage | undefined, model: string, activity: { at: string; topic?: string }) => void,
+  ) {}
   queueState() {
     return { running: this.busy.size, waiting: [] };
   }
@@ -267,15 +273,22 @@ export class WebExplainer {
     return queueCounts(this.queueState());
   }
 
-  async ask(owner: string, call: Omit<WebExplainCall, 'timeoutMs'>, signal?: AbortSignal): Promise<WebExplainAnswer> {
+  async ask(owner: string, call: Omit<WebExplainCall, 'timeoutMs'>, signal?: AbortSignal, topic?: string): Promise<WebExplainAnswer> {
     const now = Date.now(),
       recent = (this.asked.get(owner) ?? []).filter(at => now - at < pace.ms);
     if (this.busy.has(owner)) throw new WebExplainError(429, '上一个问题还在回答，请等它结束或先停止。');
     if (recent.length >= pace.questions) throw new WebExplainError(429, '提问太频繁，请过几分钟再问。');
-    this.busy.add(owner);
+    const activity = { at: new Date(now).toISOString(), model: call.model, topic };
+    this.busy.set(owner, activity);
     this.asked.set(owner, [...recent, now]);
     try {
-      return await askProvider({ ...call, timeoutMs: this.timeoutMs }, signal);
+      const answer = await askProvider({ ...call, timeoutMs: this.timeoutMs }, signal);
+      try {
+        this.onAnswer?.(owner, answer.usage, call.model, activity);
+      } catch {
+        console.error('[web_chat_usage_failed] Could not record usage.');
+      }
+      return answer;
     } finally {
       this.busy.delete(owner);
     }

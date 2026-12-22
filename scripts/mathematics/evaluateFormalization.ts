@@ -151,8 +151,9 @@ export async function evaluateFormalization(argv: string[]): Promise<number> {
       assertMathCanonicalPath(savedRequest);
       saved = JSON.parse(readMathText(savedRequest, 32_000_000));
       if (
-        saved.schema !== 'theorem-os.formalization-review-run.v1' &&
-        saved.schema !== 'theorem-os.formalization-review-run.v2'
+        !saved ||
+        (saved.schema !== 'theorem-os.formalization-review-run.v1' &&
+          saved.schema !== 'theorem-os.formalization-review-run.v2')
       )
         throw new Error('formalization_review_request_protocol_invalid');
       if (protocol === undefined) protocol = saved.schema === 'theorem-os.formalization-review-run.v2' ? 'v2' : 'v1';

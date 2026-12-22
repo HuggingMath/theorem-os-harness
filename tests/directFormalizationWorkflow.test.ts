@@ -65,7 +65,7 @@ function fixture(
       options.onUsage({ totalTokens: 1 });
       fs.writeFileSync(
         path.join(workspace, 'OUTPUT.json'),
-        JSON.stringify(candidates[seen.length - 1] ?? candidateFixture(input.statement)),
+        JSON.stringify(candidates[seen.length - 1] ?? { ...candidateFixture(input.statement), attemptReview: null }),
       );
       return 'completed';
     },
@@ -155,6 +155,238 @@ function withProviderRequests(
 
 // Isolated scheduling and evidence tests use synthetic compiler receipts; no model or Lean process runs here.
 describe('direct formalization workflow', () => {
+  it.each([
+    ['设 n 是自然数，求证 n+0=n。我的证明：每个自然数都等于零，代入即得。', '每个自然数都等于零', 'incorrect'],
+    [
+      'For a natural number n prove n+0=n. My proof: every natural number is zero, so substitute zero.',
+      'every natural number is zero',
+      'incorrect',
+    ],
+    ['设 n 是自然数，求证 n+0=n。由 n 是自然数得 n=0，所以 n+0=n。', '由 n 是自然数得 n=0', 'incorrect'],
+    ['Prove n+0=n. Since n is natural, n=0. Substituting gives the result.', 'Since n is natural, n=0', 'incorrect'],
+    [
+      'Prove n+0=n. By the definition of addition, n+0 reduces to n, so the equality holds.',
+      'n+0 reduces to n',
+      'sound',
+    ],
+  ] as const)('requests a missing review before compiling %s', async (statement, step, verdict) => {
+    const reason = verdict === 'sound' ? 'Addition recurses on the second argument.' : 'Take n = 1.';
+    const attemptReview = { step, verdict, reason, correction: null };
+    const candidate = candidateFixture(statement);
+    const f = fixture(
+      [
+        { ...candidate, attemptReview: null },
+        { ...candidate, attemptReview },
+      ],
+      {
+        statement,
+        execution: 'model',
+        outputDelivery: 'file',
+        maxRounds: 1,
+        maxTotalTokens: 3,
+      },
+    );
+    const result = await runFormalization(f.directory, f.root, {
+      openSession: f.openSession,
+      elaborate: async (_directory, input, environment, limits) => syntheticElaboration(input, environment, limits),
+    });
+    expect(result).toMatchObject({ status: 'approved', candidatesTried: 1, roleTurns: { generate: 2 } });
+    expect(f.seen[1].message).toContain('attemptReview');
+    expect(readFormalizationArtifact(path.join(f.directory, 'artifact')).candidate.attemptReview).toEqual(
+      attemptReview,
+    );
+  });
+
+  it.each([
+    '设 n 是自然数，求证 n+0=n。',
+    '设 n 是自然数，求证 n+0=n。我的思路：可以试试归纳法。',
+    'For any natural number n prove n+0=n. My suggestion is to use induction.',
+    'Prove that if n is a natural number, then n + 0 = n.',
+    'Prove n+0=n. My attempt: use induction.',
+  ])('accepts null without a repair for a goal or method only: %s', async statement => {
+    const f = fixture([], { statement, execution: 'model', outputDelivery: 'file', maxRounds: 1, maxTotalTokens: 3 });
+    const result = await runFormalization(f.directory, f.root, {
+      openSession: f.openSession,
+      elaborate: async (_directory, input, environment, limits) => syntheticElaboration(input, environment, limits),
+    });
+    expect(result).toMatchObject({ status: 'approved', roleTurns: { generate: 1 } });
+    expect(result).not.toHaveProperty('attemptReviewStatus');
+  });
+
+  it.each(['null', 'missing'])(
+    'limits repeated %s reviews and reports the omission separately from compiler approval',
+    async kind => {
+      const statement = 'Prove n+0=n. My proof: every natural number is zero.';
+      const candidate = candidateFixture(statement);
+      if (kind === 'null') candidate.attemptReview = null;
+      const f = fixture([candidate, candidate], {
+        statement,
+        execution: 'model',
+        outputDelivery: 'file',
+        maxTotalTokens: 4,
+      });
+      const options = {
+        openSession: f.openSession,
+        elaborate: ((_directory, input, environment, limits) =>
+          syntheticElaboration(input, environment, limits)) satisfies NonNullable<
+          Parameters<typeof runFormalization>[2]
+        >['elaborate'],
+      };
+      const result = await runFormalization(f.directory, f.root, options);
+      expect(result).toMatchObject({
+        status: 'approved',
+        attemptReviewStatus: 'unreviewed',
+        roleTurns: { generate: 2 },
+      });
+      expect(readFormalizationArtifact(path.join(f.directory, 'artifact')).candidate.attemptReview).toBe(
+        candidate.attemptReview,
+      );
+      expect(await runFormalization(f.directory, f.root, options)).toEqual(result);
+      expect(f.seen).toHaveLength(2);
+    },
+  );
+
+  it('keeps the watcher from submitting stale null bytes at the start of the repair turn', async () => {
+    const statement = 'Prove n+0=n. My proof: every natural number is zero.';
+    const candidate = candidateFixture(statement);
+    const attemptReview = {
+      step: 'every natural number is zero',
+      verdict: 'incorrect' as const,
+      reason: 'Consider n=1.',
+      correction: null,
+    };
+    const f = fixture(
+      [
+        { ...candidate, attemptReview: null },
+        { ...candidate, attemptReview },
+      ],
+      {
+        statement,
+        execution: 'model',
+        outputDelivery: 'file',
+        maxRounds: 1,
+        maxTotalTokens: 3,
+      },
+    );
+    let checks = 0;
+    const result = await runFormalization(f.directory, f.root, {
+      openSession: async config => {
+        const session = await f.openSession(config);
+        const watch = config.completedOutput!;
+        function checkStaleOutput() {
+          const text = readMathText(watch.file);
+          const cause = vi.fn(() => watch.validate(JSON.parse(text)));
+          expect(cause).toThrow('formalization_attempt_review_missing');
+          expect(watch.validationFeedback!(cause.mock.results[0].value, { text, turnId: 'watch' })).toBeUndefined();
+          checks++;
+        }
+        return {
+          ...session,
+          run: async (...args) => {
+            if (f.seen.length) checkStaleOutput();
+            await session.run(...args);
+            if (f.seen.length === 1) {
+              checkStaleOutput();
+              return 'completed';
+            }
+            watch.validate(JSON.parse(readMathText(watch.file)));
+            return 'submitted';
+          },
+        };
+      },
+      elaborate: async (_directory, input, environment, limits) => syntheticElaboration(input, environment, limits),
+    });
+    expect(result).toMatchObject({ status: 'approved', roleTurns: { generate: 2 } });
+    expect(checks).toBe(2);
+    expect(readFormalizationArtifact(path.join(f.directory, 'artifact')).candidate.attemptReview).toEqual(
+      attemptReview,
+    );
+  });
+
+  it('reads a pre-review replay with a draft and no assessment field', async () => {
+    const statement = 'Prove n+0=n. My proof: every natural number is zero.';
+    const f = fixture([candidateFixture(statement)], { statement, maxRounds: 1, maxTotalTokens: 2 });
+    const result = await runFormalization(f.directory, f.root, {
+      openSession: f.openSession,
+      elaborate: async (_directory, input, environment, limits) => syntheticElaboration(input, environment, limits),
+    });
+    expect(result).toMatchObject({ status: 'approved', roleTurns: { generate: 1 } });
+    expect(readFormalizationArtifact(path.join(f.directory, 'artifact')).candidate).not.toHaveProperty('attemptReview');
+  });
+
+  it.each([
+    {
+      statement: '实数 x 满足 x² = 1，求证 x⁴ = 1。我的尝试：由 x² = 1 得 x = 1，所以 x⁴ = 1。',
+      hypothesis: '',
+      attemptReview: {
+        step: '由 x² = 1 得 x = 1',
+        verdict: 'incorrect',
+        reason: '漏掉了 x = −1，它也满足 x² = 1。',
+        correction: '将等式两边平方，得到 x⁴ = (x²)² = 1。',
+      },
+    },
+    {
+      statement: '实数 x ≥ 0 满足 x² = 1，求证 x⁴ = 1。我的尝试：由 x² = 1 得 x = 1，所以 x⁴ = 1。',
+      hypothesis: ' (hx : 0 ≤ x)',
+      attemptReview: {
+        step: '由 x² = 1 得 x = 1',
+        verdict: 'sound',
+        reason: 'x ≥ 0 排除了负根，所以 x = 1，代入即可。',
+        correction: null,
+      },
+    },
+    {
+      statement: 'For real x with x² = 1 prove x⁴ = 1. I get x⁴ = 1 by a lemma whose hypotheses I have not checked.',
+      hypothesis: '',
+      attemptReview: {
+        step: 'by a lemma whose hypotheses I have not checked',
+        verdict: 'gap',
+        reason: 'The application of the lemma is unjustified.',
+        correction: 'Square both sides of x² = 1.',
+      },
+    },
+    { statement: 'For real x with x² = 1 prove x⁴ = 1.', hypothesis: '', attemptReview: null },
+  ] as const)(
+    'keeps the assessment separate from the Lean target for $statement',
+    async ({ statement, hypothesis, attemptReview }) => {
+      const source =
+        'import Mathlib\ntheorem addition (x : ℝ)' + hypothesis + ' (h : x ^ 2 = 1) : x ^ 4 = 1 := by sorry\n';
+      const candidate = { ...candidateFixture(statement), source, attemptReview };
+      const f = fixture([candidate], { statement, environment: 'mathlib', maxRounds: 1 });
+      const result = await runFormalization(f.directory, f.root, {
+        openSession: f.openSession,
+        elaborate: async (_directory, input, environment, limits) => syntheticElaboration(input, environment, limits),
+      });
+      expect(result.status).toBe('approved');
+      expect(f.seen).toHaveLength(1);
+      expect(f.seen[0].instructions).toContain('review their steps in order');
+      expect(f.seen[0].instructions).toContain('Never invent an error');
+      expect(f.seen[0].input.statement).toBe(statement);
+      const evidence = readFormalizationArtifact(path.join(f.directory, 'artifact'));
+      expect(evidence.candidate).toMatchObject({ source, attemptReview });
+    },
+  );
+
+  it('repairs missing reviews and invented quotations before compiling a new direct submission', async () => {
+    const statement = 'Prove n + 0 = n. My attempt: n + 0 = 0 for every natural n.';
+    const attemptReview = { step: 'n + 0 = 0', verdict: 'incorrect' as const, reason: 'Take n = 1.', correction: null };
+    const repaired = { ...candidateFixture(statement), attemptReview };
+    const f = fixture(
+      [candidateFixture(statement), { ...repaired, attemptReview: { ...attemptReview, step: 'n = 42' } }, repaired],
+      { statement, maxRounds: 1, execution: 'model', outputDelivery: 'file' },
+    );
+    const result = await runFormalization(f.directory, f.root, {
+      openSession: f.openSession,
+      elaborate: async (_directory, input, environment, limits) => syntheticElaboration(input, environment, limits),
+    });
+    expect(result.status).toBe('approved');
+    expect(f.seen[1].message).toContain('formalization_attempt_review_missing');
+    expect(f.seen[2].message).toContain('attemptReview.step');
+    expect(readFormalizationArtifact(path.join(f.directory, 'artifact')).candidate.attemptReview).toEqual(
+      attemptReview,
+    );
+  });
+
   it('exports a checked question without creating a proof task, including on resume', async () => {
     const statement = 'Is there a natural number n such that n + n = 1?';
     const question = 'def formalizedQuestion : Prop := ∃ n : Nat, n + n = 1\n';
@@ -578,7 +810,7 @@ describe('direct formalization workflow', () => {
                   config.completedOutput!.validationFeedback!(error, {
                     text: JSON.stringify(invalid),
                     turnId: 'underscore-turn-1',
-                  }),
+                  })!,
                 );
               } else feedback.push(message);
               fs.writeFileSync(outputFile, JSON.stringify(valid));

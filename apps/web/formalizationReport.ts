@@ -1,4 +1,4 @@
-import { formalizationDigest, type FormalizationEvidence } from '../../src/math/formalization';
+import { formalizationDigest, unreviewedAttempt, type FormalizationEvidence } from '../../src/math/formalization';
 import {
   collapsed,
   count,
@@ -164,6 +164,12 @@ export function formalizationCorrespondences(
   );
 }
 
+/** Derive the notice from the bound input and output, without changing the model's evidence. */
+export function draftAssessment({ request, candidate }: Pick<FormalizationEvidence, 'request' | 'candidate'>) {
+  if (candidate.attemptReview) return { attemptReview: candidate.attemptReview };
+  return unreviewedAttempt(request, candidate) ? { attemptReviewStatus: 'unreviewed' as const } : {};
+}
+
 /** The comparison page preserves whether a statement was independently reviewed or only compiled. */
 export function formalizationReport(evidence: FormalizationEvidence): WebFormalizationReport {
   const statement = lineEnds(evidence.candidate.source);
@@ -201,6 +207,7 @@ export function formalizationReport(evidence: FormalizationEvidence): WebFormali
     mathlibRevision: environment.mathlibRevision ?? null,
     targets,
     correspondences: formalizationCorrespondences(evidence, statement, [{ start: 0, end: statement.length }]),
+    ...draftAssessment(evidence),
     ...(evidence.schema === 'theorem-os.formalization-evidence.v4' ? { semanticReview: 'not-performed' as const } : {}),
     backtranslation: translation
       ? {

@@ -12,10 +12,10 @@ export const admin: Record<string, string> = {
   输入用户名或邮箱以确认: 'Enter your username or email to confirm',
   输入用户名或邮箱确认删除: 'Enter your username or email to confirm deletion',
   '请输入当前账号的用户名或邮箱以确认删除。': "Enter this account's username or email to confirm deletion.",
-  '输入当前密码和至少 12 位的新密码。忘记密码请联系管理员重置。':
-    'Enter your current password and a new password of at least 12 characters. Contact an administrator if you forgot your password.',
-  '管理员可查看用户名或邮箱、账号状态、用量和使用时间，看不到其他账号的题目、证明和运行记录。':
-    "Admins can see usernames or email addresses, account status, usage and activity times, but cannot see other accounts' problems, proofs or runs.",
+  '输入当前密码和至少 8 位的新密码。忘记密码请联系管理员重置。':
+    'Enter your current password and a new password of at least 8 characters. Contact an administrator if you forgot your password.',
+  '管理员可查看账号资料、状态、活动标题和用量。登录用户提交新题时默认共享对话，可在发送前关闭或在历史中撤销。':
+    'Admins see account details, status, activity titles and usage. Signed-in users share new problem chats by default and can opt out before sending or revoke access in History.',
   管理: 'Admin',
   关闭管理: 'Close admin',
   已加入白名单: 'Added to the allowlist',

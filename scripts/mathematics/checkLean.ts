@@ -187,6 +187,7 @@ async function main() {
       const startupDetail = startupFailed ? briefDetails.lastIndexOf(result.stderr.trimEnd()) : -1;
       if (startupDetail !== -1) briefDetails.splice(startupDetail, 1);
       if (result.stderr.startsWith('math_diagnostics_source_changed:')) briefDetails.push(result.stderr);
+      for (const phase of result.phases) if (phase.depthRetry) briefDetails.push(phase.depthRetry);
       if (values.candidate) briefDetails.push(`candidate: ${values.candidate} (${files[0]})`);
       if (result.diagnosticArtifacts.some(artifact => artifact.captureComplete === false))
         briefDetails.push('Compiler output capture was truncated.');

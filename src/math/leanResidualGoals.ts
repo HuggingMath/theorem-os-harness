@@ -10,7 +10,7 @@ import { parseLeanDiagnosticOutput } from './leanDiagnosticMessages';
 import { inspectLeanDeclarationRegions, inspectScopedLeanDeclarations } from './leanSource';
 import { resolveMathProofEnvironment } from './mathProofEnvironment';
 import { mathDigest, readMathFile } from './mathRuntimeIo';
-import { resolveMathematicsRuntimeEnvironment } from './mathRuntimeEnvironment';
+import { leanCompilerLimits, resolveMathematicsRuntimeEnvironment } from './mathRuntimeEnvironment';
 import { assertMathCanonicalPath } from './paths';
 import { formalVerificationToolIdentity } from './verifier';
 import type { LeanDiagnosticMessage } from './leanTypes';
@@ -87,6 +87,7 @@ export function leanDiagnosticEnvironmentIdentity(projectRoot: string, source: N
     environmentDigest: mathDigest(
       JSON.stringify([
         'lean-json-diagnostics.v1',
+        leanCompilerLimits(env),
         sealed?.identity,
         env.PATH,
         env.ELAN_HOME,

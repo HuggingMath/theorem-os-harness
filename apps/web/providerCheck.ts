@@ -1,4 +1,6 @@
 import type { WebProvider } from './shared';
+import { fetchPublicProvider } from '../../src/runtime/codexConnectivity';
+import { isCustomProvider } from './harness';
 
 export class WebProviderCheckError extends Error {
   constructor(
@@ -14,7 +16,8 @@ export async function checkWebProvider(provider: WebProvider, apiKey: string, mo
     throw new WebProviderCheckError(400, '此版本只支持 Codex 执行器。');
   let response: Response;
   try {
-    response = await fetch(provider.baseUrl.replace(/\/$/u, '') + '/models', {
+    const send = isCustomProvider(provider.id) ? fetchPublicProvider : fetch;
+    response = await send(provider.baseUrl.replace(/\/$/u, '') + '/models', {
       headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),

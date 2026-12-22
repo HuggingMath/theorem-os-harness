@@ -8,20 +8,30 @@ import {
 } from './leanSyntax';
 import { mathDigest } from './mathRuntimeIo';
 
-export const inspectLeanSource = (source: string): { sorryCount: number; admitCount: number; axioms: string[] } => {
+export const inspectLeanSource = (
+  source: string,
+): { sorryCount: number; admitCount: number; axioms: string[]; unsafeConstructs: string[] } => {
   const inspectedSource = maskLeanCommentsAndStrings(source);
   let sorryCount = 0;
   let admitCount = 0;
   const axioms: string[] = [];
-  for (const match of inspectedSource.matchAll(/\b(?:(sorry)\b|(admit)\b|axiom\s+([A-Za-z0-9_'.]+))/gu)) {
+  const unsafeSet = new Set<string>();
+  for (const match of inspectedSource.matchAll(
+    /\b(?:(sorry)\b|(admit)\b|axiom\s+([A-Za-z0-9_'.]+)|(native_decide|unsafe|implemented_by|run_tac|by_elab)\b)/gu,
+  )) {
     if (match[1]) sorryCount += 1;
     else if (match[2]) admitCount += 1;
-    else if (axioms.length < 64) axioms.push(match[3]);
+    else if (match[3]) {
+      if (axioms.length < 64) axioms.push(match[3]);
+    } else if (match[4] && unsafeSet.size < 16) {
+      unsafeSet.add(match[4]);
+    }
   }
   return {
     sorryCount,
     admitCount,
     axioms,
+    unsafeConstructs: [...unsafeSet],
   };
 };
 

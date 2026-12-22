@@ -1,5 +1,6 @@
 /** The workbench shell: composer, settings, run list, overview, source and report views, dialogs and toasts. */
 export const app: Record<string, string> = {
+  最新公开链接: 'Latest public links',
   经典协作: 'Classic coordination',
   项目技能: 'Project skill',
   'Codex 原生团队': 'Native Codex team',
@@ -183,10 +184,10 @@ export const app: Record<string, string> = {
   '请输入密码。': 'Enter your password.',
   '刚通过邮箱验证，可在 10 分钟内设置或重设密码。':
     'Your email was just verified. Set or reset your password within 10 minutes.',
-  '输入当前密码和至少 12 位的新密码。忘记密码请用邮箱验证码重新登录。':
-    'Enter your current password and a new one of at least 12 characters. If you forgot it, sign in again with an email code.',
-  '请用邮箱验证码重新登录，在 10 分钟内设置至少 12 位的密码。':
-    'Sign in again with an email code, then set a password of at least 12 characters within 10 minutes.',
+  '输入当前密码和至少 8 位的新密码。忘记密码请用邮箱验证码重新登录。':
+    'Enter your current password and a new one of at least 8 characters. If you forgot it, sign in again with an email code.',
+  '请用邮箱验证码重新登录，在 10 分钟内设置至少 8 位的密码。':
+    'Sign in again with an email code, then set a password of at least 8 characters within 10 minutes.',
   修改密码: 'Change password',
   '两次输入的密码不一致。': 'The passwords do not match.',
   '密码已更新；其他设备需要重新登录': 'Password updated; other devices need to sign in again',
@@ -861,7 +862,6 @@ export const app: Record<string, string> = {
   这次: 'This run',
   打开那次运行: 'Open that run',
   '在源码中查看（第 {0} 行）': 'View in the source (line {0})',
-  经典题库: 'Classic problems',
   '所有账户共享，无需 API Key': 'Shared by all accounts; no API key needed',
   '正在连接…': 'Connecting…',
   '当前服务暂不支持自然语言解题，可切换到 Lean 输入。':
