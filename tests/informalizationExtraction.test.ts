@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readInformalizationRequest } from '../src/math/informalization';
+import { INFORMALIZATION_CONCISE_POLICY, readInformalizationRequest } from '../src/math/informalization';
 import { MATH_PROOF_ENVIRONMENT_ENV } from '../src/math/mathProofEnvironment';
 import { extractInformalizationOutline } from '../src/solver/informalizationExtraction';
 import {
@@ -101,6 +101,19 @@ const QUERY = 'TheoremOSInformalizationQuery.lean',
   GOALS1 = 'TheoremOSInformalizationGoals1.lean';
 
 describe('informalization extraction harness', () => {
+  it('still compiles and checks the target for concise explanations without the extra goal passes', async () => {
+    const fixture = extraction({ explanationPolicy: INFORMALIZATION_CONCISE_POLICY });
+    const outline = await fixture.extract();
+    expect(diagnostics.mock.calls.map(call => call[0].files)).toEqual([['Proof.lean'], [QUERY]]);
+    expect(outline.units.at(-1)!.name).toBe('double_add_zero');
+    expect(outline).not.toHaveProperty('goalStates');
+    expect(JSON.parse(fs.readFileSync(path.join(fixture.out, 'outline.json'), 'utf8'))).toEqual(outline);
+    report = nonce => ({ ...informalizationReport(nonce), axioms: ['sorryAx'] });
+    await expect(extraction({ explanationPolicy: INFORMALIZATION_CONCISE_POLICY }).extract()).rejects.toThrow(
+      /sorry/iu,
+    );
+  });
+
   it('compiles the proof before the query exists, then reads the nonce-bound report', async () => {
     const x = extraction(),
       outline = await x.extract();

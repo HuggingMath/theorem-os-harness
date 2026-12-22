@@ -180,20 +180,49 @@ export function scheduledBackup(options: Options, command: Command = docker) {
     // A pre-upgrade backup can use the new inspector while the service stays on its old image.
     // Inherit the source container's mount layout, including volume subpaths and its Docker socket.
     const inspectArgs = image
-      ? ['run', '--rm', '--pull=never', '--network', 'none', '--read-only', '--cap-drop=ALL',
-          '--security-opt=no-new-privileges', '--volumes-from', `${current.Id}:ro`, '--entrypoint', 'bun', image]
+      ? [
+          'run',
+          '--rm',
+          '--pull=never',
+          '--network',
+          'none',
+          '--read-only',
+          '--cap-drop=ALL',
+          '--security-opt=no-new-privileges',
+          '--volumes-from',
+          `${current.Id}:ro`,
+          '--entrypoint',
+          'bun',
+          image,
+        ]
       : ['exec', current.Id, 'bun'];
-    const inspectQueues = (operation: 'status' | 'wait-drained', extra: string[] = [], timeout?: number) => command([
-      ...inspectArgs, 'scripts/web-operations.ts', operation, '--data-root', '/var/lib/theorem-os',
-      '--container', current.Id, ...(options.legacyWorkerPeers ?? []).flatMap(peer => ['--legacy-worker-peer', peer]), ...extra,
-    ], timeout);
+    const inspectQueues = (operation: 'status' | 'wait-drained', extra: string[] = [], timeout?: number) =>
+      command(
+        [
+          ...inspectArgs,
+          'scripts/web-operations.ts',
+          operation,
+          '--data-root',
+          '/var/lib/theorem-os',
+          '--container',
+          current.Id,
+          ...(options.legacyWorkerPeers ?? []).flatMap(peer => ['--legacy-worker-peer', peer]),
+          ...extra,
+        ],
+        timeout,
+      );
     const status = JSON.parse(inspectQueues('status')) as Operations;
     if (status.maintenance) return record({ status: 'deferred', reason: 'operator_maintenance', passed: true });
     const activeQueues = Object.entries(status.queues)
       .filter(([, queue]) => queue.running || queue.queued)
       .map(([name, { running, queued }]) => [name, { running, queued }]);
     if (activeQueues.length)
-      return record({ status: 'deferred', reason: 'active_work', queues: Object.fromEntries(activeQueues), passed: true });
+      return record({
+        status: 'deferred',
+        reason: 'active_work',
+        queues: Object.fromEntries(activeQueues),
+        passed: true,
+      });
     const lease: Lease = { containerId: current.Id, owner: `scheduled-backup-${crypto.randomUUID()}`, startedAt };
     copiedRoot = path.join(backupRoot, `.scheduled-copy-${crypto.randomUUID()}`);
     save(path.join(stateRoot, 'backup-work.json'), { directory: path.basename(copiedRoot) });
@@ -204,7 +233,9 @@ export function scheduledBackup(options: Options, command: Command = docker) {
     let pauseSeconds = 0;
     try {
       control(command, lease, 'begin');
-      inspectQueues('wait-drained', ['--timeout-seconds', String(drainSeconds), '--interval-seconds', '1'],
+      inspectQueues(
+        'wait-drained',
+        ['--timeout-seconds', String(drainSeconds), '--interval-seconds', '1'],
         (drainSeconds + 15) * 1000,
       );
       if (inspect(command, options.container).Id !== current.Id) throw new Error('backup_container_changed');

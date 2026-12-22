@@ -1,10 +1,9 @@
 import { queueCounts } from './queueCounts';
 import crypto from 'node:crypto';
 import { mathDigest } from '../../src/math/mathRuntimeIo';
-import { informalizationRetryLimit } from '../../src/solver/informalization';
 import { webExplanationLimits } from './config';
 import { savedExplanationDocument, verifyExplanationEvidence } from './explanation';
-import { explanationCheckpointBinding } from './explanationCheckpoint';
+import { canCheckpointExplanation, explanationCheckpointBinding } from './explanationCheckpoint';
 import type { WebRunner } from './runner';
 import type {
   WebExplanation,
@@ -54,10 +53,12 @@ export class WebExplanations {
   constructor(
     private readonly runner: WebRunner,
     private readonly storage: WebStorage,
-    private readonly limits: Pick<
-      typeof webExplanationLimits,
-      'concurrency' | 'queueLimit' | 'perOwner'
-    > = webExplanationLimits,
+    private readonly limits: {
+      concurrency: number;
+      queueLimit: number;
+      perOwner: number;
+      unlimitedJobSlots?: boolean;
+    } = webExplanationLimits,
     private readonly beforeAutomaticStart?: (owner: string) => void,
   ) {
     for (const { owner, run } of this.storage.loadRuns())
@@ -177,6 +178,7 @@ export class WebExplanations {
   }
   private capacity(owner: string) {
     if (this.closing) throw new WebStorageError(503, '服务正在停止，请稍后重试。');
+    if (this.limits.unlimitedJobSlots) return;
     const jobs = [...this.jobs.values()];
     const groups = new Set(jobs.map(job => job.group));
     if (groups.size >= this.limits.queueLimit)
@@ -320,7 +322,8 @@ export class WebExplanations {
   }
   /** Queue positions count every explanation generating or waiting before this one, across owners; never who they are. */
   private view(job: Job): WebExplanation {
-    if (job.explanation.status !== 'queued' || job.waitingReview) return job.explanation;
+    if (this.limits.unlimitedJobSlots || job.explanation.status !== 'queued' || job.waitingReview)
+      return job.explanation;
     const queued = [...this.jobs.values()].filter(item => item.explanation.status === 'queued' && !item.waitingReview);
     const index = queued.indexOf(job);
     return { ...job.explanation, queue: { position: index + 1, ahead: this.running + index } };
@@ -340,7 +343,7 @@ export class WebExplanations {
     this.persist(job, true);
   }
   private pump() {
-    while (!this.closing && this.running < this.limits.concurrency) {
+    while (!this.closing && (this.limits.unlimitedJobSlots || this.running < this.limits.concurrency)) {
       const jobs = [...this.jobs.values()];
       const job = jobs.find(
         item =>
@@ -401,7 +404,7 @@ export class WebExplanations {
       if (!this.current(job) || !active(job.explanation)) return;
       if (!result) throw new Error('explanation_worker_no_result');
       if (result.status !== 'approved') {
-        if (result.status === 'error' && result.reason === informalizationRetryLimit && result.checkpoint) {
+        if (result.status === 'error' && canCheckpointExplanation(result.reason) && result.checkpoint) {
           this.storage.saveExplanationCheckpoint(job.owner, job.run.id, job.key, {
             binding: checkpointBinding,
             checkpoint: result.checkpoint,

@@ -362,10 +362,18 @@ else process.exit(23);\n`,
     const ours = ensureWorkerOwner(data);
     const theirs = ensureWorkerOwner(path.join(root, 'other'));
     const listing = [
-      `theoremos-web-local\t${ours}`, `theoremos-web-foreign\t${theirs}`, 'theoremos-explain-legacy\t',
-      'theoremos-formalize-unrecognised\told-label', `theoremos-check-local\t${ours}`, `theoremos-check-foreign\t${theirs}`,
+      `theoremos-web-local\t${ours}`,
+      `theoremos-web-foreign\t${theirs}`,
+      'theoremos-explain-legacy\t',
+      'theoremos-formalize-unrecognised\told-label',
+      `theoremos-check-local\t${ours}`,
+      `theoremos-check-foreign\t${theirs}`,
     ].join('\n');
-    fs.writeFileSync(path.join(root, 'docker'), `#!${process.execPath}\nif(process.argv[2]==='ps' && process.argv.at(-1).includes('${workerOwnerLabel}')) console.log(${JSON.stringify(listing)});\nelse if(process.argv[2]!=='logs') process.exit(23);\n`, { mode: 0o700 });
+    fs.writeFileSync(
+      path.join(root, 'docker'),
+      `#!${process.execPath}\nif(process.argv[2]==='ps' && process.argv.at(-1).includes('${workerOwnerLabel}')) console.log(${JSON.stringify(listing)});\nelse if(process.argv[2]!=='logs') process.exit(23);\n`,
+      { mode: 0o700 },
+    );
     vi.stubEnv('PATH', root);
     const print = vi.spyOn(console, 'log').mockImplementation(() => {});
     await main(['status', '--data-root', data, '--container', 'local-fixture']);

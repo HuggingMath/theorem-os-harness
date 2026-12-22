@@ -21,7 +21,13 @@ type Form = Authorization & {
 };
 type Grant = { sub: string; login: string; challenge: string; expiresAt: number };
 
-type LoginPageOptions = { error?: string; workbenchTermsVersion?: string; emailOpen?: boolean; login?: string; email?: string };
+type LoginPageOptions = {
+  error?: string;
+  workbenchTermsVersion?: string;
+  emailOpen?: boolean;
+  login?: string;
+  email?: string;
+};
 
 function inputValue(value = '') {
   return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -30,7 +36,8 @@ function inputValue(value = '') {
 function loginPage(id: string, image: string | undefined, options: LoginPageOptions = {}) {
   const { error, workbenchTermsVersion, emailOpen } = options;
   const form = `<form class="login-form" method="post" action="${authorizePath}"><input name="flow" type="hidden" value="${id}">`;
-  const submit = (text: string) => `<button class="button button-primary login-submit" type="submit">${text}</button></form>`;
+  const submit = (text: string) =>
+    `<button class="button button-primary login-submit" type="submit">${text}</button></form>`;
   const password = `${form}<label for="login">Username or email</label>
     <input id="login" name="login" type="text" value="${inputValue(options.login)}" autocomplete="username" autocapitalize="none" spellcheck="false" required>
     <label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>
@@ -78,7 +85,11 @@ export class HuggingMathLogin {
     const state = url.searchParams.get('state') ?? '';
     const challenge = url.searchParams.get('code_challenge') ?? '';
     if (!/^[a-zA-Z0-9_-]{32,128}$/u.test(state) || !encodedToken.test(challenge)) throw invalid();
-    if (url.searchParams.get('prompt') !== 'login' && account && this.auth.allowed(accountLogin(account), 'huggingmath')) {
+    if (
+      url.searchParams.get('prompt') !== 'login' &&
+      account &&
+      this.auth.allowed(accountLogin(account), 'huggingmath')
+    ) {
       return { redirect: this.redirect({ state, challenge }, account) };
     }
     return { html: this.emailForm({ state, challenge }, ip) };
@@ -86,14 +97,24 @@ export class HuggingMathLogin {
 
   verificationPage(state: string, cookieHeader = '') {
     const name = this.verificationCookie(state) + '=';
-    const id = cookieHeader.split(';').map(cookie => cookie.trim()).find(cookie => cookie.startsWith(name))?.slice(name.length);
+    const id = cookieHeader
+      .split(';')
+      .map(cookie => cookie.trim())
+      .find(cookie => cookie.startsWith(name))
+      ?.slice(name.length);
     const form = id && this.forms.get(id);
-    if (!id || !form || form.state !== state || form.expiresAt <= Date.now() || !('email' in form.step)) throw invalid();
+    if (!id || !form || form.state !== state || form.expiresAt <= Date.now() || !('email' in form.step))
+      throw invalid();
     const { email, workbenchTermsVersion, rejected } = form.step;
-    return { html: loginPage(id, undefined, {
-      email, workbenchTermsVersion,
-      error: rejected ? 'The code is incorrect or expired. To request a new code, choose Change email address.' : undefined,
-    }) };
+    return {
+      html: loginPage(id, undefined, {
+        email,
+        workbenchTermsVersion,
+        error: rejected
+          ? 'The code is incorrect or expired. To request a new code, choose Change email address.'
+          : undefined,
+      }),
+    };
   }
 
   private verificationCookie(state: string) {

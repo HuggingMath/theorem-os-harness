@@ -12,6 +12,9 @@ import type { WebConfig } from './config';
 import { ensureWorkerOwner, workerOwnerLabel } from './workerOwner';
 import type { WorkerExplanationInput, WorkerExplanationMessage, WorkerInput, WorkerMessage } from './shared';
 import {
+  projectLimits,
+  projectSourcePath,
+  projectTargetPath,
   retiredResearchCoordinationCode,
   webArtifactMaxBytes,
   webExplanationPhases,
@@ -26,7 +29,7 @@ import { isWebAgentActionBody } from './agentActions';
 import { isWebFormalizationActivityBody } from './formalizationActivityValidation';
 import type { WebEventDetails } from './shared';
 import type { WebCommand, WebCommandResult, WebObservation } from './collaboration';
-import type { WebPrecheckOutput, WebPrecheckRunner } from './precheck';
+import { leanDiagnosticStream, type WebPrecheckOutput, type WebPrecheckRunner } from './precheck';
 import { candidateTargetQuery, candidateTargetWasChecked } from './candidateTargetCheck';
 import { webDeclarationArtifactsSchema } from './declarationArtifacts';
 import { ExecutionDeadline } from '../../src/runtime/executionDeadline';
@@ -37,7 +40,7 @@ import {
   MAX_LIBRARY_MODULE_BYTES,
   parseLibraryPack,
 } from '../../src/math/libraryPacks';
-import { mathConstructionImports } from '../../src/math/mathConstructionSources';
+import { localModuleFile, mathConstructionImports, projectImportSpans } from '../../src/math/leanSyntax';
 import { formalizationAuditResultSchema } from '../../src/math/formalizationAudit';
 import {
   webFormalizationPhases,
@@ -48,10 +51,13 @@ import {
 } from './formalizationTypes';
 import { mathDigest, readMathText } from '../../src/math/mathRuntimeIo';
 import { webProofJournalDirectory, webProofJournalFiles } from './proofJournal';
+import { askProvider } from './explain';
+import { proofWorkspaceBytes } from './proofWorkspace';
 import { webWorkerDisconnectGraceMs, webWorkerHeartbeatMs, webWorkerShutdownMs } from './workerDisconnect';
 import { hydrateObservation, maxWorkerObservationBytes, type CompactWebObservation } from './observationSources';
 
 export type WebRunner = {
+  discardRecovery?(id: string): Promise<void>;
   readiness(): Promise<{
     ready: boolean;
     message: string;
@@ -60,6 +66,8 @@ export type WebRunner = {
     nativeTeamExpertCards?: boolean;
   }>;
   run(input: WorkerInput, onMessage: (message: WorkerMessage) => void, signal: AbortSignal): Promise<void>;
+  /** Separate one-turn Responses request, outside the solver container. */
+  analyzeFailure?: typeof askProvider;
   command?(id: string, command: WebCommand): Promise<WebCommandResult>;
   /** Compiles a statement on its own, without a model or a workspace; absent when the service cannot. */
   check?: WebPrecheckRunner;
@@ -209,6 +217,19 @@ const libraryRestartSchema = z
   })
   .strict();
 const workerMessageSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('recovery'),
+      point: z
+        .object({
+          digest: z.string().regex(/^[a-f0-9]{64}$/u),
+          solverRunId: z.string().uuid(),
+          turns: z.number().int().positive().safe(),
+          sequence: z.number().int().positive().safe(),
+        })
+        .strict(),
+    })
+    .strict(),
   libraryRestartSchema.extend({ type: z.literal('library_restart') }),
   z
     .object({
@@ -526,16 +547,18 @@ function readPaperPdf(output: string): WebPaperCompileOutput {
 }
 
 export class DockerWebRunner implements WebRunner {
+  readonly analyzeFailure = askProvider;
   private cached?: {
     at: number;
     result: Awaited<ReturnType<WebRunner['readiness']>>;
     workerControl: boolean;
+    recovery: boolean;
     imageId?: string;
   };
   private active = new Set<string>();
   private readonly ownerArgs: string[];
   constructor(
-    private readonly config: Pick<WebConfig, 'workerImage' | 'sharedMathlibRoot'> &
+    private readonly config: Pick<WebConfig, 'workerImage' | 'explanationWorkerImage' | 'sharedMathlibRoot'> &
       Partial<Pick<WebConfig, 'texImage' | 'dataRoot'>>,
   ) {
     this.ownerArgs = config.dataRoot ? ['--label', `${workerOwnerLabel}=${ensureWorkerOwner(config.dataRoot)}`] : [];
@@ -663,7 +686,7 @@ export class DockerWebRunner implements WebRunner {
   };
 
   async command(id: string, command: WebCommand): Promise<WebCommandResult> {
-    if (command.type !== 'capture' && command.type !== 'plan-approval')
+    if (command.type !== 'capture' && command.type !== 'plan-approval' && command.type !== 'lead-guidance')
       throw new Error(retiredResearchCoordinationCode);
     if (!this.active.has(id)) throw new Error('运行环境尚未就绪或已结束。');
     return new Promise((resolve, reject) => {
@@ -714,7 +737,15 @@ export class DockerWebRunner implements WebRunner {
    * seconds of CPU. The source travels over stdin. Mathlib checks read the image's prebuilt packages directly.
    */
   check: WebPrecheckRunner = async (
-    { environment, source, libraryPack, sourceFile = 'Submission.lean', dependencySources = [], candidateTarget },
+    {
+      environment,
+      source,
+      libraryPack,
+      sourceFile = 'Submission.lean',
+      dependencySources = [],
+      candidateTarget,
+      projectCheck,
+    },
     signal,
   ) => {
     signal.throwIfAborted();
@@ -728,24 +759,30 @@ export class DockerWebRunner implements WebRunner {
     if (pack?.requires?.length) throw new Error('math_library_pack_external_requirements_unavailable');
     const packed = (pack?.modules ?? []) as { file: string; source: string }[];
     const validFile = (file: string) =>
-      file.length <= 512 && allowedKnowledgeFile(file) && file.endsWith('.lean') && file !== 'lakefile.lean';
-    if (!validFile(sourceFile)) throw new Error('web_check_source_path_invalid');
+      projectCheck
+        ? projectSourcePath(file)
+        : file.length <= 512 && allowedKnowledgeFile(file) && file.endsWith('.lean') && file !== 'lakefile.lean';
+    if (!(projectCheck ? projectTargetPath(sourceFile) : validFile(sourceFile)))
+      throw new Error('web_check_source_path_invalid');
+    const moduleKey = (file: string) => (projectCheck ? file : file.slice(0, -5).replaceAll('/', '.'));
     const modules = new Map<string, { file: string; source: string }>();
-    let bytes = 0;
+    const limits = projectCheck
+      ? projectLimits
+      : { modules: MAX_LIBRARY_PACK_MODULES, moduleBytes: MAX_LIBRARY_MODULE_BYTES, bytes: MAX_LIBRARY_PACK_BYTES };
+    const maxDependencies = projectCheck ? limits.modules - 1 : limits.modules;
+    let bytes = projectCheck ? Buffer.byteLength(source) : 0;
+    if (bytes > limits.moduleBytes) throw new Error('web_check_dependencies_too_large');
     for (const item of [...packed, ...dependencySources]) {
       if (!validFile(item.file) || item.file === sourceFile) throw new Error('web_check_dependency_path_invalid');
-      const name = item.file.slice(0, -5).replaceAll('/', '.'),
+      const name = moduleKey(item.file),
         previous = modules.get(name);
       if (previous) {
         if (previous.source !== item.source) throw new Error('web_check_dependency_conflict');
         continue;
       }
-      bytes += Buffer.byteLength(item.source);
-      if (
-        modules.size >= MAX_LIBRARY_PACK_MODULES ||
-        Buffer.byteLength(item.source) > MAX_LIBRARY_MODULE_BYTES ||
-        bytes > MAX_LIBRARY_PACK_BYTES
-      )
+      const size = Buffer.byteLength(item.source);
+      bytes += size;
+      if (modules.size >= maxDependencies || size > limits.moduleBytes || bytes > limits.bytes)
         throw new Error('web_check_dependencies_too_large');
       if (item.source.includes('\0') || Buffer.from(item.source).toString('utf8') !== item.source)
         throw new Error('web_check_dependency_source_invalid');
@@ -754,44 +791,58 @@ export class DockerWebRunner implements WebRunner {
     const ordered: { file: string; source: string }[] = [],
       visited = new Set<string>(),
       visiting = new Set<string>();
+    const visitImports = (text: string) => {
+      if (projectCheck) {
+        for (const span of projectImportSpans(text)) visit(localModuleFile(span.name));
+      } else {
+        for (const name of mathConstructionImports(text)) visit(name);
+      }
+    };
     const visit = (name: string) => {
       if (visited.has(name)) return;
-      if (visiting.has(name) || name === sourceFile.slice(0, -5).replaceAll('/', '.'))
-        throw new Error('web_check_dependency_cycle');
+      if (visiting.has(name) || name === moduleKey(sourceFile)) throw new Error('web_check_dependency_cycle');
       const item = modules.get(name);
       if (!item) return;
       visiting.add(name);
-      for (const dependency of mathConstructionImports(item.source)) visit(dependency);
+      visitImports(item.source);
       visiting.delete(name);
       visited.add(name);
       ordered.push(item);
     };
     // Published packs are checked in full. Mutable owned files are only compiled when this candidate imports them.
-    for (const item of packed) visit(item.file.slice(0, -5).replaceAll('/', '.'));
-    for (const name of mathConstructionImports(source)) visit(name);
+    for (const item of packed) visit(moduleKey(item.file));
+    visitImports(source);
     const marker = candidateTarget && `THEOREMOS_CANDIDATE_TARGET_${crypto.randomBytes(16).toString('hex')}`;
     const query =
       candidateTarget &&
       candidateTargetQuery(sourceFile.slice(0, -5).replaceAll('/', '.'), source, candidateTarget, marker!);
     const queryFile = query && `TheoremOSCandidateCheck${crypto.randomBytes(16).toString('hex')}.lean`;
-    const withFiles = Boolean(pack || dependencySources.length || sourceFile !== 'Submission.lean' || candidateTarget);
+    const withFiles = Boolean(
+      projectCheck || pack || dependencySources.length || sourceFile !== 'Submission.lean' || candidateTarget,
+    );
     const payload = withFiles
       ? JSON.stringify({ source, sourceFile, modules: ordered, ...(query ? { query, queryFile } : {}) })
       : source;
+    const diagnostics = projectCheck
+      ? leanDiagnosticStream(new Set([sourceFile, ...ordered.map(item => item.file)]))
+      : undefined;
     const result = (output: string, exitCode: number | null, timedOut: boolean): WebPrecheckOutput => ({
       output,
+      ...(diagnostics ? { projectDiagnostics: diagnostics.finish() } : {}),
       exitCode,
       timedOut,
       ...(candidateTarget && exitCode === 0 && !timedOut && candidateTargetWasChecked(output, marker!)
         ? { checkedTarget: candidateTarget.name }
         : {}),
     });
+    const leanArgs = projectCheck ? ['lean', '--json', '-j2', '-DElab.async=false'] : ['lean', '--json'];
     const compilePack = `const fs=require("node:fs"); const p=JSON.parse(await Bun.stdin.text());
+      const lean=${JSON.stringify(leanArgs)};
       process.chdir("/tmp");
       for(const m of p.modules){fs.mkdirSync(require("node:path").dirname(m.file),{recursive:true});fs.writeFileSync(m.file,m.source);
-        const r=Bun.spawnSync(["lean","--json","-o",m.file.slice(0,-5)+".olean",m.file],{stdout:"inherit",stderr:"inherit"});if(r.exitCode!==0)process.exit(r.exitCode??1);}
+        const r=Bun.spawnSync([...lean,"-o",m.file.slice(0,-5)+".olean",m.file],{stdout:"inherit",stderr:"inherit"});if(r.exitCode!==0)process.exit(r.exitCode??1);}
       fs.mkdirSync(require("node:path").dirname(p.sourceFile),{recursive:true});fs.writeFileSync(p.sourceFile,p.source);
-      const args=["lean","--json",...(p.query?["-o",p.sourceFile.slice(0,-5)+".olean"]:[]),p.sourceFile];
+      const args=[...lean,...(p.query?["-o",p.sourceFile.slice(0,-5)+".olean"]:[]),p.sourceFile];
       const checked=Bun.spawnSync(args,{stdout:"inherit",stderr:"inherit"});if(checked.exitCode!==0)process.exit(checked.exitCode??1);
       if(p.query){fs.writeFileSync(p.queryFile,p.query);
         process.exit(Bun.spawnSync(["lean","--json",p.queryFile],{stdout:"inherit",stderr:"inherit"}).exitCode??1);}`;
@@ -831,7 +882,7 @@ export class DockerWebRunner implements WebRunner {
           '--ulimit',
           'nofile=1024:1024',
           '--tmpfs',
-          `/tmp:rw,noexec,nosuid,nodev,size=${withFiles ? 134217728 : 16777216},mode=1777`,
+          `/tmp:rw,noexec,nosuid,nodev,size=${projectCheck ? 536870912 : withFiles ? 134217728 : 16777216},mode=1777`,
           ...webPrivateImagePaths.flatMap(hidden => [
             '--tmpfs',
             `${hidden}:ro,noexec,nosuid,nodev,size=4096,mode=0555`,
@@ -855,6 +906,7 @@ export class DockerWebRunner implements WebRunner {
           stdio: ['pipe', 'pipe', 'ignore'],
         });
         let output = '',
+          projectOutputBytes = 0,
           timedOut = false,
           settled = false;
         const finish = (result?: WebPrecheckOutput, error?: unknown) => {
@@ -874,11 +926,20 @@ export class DockerWebRunner implements WebRunner {
             timedOut = true;
             child.kill('SIGKILL');
           },
-          (mathlib ? 90 : 30) * 1_000,
+          (projectCheck ? Math.min(900, 90 + 10 * ordered.length + Math.floor(bytes / 4096)) : mathlib ? 90 : 30) *
+            1_000,
         );
         signal.addEventListener('abort', abort, { once: true });
         child.stdout.setEncoding('utf8');
         child.stdout.on('data', chunk => {
+          if (diagnostics) {
+            projectOutputBytes += Buffer.byteLength(chunk);
+            if (projectOutputBytes > 16 * 1024 * 1024) {
+              child.kill('SIGKILL');
+              finish(result('', null, false));
+            } else diagnostics.write(chunk);
+            return;
+          }
           output += chunk;
           // `#eval` can print without bound; what came before the limit still describes the statement.
           if (output.length > 1024 * 1024) child.kill('SIGKILL');
@@ -902,13 +963,13 @@ export class DockerWebRunner implements WebRunner {
         'image',
         'inspect',
         '--format',
-        '{{index .Config.Labels "org.theoremos.team-profile-preferences"}}|{{index .Config.Labels "org.theoremos.team-expert-cards"}}|{{index .Config.Labels "org.theoremos.worker-control"}}|{{index .Config.Labels "org.theoremos.native-team-workflow"}}|{{.Id}}',
+        '{{index .Config.Labels "org.theoremos.team-profile-preferences"}}|{{index .Config.Labels "org.theoremos.team-expert-cards"}}|{{index .Config.Labels "org.theoremos.worker-control"}}|{{index .Config.Labels "org.theoremos.native-team-workflow"}}|{{.Id}}|{{index .Config.Labels "org.theoremos.proof-recovery"}}',
         this.config.workerImage,
       ],
       { timeout: 5_000, maxBuffer: 4096 },
     ).catch(() => undefined);
     const ready = Boolean(metadata);
-    const [preferences, expertCards, workerControl, workflow, id] = metadata?.stdout.trim().split('|') ?? [];
+    const [preferences, expertCards, workerControl, workflow, id, recovery] = metadata?.stdout.trim().split('|') ?? [];
     const imageId = /^sha256:[a-f0-9]{64}$/u.test(id ?? '') ? id : undefined;
     const nativeTeam = workflow === 'v2' && Boolean(imageId);
     const result = {
@@ -918,8 +979,18 @@ export class DockerWebRunner implements WebRunner {
       nativeTeamExpertCards: nativeTeam && expertCards === 'v1',
       message: ready ? '运行环境就绪' : '运行镜像尚未就绪，请先构建 theorem-os-worker 镜像。',
     };
-    this.cached = { at: Date.now(), result, workerControl: workerControl === 'v1', imageId };
+    this.cached = {
+      at: Date.now(),
+      result,
+      workerControl: workerControl === 'v1',
+      recovery: recovery === 'v1',
+      imageId,
+    };
     return result;
+  }
+
+  async discardRecovery(id: string) {
+    await execute('docker', ['volume', 'rm', `theoremos-recovery-${id}`], { timeout: 15000 });
   }
 
   async run(input: WorkerInput, onMessage: (message: WorkerMessage) => void, signal: AbortSignal): Promise<void> {
@@ -935,6 +1006,10 @@ export class DockerWebRunner implements WebRunner {
       workerImage = capability.imageId;
       signal.throwIfAborted();
     }
+    if (input.resume || (!this.cached && /^[a-f0-9-]{36}$/u.test(input.id))) await this.readiness();
+    const durable = this.cached?.recovery && this.cached.imageId && /^[a-f0-9-]{36}$/u.test(input.id);
+    if (input.resume && !durable) throw new Error('math_recovery_unavailable');
+    if (durable) workerImage = this.cached!.imageId!;
     const name = `theoremos-web-${input.id}`;
     const environment = input.input.environment ?? 'standard';
     const mathlib = environment === 'mathlib';
@@ -968,7 +1043,7 @@ export class DockerWebRunner implements WebRunner {
       `--memory-swap=${memory}`,
       '--pids-limit=256',
       '--tmpfs',
-      '/work:rw,nosuid,nodev,size=536870912,uid=10001,gid=10001,mode=0700',
+      `/work:rw,nosuid,nodev,size=${proofWorkspaceBytes(mathlib)},uid=10001,gid=10001,mode=0700`,
       '--tmpfs',
       '/tmp:rw,exec,nosuid,nodev,size=134217728,mode=1777',
       '--ulimit',
@@ -977,6 +1052,14 @@ export class DockerWebRunner implements WebRunner {
       `type=volume,destination=${webProofJournalDirectory}`,
       '--env',
       `THEOREMOS_WORKER_JOURNAL=${webProofJournalDirectory}`,
+      ...(durable
+        ? [
+            '--mount',
+            `type=volume,source=theoremos-recovery-${input.id},destination=/var/theoremos-recovery`,
+            '--env',
+            'THEOREMOS_WORKER_RECOVERY=/var/theoremos-recovery',
+          ]
+        : []),
       ...(workerControl ? ['--env', 'THEOREMOS_WORKER_CONTROL=1'] : []),
       ...(mathlib
         ? [...this.mathlibMounts(), '--mount', 'type=volume,destination=/var/tmp']
@@ -988,7 +1071,6 @@ export class DockerWebRunner implements WebRunner {
     try {
       await execute('docker', args, { timeout: 30_000, maxBuffer: 8_192 });
     } catch {
-      await remove();
       throw new Error('无法创建隔离运行环境，请检查 Docker 与 worker 镜像。');
     }
     if (signal.aborted) {
@@ -1200,7 +1282,7 @@ export class DockerWebRunner implements WebRunner {
           '--mount',
           'type=volume,destination=/var/tmp',
           ...(mathlib ? this.mathlibMounts() : []),
-          this.config.workerImage,
+          explains && this.config.explanationWorkerImage ? this.config.explanationWorkerImage : this.config.workerImage,
           input.environment,
           operation,
         ],

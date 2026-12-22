@@ -35,6 +35,33 @@ export type WebSkillLoading = 'native' | 'file';
 export type WebTeamProfile = { id: string; name: string; kind: 'work' | 'domain'; nameZh?: string; alias?: string };
 export type WebRunStatus = 'queued' | 'running' | 'completed' | 'cancelled' | 'error';
 export type WebEnvironment = 'standard' | 'mathlib';
+export type WebLeanProject = {
+  target: string;
+  dependencies: { file: string; source: string }[];
+  toolchain?: string;
+  lakefile?: string;
+  manifest?: string;
+};
+export const projectLimits = {
+  modules: 512,
+  moduleBytes: 4 * 1024 * 1024,
+  bytes: 16 * 1024 * 1024,
+  metadataBytes: 256 * 1024,
+} as const;
+export function projectTargetPath(file: string) {
+  return projectSourcePath(file) && !file.slice(0, -5).includes('.');
+}
+export function projectSourcePath(file: string) {
+  return (
+    file.length <= 512 &&
+    !file.endsWith('/lakefile.lean') &&
+    file !== 'lakefile.lean' &&
+    /^(?:[\p{L}\p{N}_][\p{L}\p{M}\p{N}_'!? .-]*\/)*[\p{L}\p{N}_][\p{L}\p{M}\p{N}_'!? .-]*\.lean$/u.test(file) &&
+    !/^(?:Init|Lean|Std|Lake|Mathlib|Batteries|Qq|Aesop|ProofWidgets|Plausible|LeanSearchClient|ImportGraph|Cli)(?:\/|\.lean$)/u.test(
+      file,
+    )
+  );
+}
 /** What one web run may ask for; the server enforces these, and the workbench reads them to know when a limit is already at its highest. */
 /** `maxRuns` is how many run records one owner may keep; the composer warns before the server refuses the next one. */
 export const webLimits = Object.freeze({
@@ -436,6 +463,8 @@ export type WebRunInput = {
   coordination: WebCoordination;
   /** Generate audited explanations after acceptance; omitted means enabled for new runs. */
   autoExplain?: boolean;
+  /** Explicitly request one separate model call outside the solver budget after an unfinished proof. */
+  autoRecap?: boolean;
   explanationLanguage?: WebExplanationLanguage;
   /** Omitted on older runs: retain the existing research engine. */
   researchMode?: WebResearchMode;
@@ -513,6 +542,19 @@ export type WebResult = {
   proof: string;
   report: Record<string, unknown>;
 };
+export type RecapFailure =
+  | 'http'
+  | 'provider'
+  | 'network'
+  | 'timeout'
+  | 'response'
+  | 'empty'
+  | 'truncated'
+  | 'format'
+  | 'unsafe'
+  | 'storage'
+  | 'queue'
+  | 'unknown';
 export type WebRun = {
   id: string;
   title: string;
@@ -537,6 +579,7 @@ export type WebRun = {
   workers: number;
   coordination: WebCoordination;
   autoExplain?: boolean;
+  autoRecap?: boolean;
   explanationLanguage?: WebExplanationLanguage;
   researchMode?: WebResearchMode;
   skillLoading?: WebSkillLoading;
@@ -568,6 +611,8 @@ export type WebRun = {
   };
   /** Host-declared solver attempt; observation sequences continue across library restarts. */
   solverAttempt?: { solverRunId: string; round: number; sequence: number };
+  recoveryPoint?: WebRecoveryPoint;
+  lastResume?: string;
   /** Approval recorded by the first solver, retained when the Web run installs a library and continues. */
   initialPlanApproval?: { solverRunId: string; receipt: WebPlanApproval };
   observation?: WebObservation;
@@ -579,11 +624,19 @@ export type WebRun = {
   libraryProposalOrigin?: ResearchLibraryProposalOrigin;
   events: WebEvent[];
   /** How many Agent actions are stored (read them from /actions) and how many arrived past the per-run limit. */
-  actions?: { count: number; dropped?: number };
+  actions?: { count: number; dropped?: number; partial?: boolean };
   modules?: Partial<Record<WebModuleId, WebModuleSnapshot>>;
   moduleApplications?: Record<string, WebModuleSnapshot>;
   artifact?: WebArtifact;
   result?: WebResult;
+  /** Independent post-run analysis. Never a solver verdict or part of its token budget. */
+  recapAnalysis?: {
+    status: 'pending' | 'completed' | 'failed' | 'interrupted';
+    reason?: RecapFailure;
+    httpStatus?: number;
+    partial?: boolean;
+    usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
+  };
   error?: string;
   failure?: WebFailure;
   /** Present while queued; recomputed by the job queue, never restored. */
@@ -651,6 +704,7 @@ export type WebSession = {
  * `message` is Lean's own text. Lines count from 1, columns are code points from 0, as Lean reports them.
  */
 export type WebPrecheckDiagnostic = {
+  file?: string;
   severity: 'error' | 'warning';
   line: number;
   column: number;
@@ -662,11 +716,12 @@ export type WebPrecheckDiagnostic = {
 };
 /**
  * `invalid`: a structural check failed, Lean was not started. `errors`: Lean rejected the statement. `ready`: it compiles
- * and leaves `sorries` to prove. `complete`: it compiles with nothing left to prove. The rest say nothing about the
- * statement and never block a submission.
+ * with visible sorry warnings. `complete`: it compiles without such warnings. Neither certifies a proof.
+ * The remaining statuses say nothing about the statement and never block a submission.
  */
 export type WebPrecheckStatus = 'invalid' | 'errors' | 'ready' | 'complete' | 'timeout' | 'busy' | 'unavailable';
 export type WebPrecheck = {
+  modules?: number;
   status: WebPrecheckStatus;
   environment: WebEnvironment;
   targets: number;
@@ -693,8 +748,11 @@ export type WebProofOutline = {
   omitted: number;
 };
 /** Catalog payloads are opaque on the Web transport; worker/service consumers validate the full knowledge schema. */
+export type WebRecoveryPoint = { digest: string; solverRunId: string; turns: number; sequence: number };
+
 export type WorkerInput = {
   id: string;
+  resume?: { point: WebRecoveryPoint; sequence: number };
   input: WebRunInput;
   provider: WebWorkerProvider;
   knowledgeCatalog?: unknown;
@@ -845,6 +903,7 @@ export const webAgentActionLimits = Object.freeze({
   name: 200,
 });
 export type WorkerMessage =
+  | { type: 'recovery'; point: WebRecoveryPoint }
   | { type: 'progress'; event: string; message: string; details?: WebEventDetails }
   | { type: 'action'; action: WebAgentActionBody }
   | { type: 'artifact'; artifact: WebArtifact }

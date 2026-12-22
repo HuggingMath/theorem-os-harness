@@ -39,12 +39,20 @@ function runningWorkerNames(dataRoot?: string, container?: string, peers: string
   const format = owner || checkLegacy ? `{{.Names}}\t{{.Label "${workerOwnerLabel}"}}` : '{{.Names}}';
   const names: string[] = [];
   const legacy = new Map<string, string>();
-  for (const line of docker(checkLegacy ? ['ps', '--no-trunc', '--format', format + '\t{{.ID}}'] : ['ps', '--format', format]).split('\n')) {
+  for (const line of docker(
+    checkLegacy ? ['ps', '--no-trunc', '--format', format + '\t{{.ID}}'] : ['ps', '--format', format],
+  ).split('\n')) {
     const [name, label, id] = line.trim().split('\t');
     if (!name || !/^theoremos-(web|formalize|explain|check)-/.test(name)) continue;
     if (owner && label && workerOwnerPattern.test(label) && label !== owner) continue;
-    if (checkLegacy && !label && /^[0-9a-f]{64}$/u.test(id) && name.startsWith('theoremos-web-') &&
-        workerOwnerPattern.test(name.slice('theoremos-web-'.length))) legacy.set(name, id);
+    if (
+      checkLegacy &&
+      !label &&
+      /^[0-9a-f]{64}$/u.test(id) &&
+      name.startsWith('theoremos-web-') &&
+      workerOwnerPattern.test(name.slice('theoremos-web-'.length))
+    )
+      legacy.set(name, id);
     names.push(name);
   }
   if (legacy.size && dataRoot && container) {

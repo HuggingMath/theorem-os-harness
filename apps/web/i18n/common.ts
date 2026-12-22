@@ -197,6 +197,21 @@ export const common: Record<string, string> = {
   运行没有完成: 'The run did not finish',
   '运行在得到验收结果前停止了。报告中保留了已有记录，可以重新运行。':
     'The run stopped before an acceptance result. The report keeps the records so far; you can run again.',
+  '求解工作区空间不足。请联系管理员检查容量，并确认可用恢复点后再续跑。':
+    'The solver workspace is full. Ask an administrator to check capacity and confirm a recovery point before resuming.',
+  '进度写入失败。请联系管理员检查存储服务和写入权限，再核对最近保存的进度。':
+    'Could not save progress. Ask an administrator to check storage and write permissions, then verify the latest saved progress.',
+  模型回合未完成: 'Model turn did not finish',
+  '请求执行或计费未确认。请先核对服务商用量，不要重复提交。':
+    'Execution or billing is unconfirmed. Check provider usage before submitting again.',
+  '已保存恢复点。请核对报告和用量，再从原任务恢复点续跑。':
+    'A recovery point was saved. Review the report and usage before resuming the original run.',
+  '请核对报告和用量。没有可用恢复点，网页进度不能用于续跑。':
+    'Check the report and usage. No recovery point is available; web progress cannot resume a run.',
+  '恢复点与任务或历史不匹配。请核对原任务和运行版本，避免重复运行。':
+    'The recovery point does not match this task or its history. Check the original task and runtime version before retrying.',
+  '无法确认恢复点完整或请求已结算。请先核对最近的进度和用量。':
+    'Recovery integrity or request settlement is uncertain. Check recent progress and usage first.',
   '服务商没有返回完整的用量回执，为避免超出用量上限，后续调用已停止。已检查的成果保存在报告中。':
     'The provider did not return a complete usage receipt, so further calls stopped to avoid exceeding the usage cap. Checked results are saved in the report.',
   '{0}的解题预算用完时，还没有得到通过验收的完整证明。已检查的成果保存在报告中，可以提高解题预算后重新运行。':
@@ -265,6 +280,10 @@ export const common: Record<string, string> = {
   候选检查: 'Candidate check',
   候选检查通过: 'Candidate check passed',
   候选检查未通过: 'Candidate check failed',
+  '连续保存的版本没有变化，已提前结束研究。': 'Research ended early after consecutive unchanged checkpoints.',
+  '验证已暂停，尚未得到检查结论。': 'Verification paused before a verdict was reached.',
+  '研究被中断，未完成验收。': 'Research was interrupted before acceptance.',
+  '研究结束时还没有完整证明。': 'Research ended without a complete proof.',
   验收超时: 'Acceptance timed out',
   研究轮次: 'Research turns',
   求解耗时: 'Solve time',

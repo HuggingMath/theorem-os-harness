@@ -1,4 +1,5 @@
 import { queueCounts } from './queueCounts';
+import { classifyWebError } from './failure';
 import { webProviderExecutionDigest, webHarnessResearchError } from './harness';
 import crypto from 'node:crypto';
 import type { WebConfig } from './config';
@@ -19,7 +20,7 @@ import { normalizeWebTeamPreferences } from './nativeTeamProfiles';
 import { personalExpertCardsDigest } from '../../src/solver/personalExperts';
 import { isProgressEvent, parseWebFailure, webAgentActionLimits, webLimits, webRunEventLimit } from './shared';
 import { recordWebModuleEvent, sanitizeWebEventDetails } from './moduleTelemetry';
-import type { WebCommand, WebCommandResult, WebLibraryRestart, WebObservation } from './collaboration';
+import type { WebCommand, WebCommandResult, WebLeadGuidance, WebLibraryRestart, WebObservation } from './collaboration';
 import { canonicalMathJson, mathDigest } from '../../src/math/mathRuntimeIo';
 import { currentResearchModulePlan } from '../../src/solver/modules/policy';
 import { WebStorage, type WebCreation } from './storage';
@@ -28,6 +29,8 @@ import { freezeModuleConfiguration } from './moduleRegistry';
 import { WebStorageError } from './storage';
 import { isAcceptedRun, isStatementReviewed } from './presentation';
 import { projectStoredObservationChecks } from './observationChecks';
+import { eligibleForRecap, readRecap, recapRequest } from './recapAnalysis';
+import { WebExplainError } from './explain';
 
 type Job = {
   owner: string;
@@ -35,12 +38,29 @@ type Job = {
   input: WebRunInput;
   provider: WebWorkerProvider;
   controller: AbortController;
+  resume?: WorkerInput['resume'];
   formalization?: WorkerInput['formalization'];
   compiledFormalization?: WorkerInput['compiledFormalization'];
   researchConfiguration?: WorkerInput['researchConfiguration'];
   continuation?: WorkerInput['continuation'];
 };
 const terminal = (run: WebRun) => ['completed', 'cancelled', 'error'].includes(run.status);
+const interruptedProof = (run: WebRun) => {
+  if (run.failure?.reason === 'math_model_turn_unconfirmed') return false;
+  if (run.failure?.reason === 'math_model_turn_failed')
+    return (
+      run.status === 'error' &&
+      !!run.recoveryPoint &&
+      run.result?.report.turns === run.recoveryPoint.turns &&
+      run.observation?.inspection.turns === run.recoveryPoint.turns
+    );
+  return (
+    run.status === 'error' ||
+    (run.status === 'completed' &&
+      run.result?.status === 'limit_reached' &&
+      run.failure?.reason === 'math_host_disconnected')
+  );
+};
 const clean = <T>(value: T, key: string): T =>
   JSON.parse(
     key ? JSON.stringify(value).replaceAll(JSON.stringify(key).slice(1, -1), '[REDACTED]') : JSON.stringify(value),
@@ -50,6 +70,11 @@ export class WebJobs {
   private jobs = new Map<string, Job>();
   private creations = new Map<string, WebCreation & { runId: string }>();
   private running = 0;
+  private analyzing = 0;
+  private readonly reviews = new Map<
+    Job,
+    { key: string; provider: WebProvider; controller: AbortController; started: boolean }
+  >();
   private closing = false;
   private closeError?: unknown;
   private commands = new Map<string, { digest: string; promise: Promise<WebCommandResult> }>();
@@ -72,7 +97,7 @@ export class WebJobs {
   private readonly onStatementReview?: (owner: string, run: WebRun) => void;
   constructor(
     private readonly runner: WebRunner,
-    private readonly config: Pick<WebConfig, 'concurrency' | 'queueLimit'>,
+    private readonly config: Pick<WebConfig, 'concurrency' | 'queueLimit' | 'unlimitedJobSlots'>,
     options: {
       storage?: WebStorage;
       knowledge?: WebKnowledgeService;
@@ -97,6 +122,11 @@ export class WebJobs {
       const recoveredObservation = tail.observation && this.applyObservation(run, tail.observation);
       if (tail.actionCount !== undefined) run.actions = { ...run.actions, count: tail.actionCount };
       this.jobs.set(run.id, { owner, run, provider, input: { ...run, apiKey: '' }, controller: new AbortController() });
+      // A restarted server no longer holds the one-use credential. Do not replay paid calls.
+      if (run.recapAnalysis?.status === 'pending') {
+        run.recapAnalysis = { status: 'interrupted' };
+        this.persist(run);
+      }
       if (run.result && (!terminal(run) || (run.phase === 'interrupted' && run.result.status === 'evaluated_passed'))) {
         if (run.phase === 'interrupted') {
           delete run.error;
@@ -219,12 +249,7 @@ export class WebJobs {
     if (modeError) throw new WebStorageError(400, modeError);
     const previous = this.replay(owner, creationInput, provider, requestId);
     if (previous) return previous;
-    if (this.closing) throw new Error('服务正在停止，请稍后重试。');
-    const count = (status: string) => [...this.jobs.values()].filter(job => job.run.status === status).length;
-    const active = count('running'),
-      waiting = count('queued');
-    if (active + waiting >= this.config.queueLimit)
-      throw new Error(`运行队列已满：${active} 个任务正在运行，${waiting} 个在排队。草稿已保留，请等几分钟后再提交。`);
+    this.assertQueueAvailable();
     if (this.list(owner).length >= webLimits.maxRuns)
       throw new Error(`已达到 ${webLimits.maxRuns} 条运行记录的上限。请先下载需要的档案，删除已结束的记录后重试。`);
     const now = new Date().toISOString();
@@ -319,6 +344,58 @@ export class WebJobs {
     queueMicrotask(() => this.pump());
     return run;
   }
+  private assertQueueAvailable() {
+    if (this.closing) throw new Error('服务正在停止，请稍后重试。');
+    if (this.config.unlimitedJobSlots) return;
+    const count = (status: string) => [...this.jobs.values()].filter(job => job.run.status === status).length;
+    const active = count('running'),
+      waiting = count('queued');
+    if (active + waiting >= this.config.queueLimit)
+      throw new Error(`运行队列已满：${active} 个任务正在运行，${waiting} 个在排队。草稿已保留，请等几分钟后再提交。`);
+  }
+
+  resume(owner: string, id: string, digest: string, provider: WebWorkerProvider, apiKey: string) {
+    const job = this.jobs.get(id);
+    if (!job || job.owner !== owner) throw new WebStorageError(404, '运行不存在或不属于当前会话。');
+    const { run } = job;
+    if (run.lastResume === digest) return run;
+    const point = run.recoveryPoint,
+      attempt = run.solverAttempt;
+    if (
+      !apiKey ||
+      provider.id !== run.providerId ||
+      !point ||
+      point.digest !== digest ||
+      !attempt ||
+      attempt.round ||
+      attempt.solverRunId !== point.solverRunId ||
+      attempt.sequence < point.sequence ||
+      (run.observation?.inspection.turns ?? 0) > point.turns ||
+      !interruptedProof(run)
+    )
+      throw new WebStorageError(409, '没有匹配的可用恢复点。');
+    this.assertQueueAvailable();
+    const queued: WebRun = { ...run, status: 'queued', phase: 'queued', lastResume: digest, events: [...run.events] };
+    delete queued.error;
+    delete queued.failure;
+    delete queued.result;
+    delete queued.finishedAt;
+    delete queued.recoveryPoint;
+    this.storage.saveRun(owner, queued);
+    Object.assign(job, {
+      run: queued,
+      input: { ...job.input, apiKey },
+      provider: structuredClone(provider),
+      researchConfiguration: run.researchConfiguration,
+      controller: new AbortController(),
+      resume: { point, sequence: attempt.sequence },
+    });
+    this.event(queued, 'queued', '已请求从原任务恢复点续跑');
+    this.reindex();
+    queueMicrotask(() => this.pump());
+    return queued;
+  }
+
   /** Review updates only the Web provenance; the solver's frozen task and Lean receipt never change. */
   reviewFormalization(
     owner: string,
@@ -396,7 +473,9 @@ export class WebJobs {
     if (!job || job.owner !== owner) return 'missing';
     if (!terminal(job.run)) return 'active';
     this.storage.deleteRun(owner, id);
+    void this.runner.discardRecovery?.(id).catch(() => {});
     this.jobs.delete(id);
+    this.stopReview(job);
     this.changed(owner);
     return 'deleted';
   }
@@ -407,6 +486,7 @@ export class WebJobs {
       if (job.owner === owner) {
         // Detach before abort: final worker observations must not write a deleted owner's records.
         this.jobs.delete(id);
+        this.stopReview(job);
         if (!terminal(job.run)) {
           job.run.status = 'cancelled';
           job.run.phase = 'cancelled';
@@ -420,6 +500,7 @@ export class WebJobs {
         removed = true;
         try {
           this.storage.deleteRun(owner, id);
+          void this.runner.discardRecovery?.(id).catch(() => {});
         } catch (error) {
           failure ??= error;
         }
@@ -435,6 +516,15 @@ export class WebJobs {
     this.closeError = undefined;
     for (const timer of this.pendingActions.values()) clearTimeout(timer);
     this.pendingActions.clear();
+    for (const job of this.reviews.keys()) {
+      this.stopReview(job);
+      job.run.recapAnalysis = { status: 'interrupted' };
+      try {
+        this.persist(job.run);
+      } catch (error) {
+        this.closeError ??= error;
+      }
+    }
     for (const job of this.jobs.values()) {
       try {
         this.cancel(job.owner, job.run.id);
@@ -442,7 +532,7 @@ export class WebJobs {
         this.closeError ??= error;
       }
     }
-    while (this.running) await new Promise(resolve => setTimeout(resolve, 25));
+    while (this.running || this.analyzing) await new Promise(resolve => setTimeout(resolve, 25));
     this.jobs.clear();
     this.listeners.clear();
     if (this.closeError) throw this.closeError;
@@ -628,13 +718,16 @@ export class WebJobs {
   async command(
     owner: string,
     runId: string,
-    command: Extract<WebCommand, { type: 'plan-approval' }>,
+    command: Extract<WebCommand, { type: 'plan-approval' }> | { type: 'lead-guidance'; guidance: WebLeadGuidance },
   ): Promise<WebCommandResult> {
     const job = this.jobs.get(runId);
     if (!job || job.owner !== owner) throw new Error('运行不存在或不属于当前会话。');
-    if (command.type !== 'plan-approval' || !job.run.nativeTeamCapacity || !job.run.planApproval)
+    if (
+      command.type !== 'lead-guidance' &&
+      (command.type !== 'plan-approval' || !job.run.nativeTeamCapacity || !job.run.planApproval)
+    )
       throw new WebStorageError(409, '此研究安排不支持计划审批。');
-    const { id } = command.approval;
+    const { id } = command.type === 'lead-guidance' ? command.guidance : command.approval;
     const key = `${runId}/${id}`;
     const digest = crypto.createHash('sha256').update(canonicalMathJson(command)).digest('hex');
     const previous = this.commandReceipt(owner, runId, id);
@@ -642,7 +735,20 @@ export class WebJobs {
       if (previous.commandDigest !== digest) throw new Error('命令 ID 已用于另一份内容，请使用新的 ID。');
       return previous;
     }
-    if (terminal(job.run) || job.run.status !== 'running') throw new Error('仅可干预正在执行且已建立计划的运行。');
+    if (terminal(job.run) || job.run.status !== 'running') throw new Error('仅可向正在执行的运行发送命令。');
+    let outbound: WebCommand;
+    if (command.type === 'lead-guidance') {
+      const observation = job.run.observation;
+      if (job.run.researchMode !== 'skill' || !observation || observation.solverRunId !== command.guidance.solverRunId)
+        throw new Error('当前求解轮次不可用或已变化，请刷新后再试。');
+      outbound = {
+        type: 'lead-guidance',
+        guidance: {
+          ...command.guidance,
+          observationRef: { sequence: observation.sequence, stateDigest: observation.snapshot.stateDigest },
+        },
+      };
+    } else outbound = command;
     if (!this.runner.command) throw new Error('当前运行器未提供人工介入通道。');
     const pending = this.commands.get(key);
     if (pending) {
@@ -653,13 +759,13 @@ export class WebJobs {
     const apiKey = job.input.apiKey;
     const run = async (): Promise<WebCommandResult> => {
       try {
-        const receipt = clean(await this.runner.command!(runId, command), apiKey);
+        const receipt = clean(await this.runner.command!(runId, outbound), apiKey);
         if (this.jobs.get(runId) !== job) throw new WebStorageError(404, '运行不存在或不属于当前会话。');
         if (receipt.id !== id) throw new Error('命令回执身份不匹配。');
         if (receipt.observation) this.observe(job, receipt.observation);
         if (job.run.observation) receipt.observation = job.run.observation;
         this.storage.saveCommand(owner, runId, id, { ...receipt, commandDigest: digest });
-        if (receipt.status === 'queued') {
+        if (command.type === 'plan-approval' && receipt.status === 'queued') {
           try {
             this.event(
               job.run,
@@ -739,7 +845,7 @@ export class WebJobs {
   }
   private pump() {
     if (this.closing) return;
-    while (!this.closing && this.running < this.config.concurrency) {
+    while (!this.closing && (this.config.unlimitedJobSlots || this.running < this.config.concurrency)) {
       const job = [...this.jobs.values()].find(job => job.run.status === 'queued');
       if (!job) break;
       this.startWorker(job);
@@ -754,10 +860,118 @@ export class WebJobs {
     void this.execute(job).finally(() => {
       this.running--;
       this.pump();
+      this.startReviews();
     });
+  }
+
+  retryRecap(owner: string, id: string, provider: WebProvider, key: string, updatedAt: string) {
+    const job = this.jobs.get(id);
+    if (!job || job.owner !== owner) throw new WebStorageError(404, '运行不存在或不属于当前会话。');
+    const run = job.run;
+    if (!this.runner.analyzeFailure || this.closing) throw new WebStorageError(503, '复盘服务暂不可用。');
+    if (!eligibleForRecap(run) || provider.id !== run.providerId || !key)
+      throw new WebStorageError(409, '本次运行无法生成复盘。');
+    if (this.reviews.has(job) || run.recapAnalysis?.status === 'pending') return;
+    if (updatedAt !== run.updatedAt) throw new WebStorageError(409, '运行记录已更新，请刷新后再试。');
+    if (this.reviews.size >= this.config.queueLimit + this.config.concurrency)
+      throw new WebStorageError(429, '复盘队列已满，请稍后再试。');
+    const prior = run.recapAnalysis;
+    run.recapAnalysis = { status: 'pending' };
+    run.updatedAt = new Date(Math.max(Date.now(), Date.parse(updatedAt) + 1)).toISOString();
+    try {
+      this.persist(run);
+    } catch (error) {
+      run.updatedAt = updatedAt;
+      run.recapAnalysis = prior;
+      throw error;
+    }
+    this.reviews.set(job, { key, provider, controller: new AbortController(), started: false });
+    this.startReviews();
+  }
+
+  private stopReview(job: Job) {
+    const review = this.reviews.get(job);
+    if (!review) return;
+    this.reviews.delete(job);
+    review.controller.abort();
+  }
+
+  private startReviews() {
+    if (this.closing) return;
+    for (const [job, review] of this.reviews) {
+      if (this.analyzing >= this.config.concurrency) break;
+      if (review.started) continue;
+      review.started = true;
+      this.analyzing++;
+      void this.analyze(job, review.key, review.provider, review.controller.signal).finally(() => {
+        this.reviews.delete(job);
+        this.analyzing--;
+        this.startReviews();
+      });
+    }
+  }
+
+  private async analyze(job: Job, key: string, provider: WebProvider, signal: AbortSignal) {
+    const { run, owner } = job;
+    const result = run.result!;
+    let httpStatus: number | undefined;
+    let usage: NonNullable<WebRun['recapAnalysis']>['usage'];
+    const previous = result.report;
+    try {
+      const actions = this.storage.listActionsAfter(owner, run.id, Math.max(0, (run.actions?.count ?? 0) - 80), 80);
+      const response = await this.runner.analyzeFailure!(
+        {
+          ...recapRequest(run, actions),
+          model: run.model,
+          apiKey: key,
+          baseUrl: provider.baseUrl,
+          timeoutMs: 120_000,
+          maxOutputTokens: 3000,
+          maxAnswer: 4800,
+          effort: null,
+          onStatus: status => {
+            httpStatus = status;
+          },
+        },
+        signal,
+      );
+      if (signal.aborted || this.jobs.get(run.id) !== job || run.result !== result) return;
+      usage = response.usage;
+      const recap = readRecap(response.answer, response.truncated);
+      if (!recap) throw new WebExplainError(502, 'invalid_recap', response.truncated ? 'truncated' : 'format');
+      if (response.answer.includes(key) || Object.values(recap.notes).some(text => text.includes(key)))
+        throw new WebExplainError(502, 'invalid_recap', 'unsafe');
+      if (recap.partial && previous.researchRecap)
+        throw new WebExplainError(502, 'incomplete_recap', response.truncated ? 'truncated' : 'format');
+      result.report = { ...previous, researchRecap: recap.notes };
+      run.recapAnalysis = {
+        status: 'completed',
+        usage,
+        httpStatus,
+        partial: recap.partial,
+        ...(response.truncated ? { reason: 'truncated' as const } : {}),
+      };
+    } catch (error) {
+      if (signal.aborted || this.jobs.get(run.id) !== job || run.result !== result) return;
+      run.recapAnalysis = {
+        status: 'failed',
+        reason: error instanceof WebExplainError ? error.reason : 'unknown',
+        httpStatus,
+        usage,
+      };
+    }
+    run.updatedAt = new Date(Math.max(Date.now(), Date.parse(run.updatedAt) + 1)).toISOString();
+    try {
+      this.persist(run);
+    } catch {
+      result.report = previous;
+      run.recapAnalysis = { status: 'failed', reason: 'storage', httpStatus, usage };
+      this.changed(owner);
+    }
   }
   /** Queue positions are global and first-in first-out; only counts are shown, never other owners' runs. */
   private reindex() {
+    if (this.config.unlimitedJobSlots) return;
     const queued = [...this.jobs.values()].filter(job => job.run.status === 'queued');
     queued.forEach((job, index) => {
       const queue = {
@@ -809,7 +1023,20 @@ export class WebJobs {
         return;
       try {
         const message = clean(raw, key);
-        if (message.type === 'progress') {
+        if (message.type === 'recovery') {
+          const attempt = job.run.solverAttempt;
+          if (
+            attempt &&
+            !attempt.round &&
+            attempt.solverRunId === message.point.solverRunId &&
+            attempt.sequence >= message.point.sequence &&
+            job.run.observation?.inspection.turns === message.point.turns &&
+            message.point.turns > (job.run.recoveryPoint?.turns ?? job.resume?.point.turns ?? 0)
+          ) {
+            job.run.recoveryPoint = message.point;
+            this.persist(job.run);
+          }
+        } else if (message.type === 'progress') {
           if (message.event === 'library_continuation_started') delete job.run.artifact;
           job.run.phase = message.event;
           this.event(job.run, message.event, message.message, message.details);
@@ -821,10 +1048,21 @@ export class WebJobs {
               /* Telling the owner never changes the run. */
             }
         } else if (message.type === 'action') {
-          // Kept apart from the 200-event activity log; past the per-run limit only the count grows.
           const tally = (job.run.actions ??= { count: 0 });
-          if (tally.count >= webAgentActionLimits.perRun) tally.dropped = (tally.dropped ?? 0) + 1;
-          else {
+          if (tally.count >= webAgentActionLimits.perRun) {
+            tally.dropped = (tally.dropped ?? 0) + 1;
+            if (job.run.researchMode === 'skill') {
+              try {
+                this.storage.saveResearchTail(job.owner, job.run.id, {
+                  ...message.action,
+                  sequence: tally.count + tally.dropped,
+                  at: new Date().toISOString(),
+                });
+              } catch {
+                tally.partial = true;
+              }
+            }
+          } else {
             const sequence = tally.count + 1;
             this.storage.saveAction(job.owner, job.run.id, {
               ...message.action,
@@ -858,7 +1096,7 @@ export class WebJobs {
           job.run.updatedAt = new Date().toISOString();
           this.persist(job.run);
         } else if (message.type === 'error') {
-          job.run.error = message.message;
+          job.run.error = '运行未能完成，请检查运行环境和存储服务。';
           job.run.failure = message.failure ?? { kind: 'environment' };
           job.run.updatedAt = new Date().toISOString();
           this.persist(job.run);
@@ -878,6 +1116,7 @@ export class WebJobs {
           id: job.run.id,
           input: job.input,
           provider: job.provider,
+          ...(job.resume ? { resume: job.resume } : {}),
           ...(job.researchConfiguration ? { researchConfiguration: job.researchConfiguration } : {}),
           ...(job.formalization ? { formalization: job.formalization } : {}),
           ...(job.compiledFormalization ? { compiledFormalization: job.compiledFormalization } : {}),
@@ -915,8 +1154,8 @@ export class WebJobs {
         job.run.status = 'error';
         job.run.phase = 'error';
         const failure = messageError ?? error;
-        job.run.error = clean(failure instanceof Error ? failure.message : '运行失败。', key);
-        job.run.failure ??= { kind: 'environment' };
+        job.run.error ??= '运行未能完成，请检查运行环境和存储服务。';
+        job.run.failure ??= classifyWebError(failure);
         try {
           this.event(job.run, 'error', job.run.error);
         } catch {
@@ -924,11 +1163,30 @@ export class WebJobs {
         }
       }
     } finally {
+      if (
+        !this.closing &&
+        this.runner.analyzeFailure &&
+        key &&
+        this.jobs.get(job.run.id) === job &&
+        job.run.autoRecap === true &&
+        !job.run.recapAnalysis &&
+        eligibleForRecap(job.run)
+      ) {
+        if (this.reviews.size < this.config.queueLimit + this.config.concurrency) {
+          job.run.recapAnalysis = { status: 'pending' };
+          this.reviews.set(job, { key, provider: job.provider, controller: new AbortController(), started: false });
+        } else job.run.recapAnalysis = { status: 'failed', reason: 'queue' };
+      }
       job.input.apiKey = '';
       delete job.continuation;
       delete job.formalization;
       delete job.compiledFormalization;
       job.run.finishedAt ??= new Date().toISOString();
+      if (terminal(job.run) && !interruptedProof(job.run)) {
+        delete job.run.recoveryPoint;
+        if (!['math_model_turn_failed', 'math_model_turn_unconfirmed'].includes(job.run.failure?.reason ?? ''))
+          void this.runner.discardRecovery?.(job.run.id).catch(() => {});
+      }
       try {
         this.persist(job.run);
       } catch (error) {

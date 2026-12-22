@@ -10,6 +10,8 @@ import {
 } from '../apps/web/presentation';
 import { parseWebFailure, type WebRun } from '../apps/web/shared';
 import { webIncompleteReason } from '../apps/web/worker';
+import { summarizeReport } from '../apps/web/report';
+import { proofRecap } from '../apps/web/researchRecap';
 
 const run = (changes: Partial<WebRun> = {}): WebRun => ({
   id: 'run',
@@ -33,6 +35,53 @@ const run = (changes: Partial<WebRun> = {}): WebRun => ({
 });
 
 describe('web failure classification from solver results', () => {
+  it('distinguishes an early stop from an exhausted clock', () => {
+    const value = run({
+      failure: { kind: 'time_limit' },
+      result: {
+        status: 'limit_reached',
+        proof: '',
+        report: {
+          failureReport: { stop: 'tail', declarations: [] },
+        },
+      },
+    });
+    expect(resultDescription(value)).toContain('提前结束');
+    expect(stoppedLabel(value)).not.toContain('时间用完');
+  });
+  it('keeps diagnostic details out of the mathematical recap and omits unrecorded fields', () => {
+    const value = run({
+      result: {
+        status: 'incomplete',
+        proof: '',
+        report: {
+          stopReason: 'math_turn_limit_reached',
+          solver_ready_receipt_valid: false,
+          failureReport: {
+            stop: 'turns',
+            declarations: [],
+            saved: { commit: 'a'.repeat(40), holes: 1 },
+            lastCheck: { commit: 'b'.repeat(40), outcome: 'failed', occurrences: 2 },
+            researcher: { blocker: '缺少非负性条件', next: '先证明非负性' },
+          },
+        },
+      },
+    });
+    expect(summarizeReport(value).checks).toEqual([]);
+    const detail = resultDescription(value);
+    expect(detail).not.toMatch(/sorry|整题检查|bbbbbbbbbbbb|Lean 错误/u);
+    expect(proofRecap(value).map(row => row.label)).toEqual(['数学卡点', '下一步建议']);
+    expect(detail).toContain('缺少非负性条件');
+    expect(detail).toContain('先证明非负性');
+    value.result!.report.researchRecap = {
+      progress: '已完成基例',
+      attempts: '试过归纳',
+      blocker: '缺少界',
+      next: '证明界',
+    };
+    expect(proofRecap(value).map(row => row.text)).toEqual(['已完成基例', '试过归纳', '缺少界', '证明界']);
+    expect(proofRecap({ ...value, status: 'running' })).toEqual([]);
+  });
   it('names the provider failure that stopped every Agent, preferring credentials over its symptoms', () => {
     expect(
       classifyWebResult({
@@ -81,6 +130,18 @@ describe('web failure classification from solver results', () => {
     expect(classifyWebError(new Error('ENOSPC: no space left on device'))).toEqual({ kind: 'environment' });
   });
 
+  it.each(['math_model_turn_failed', 'math_model_turn_unconfirmed'])(
+    'explains %s without inviting a replay',
+    reason => {
+      const failure = classifyWebResult({ status: 'runtime_error', reason, workers: [{ error: 'private /home/key' }] });
+      expect(failure).toEqual({ kind: 'protocol', reason });
+      const guide = failureGuide(run({ status: 'error', failure }));
+      expect(guide?.detail).toContain(reason);
+      expect(guide?.detail).toContain(reason.endsWith('unconfirmed') ? '不要重复提交' : '没有可用恢复点');
+      expect(guide?.actions.map(action => action.id)).not.toContain('retry');
+    },
+  );
+
   it('accepts only the worker-produced shape', () => {
     expect(parseWebFailure({ kind: 'network', reason: 'math_model_request_timeout' })).toEqual({
       kind: 'network',
@@ -95,6 +156,23 @@ describe('web failure classification from solver results', () => {
       { kind: 'network', extra: 1 },
     ])
       expect(parseWebFailure(value)).toBeUndefined();
+  });
+
+  it('distinguishes structured local write failures from quoted upstream text', () => {
+    for (const code of ['ENOSPC', 'EDQUOT', 'EROFS', 'EIO', 'EACCES']) {
+      const error = Object.assign(new Error('/work/private/key sk-test HTTP 401'), { syscall: 'write', code });
+      const reason = ['ENOSPC', 'EDQUOT'].includes(code) ? 'math_workspace_full' : 'math_persistence_failed';
+      const failure = { kind: 'environment' as const, reason };
+      expect(classifyWebError(error)).toEqual(failure);
+      expect(classifyWebResult({ status: 'runtime_error', reason })).toEqual(failure);
+      expect(failureGuide(run({ status: 'error', failure }))?.detail).toContain(
+        code === 'EDQUOT' || code === 'ENOSPC' ? '容量' : '写入权限',
+      );
+    }
+    expect(classifyWebError(new Error('upstream quoted ENOSPC /work/private/key sk-test'))).toEqual({
+      kind: 'environment',
+    });
+    expect(classifyWebError(new Error('math_model_request_timeout')).kind).toBe('network');
   });
 
   it('names why an unfinished search stopped from the solver counters and the request limits', () => {

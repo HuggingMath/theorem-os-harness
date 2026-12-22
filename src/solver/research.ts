@@ -3,13 +3,14 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { VerificationCheckpointError } from './verificationCheckpoint';
+import { pendingLeadGuidance } from './humanGuidance';
 import type { MathAgentFailureDiagnostic, MathAgentSession } from '../runtime/agentSession';
 import { safeFailureDiagnostic } from '../runtime/failureDiagnostic';
 import { confirmHarnessProcessStopped } from '../runtime/harnessProcess';
 import { VerifierFailureError, verifierFailureDiagnostic } from './verifierFailure';
 import { readMathBuildManifest } from '../math/mathBuildManifest';
 import { MathGitError } from '../math/mathGit';
-import { canonicalMathJson, mathDigest, writeMathJsonDurable } from '../math/mathRuntimeIo';
+import { canonicalMathJson, mathDigest, mathStorageFailure, writeMathJsonDurable } from '../math/mathRuntimeIo';
 import { PANTOGRAPH_MANIFEST_ENV } from '../math/pantographSession';
 import type { SolverRunState } from './archive';
 import { commitSolverSources, committedSource, git, pinSolverResearchSkill } from './problem';
@@ -25,6 +26,7 @@ import {
 } from './planApproval';
 import { LeanEnvironmentHealthCheckError } from '../runtime/leanHealthCheck';
 import { rememberSolverFailure, solverSourceFeedback } from './feedback';
+import { describeProofCheck } from './failureEvidence';
 import type { RuntimeSolverModules } from './modules/runtime';
 import { solverProofIsCurrent, type ProofCheck } from './modules/evidence';
 import { finalizeResearchDispatch, type ContextBundle } from './modules/context';
@@ -38,7 +40,7 @@ import {
   researchFailureDetail,
   researchFailureReason,
 } from './modules/search';
-import { buildTokenBudget, initializeUsageAccounting, modelDispatchAllowed } from './usageBudget';
+import { buildTokenBudget, initializeUsageAccounting, modelDispatchAllowed, settledModelRequests } from './usageBudget';
 import { driveResearch, type DispatchOutcome, type SettlementOutcome } from './researchLoop';
 import { ResearchUsage } from './researchUsage';
 import { inspectKnowledgeUses, type KnowledgeUse } from './knowledgeUsage';
@@ -111,6 +113,8 @@ export async function runResearchLead(input: {
   executionBudget?: { remainingMs(): number; setWaiting(waiting: boolean): void };
   softSlice?: SoftSliceSettings;
   onTailStop?: () => void;
+  settled?: () => Promise<void>;
+  beforeDispatch?: () => void;
   save: () => void;
   emit: (event: string, details?: Record<string, unknown>) => void;
 }): Promise<{ worktree: string; check: ProofCheck } | undefined> {
@@ -123,6 +127,7 @@ export async function runResearchLead(input: {
   const worker = { id: workerId, role: 'lead' as const, worktree, ownedFiles: problem.ownedFiles };
   assertActiveResearchState(state);
   assertProofWriterStopped(state);
+  if (state.error === 'math_model_turn_unconfirmed') throw new Error(state.error);
   const skillMode = state.researchMode === 'skill';
   const fullSkillWorkflow = skillMode && state.researchSkillWorkflow === 'full';
   const sessionSkill = state.compactSoloResearch ? undefined : access.researchSkill;
@@ -626,12 +631,18 @@ export async function runResearchLead(input: {
       return dispatchAllowed() ? 'ready' : 'stopped';
     };
     const retryFailedTurn = async (error?: string, diagnostic?: MathAgentFailureDiagnostic): Promise<void> => {
+      const requests = state.requestUsageAccounting;
+      const reason = researchFailureReason(error, diagnostic);
+      const uncertain =
+        (recoverableResearchFailure(reason) || (input.settled && reason === 'math_model_turn_failed')) &&
+        (requests ? !settledModelRequests(requests) : input.settled && state.usageAccounting?.incomplete);
       state.lastFailure = {
         at: Date.now(),
-        reason: researchFailureReason(error, diagnostic),
+        reason: uncertain ? 'math_model_turn_unconfirmed' : reason,
         ...(diagnostic ? { diagnostic: safeFailureDiagnostic(diagnostic) } : {}),
       };
       save();
+      if (uncertain) throw new Error(state.lastFailure.reason);
       if (!dispatchAllowed()) return;
       if (researchFailureReason(error) === 'math_model_context_window_exceeded') {
         const overflow = (state.contextOverflow ??= { maxOptionalContextBytes: 0, failedFreshContextDigests: [] });
@@ -652,7 +663,11 @@ export async function runResearchLead(input: {
       if (!retry) {
         const previous = state.recovery?.phase !== 'recovered' ? state.recovery : undefined;
         const cooldown = retries >= 3 ? planResearchCooldown(error, previous?.cycles ?? 0, budget()) : undefined;
-        if (!cooldown) throw new Error(researchFailureReason(error));
+        if (!cooldown) {
+          if (reason === 'math_model_turn_failed' && !session && !state.writerProcess && !signal.aborted)
+            await input.settled?.();
+          throw new Error(reason);
+        }
         await rotateSession('request');
         const now = Date.now();
         state.recovery = {
@@ -769,6 +784,7 @@ export async function runResearchLead(input: {
         input.proofTimeoutMs,
       ));
       state.failures = rememberSolverFailure(check, previousFailures);
+      state.lastProofDiagnostic = describeProofCheck(state);
       const reused = check === lastCheck || check.verification === lastCheck?.verification;
       emit('proof_checked', {
         passed: check.passed,
@@ -914,7 +930,16 @@ export async function runResearchLead(input: {
         state.threadId && state.contextCheckpoint?.threadId === state.threadId && !currentCheckpointNotesDigest()
           ? contextCheckpointInstruction
           : undefined;
-      Object.assign(currentContext, finalizeResearchDispatch(currentContext, { continuation, checkpointInstruction }));
+      const guidance =
+        skillMode && mayStartProofWork() ? pendingLeadGuidance(path.dirname(worktree), state.runId) : undefined;
+      Object.assign(
+        currentContext,
+        finalizeResearchDispatch(currentContext, {
+          continuation,
+          checkpointInstruction,
+          leadGuidance: guidance?.sections,
+        }),
+      );
       if (nativePlanReview && !deliveredApprovedPlan) {
         const approval = state.cooperation?.planApproval;
         currentContext.message =
@@ -969,6 +994,7 @@ export async function runResearchLead(input: {
             emit,
           });
           checkpoint = activeCheckpoint = turnCheckpoint;
+          const acknowledge = guidance?.prepare(currentContext.manifest?.included ?? []);
           candidate = await modules.M1.execute(
             problem,
             currentContext,
@@ -978,6 +1004,7 @@ export async function runResearchLead(input: {
             signal,
             turnId => {
               usage.turnStarted(turnId);
+              acknowledge?.();
               if (nativePlanReview && mayStartProofWork()) deliveredApprovedPlan = true;
               dispatched =
                 responsibility === undefined ? undefined : { responsibility, threadId: turnSession.threadId };
@@ -1036,11 +1063,15 @@ export async function runResearchLead(input: {
         (candidate.status !== 'failed' && currentCheckpointNotesDigest()
           ? 'math_context_scheduling_checkpoint'
           : undefined);
-      if (reason) candidate = { ...candidate, status: 'checkpoint' };
+      const pendingFailure =
+        candidate.status === 'failed' &&
+        state.requestUsageAccounting &&
+        !settledModelRequests(state.requestUsageAccounting);
+      if (reason && !pendingFailure) candidate = { ...candidate, status: 'checkpoint' };
       const lastInputTokens = session?.lastInputTokens;
       sessionHasHistory = true;
-      const diagnostic = safeFailureDiagnostic(session?.lastFailureDiagnostic);
-      const turnError = executionError ?? failureDetail(session?.lastError, undefined, diagnostic);
+      const diagnostic = safeFailureDiagnostic(turnSession.lastFailureDiagnostic);
+      const turnError = executionError ?? failureDetail(turnSession.lastError, undefined, diagnostic);
       if (!mayStartProofWork()) {
         // The planner's response never becomes a proof candidate. Stop its process before
         // pausing the execution clock and wait in the host, outside any model turn.
@@ -1136,7 +1167,11 @@ export async function runResearchLead(input: {
         });
       }
       if (turn === 'failed')
-        emit('turn_failed', { reason: researchFailureReason(turnError), ...(diagnostic ? { diagnostic } : {}) });
+        emit('turn_failed', {
+          turn: state.turns,
+          reason: researchFailureReason(turnError),
+          ...(diagnostic ? { diagnostic } : {}),
+        });
       const sourceError = sourceFeedback();
       if (sourceError) {
         consecutiveNoOpResearchTurns = 0;
@@ -1233,6 +1268,11 @@ export async function runResearchLead(input: {
       await driveResearch(async step => {
         switch (step) {
           case 'poll':
+            if (input.settled && !session && state.turns && !state.writerProcess && !signal.aborted) {
+              updateUsage();
+              save();
+              await input.settled();
+            }
             return { after: 'poll', aborted: signal.aborted, review: Boolean(nativePlanReview) };
           case 'approve':
             return {
@@ -1276,6 +1316,17 @@ export async function runResearchLead(input: {
             return { after: 'admit', tokens, turns, time: remainingMs > 0 };
           }
           case 'dispatch': {
+            try {
+              input.beforeDispatch?.();
+            } catch (error) {
+              if (session && error instanceof Error && error.message === 'math_workspace_full') {
+                await stopWriter(session);
+                updateUsage();
+                save();
+                await input.settled?.();
+              }
+              throw error;
+            }
             const result = await dispatchTurn();
             if (typeof result !== 'string') dispatchedTurn = result;
             return { after: 'dispatch', outcome: typeof result === 'string' ? result : 'candidate' };
@@ -1297,7 +1348,7 @@ export async function runResearchLead(input: {
           emit('worker_checkpoint', { reason: error.message, key: error.checkpoint.key });
         else if (error instanceof LibraryInstallationRequested) emit('worker_checkpoint', { reason: error.message });
         else {
-          state.error = error instanceof Error ? error.message : 'math_worker_failed';
+          state.error = mathStorageFailure(error) ?? (error instanceof Error ? error.message : 'math_worker_failed');
           const verification =
             verifierFailureDiagnostic(error) ??
             (state.error === 'math_verifier_unavailable'
@@ -1328,6 +1379,8 @@ export async function runResearchLead(input: {
       unreserveTurn();
       updateUsage();
       save();
+      if (liveDraft && !session && !state.writerProcess && !cleanupFailure && !signal.aborted && !winner)
+        await input.settled?.();
     }
     input.signal.throwIfAborted();
     // Quarantine is the actionable failure even if ordinary session cleanup also failed.

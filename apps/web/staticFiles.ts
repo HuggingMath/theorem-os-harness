@@ -108,6 +108,56 @@ export function sendStatic(
   response.end(request.method === 'HEAD' ? undefined : body);
 }
 
+function communityPage(file: string, relative: string, queryString: string) {
+  const params = new URLSearchParams(queryString);
+  const problem = readHuggingMathProblem(params);
+  const lang = params.get('lang');
+  const kept = new URLSearchParams();
+  if (problem) {
+    kept.set('communityProblem', problem.id);
+    kept.set('communityVersion', String(problem.version));
+    if (problem.leanVersion !== undefined) kept.set('communityLean', String(problem.leanVersion));
+  }
+  if (lang === 'en' || lang === 'zh') kept.set('lang', lang);
+  if (!kept.size) return;
+  // These links can be followed as soon as the HTML is painted, before the page module runs.
+  const query = `?${kept.toString().replaceAll('&', '&amp;')}`;
+  let html = entry(file, '.html')
+    .identity.toString('utf8')
+    .replace('href="guide.html" data-guide', `href="guide.html${query}" data-guide`)
+    .replace('href="./" data-workbench', `href="./${query}" data-workbench`);
+  if (relative.startsWith('login')) {
+    const english = new URLSearchParams(kept);
+    english.set('lang', 'en');
+    const englishQuery = `?${english.toString().replaceAll('&', '&amp;')}`;
+    html = html.replace(
+      / (href|data-en-href)="(terms|privacy)\.html(?:\?lang=en)?"/gu,
+      (_, attr, page) => ` ${attr}="${page}.html${attr === 'data-en-href' ? englishQuery : query}"`,
+    );
+  } else if (relative.startsWith('terms') || relative.startsWith('privacy')) {
+    html = html.replace('href="./"', `href="./${query}"`).replace('href="privacy.html"', `href="privacy.html${query}"`);
+  }
+  if (problem && relative.startsWith('login')) {
+    const lean = problem.leanVersion;
+    const target =
+      `${huggingMathOrigin}/problems/${problem.id}/` +
+      (lean === undefined ? `files?preview=statement-v${problem.version}#preview` : `formalizations/${lean}`);
+    const label =
+      lang === 'en' || relative.includes('.en.')
+        ? lean === undefined
+          ? 'Back to Statement'
+          : 'Back to Lean revision'
+        : lean === undefined
+          ? '返回题面'
+          : '返回 Lean 修订';
+    html = html.replace(
+      /href="https:\/\/huggingmath\.com\/" data-community-return>[^<]*/u,
+      `href="${target}" data-community-return>${label} v${lean ?? problem.version}`,
+    );
+  }
+  return html;
+}
+
 export function createStaticResponder(root: string) {
   return (request: http.IncomingMessage, response: http.ServerResponse, relative: string) => {
     const file = path.resolve(root, relative);
@@ -139,43 +189,13 @@ export function createStaticResponder(root: string) {
     const contentType = allowed[extension] || archiveType;
     if (!contentType) return '文件不存在。';
     if (/^(?:login|guide|terms|privacy)(?:\.en)?\.html$/u.test(relative) && request.url?.includes('?')) {
-      const params = new URLSearchParams(request.url.slice(request.url.indexOf('?') + 1));
-      const problem = readHuggingMathProblem(params);
-      const lang = params.get('lang');
-      const kept = new URLSearchParams();
-      if (problem) {
-        kept.set('communityProblem', problem.id);
-        kept.set('communityVersion', String(problem.version));
-        if (problem.leanVersion !== undefined) kept.set('communityLean', String(problem.leanVersion));
-      }
-      if (lang === 'en' || lang === 'zh') kept.set('lang', lang);
-      if (kept.size) {
-        // These links can be followed as soon as the HTML is painted, before the page module runs.
-        const query = `?${kept.toString().replaceAll('&', '&amp;')}`;
-        let html = entry(file, extension).identity.toString('utf8')
-          .replace('href="guide.html" data-guide', `href="guide.html${query}" data-guide`)
-          .replace('href="./" data-workbench', `href="./${query}" data-workbench`);
-        if (relative.startsWith('login')) {
-          const english = new URLSearchParams(kept);
-          english.set('lang', 'en');
-          const englishQuery = `?${english.toString().replaceAll('&', '&amp;')}`;
-          html = html.replace(/ (href|data-en-href)="(terms|privacy)\.html(?:\?lang=en)?"/gu,
-            (_, attr, page) => ` ${attr}="${page}.html${attr === 'data-en-href' ? englishQuery : query}"`);
-        } else if (relative.startsWith('terms') || relative.startsWith('privacy')) {
-          html = html.replace('href="./"', `href="./${query}"`)
-            .replace('href="privacy.html"', `href="privacy.html${query}"`);
-        }
-        if (problem && relative.startsWith('login')) {
-          const lean = problem.leanVersion;
-          const target = `${huggingMathOrigin}/problems/${problem.id}/` + (lean === undefined
-            ? `files?preview=statement-v${problem.version}#preview` : `formalizations/${lean}`);
-          const label = relative.includes('.en.')
-            ? (lean === undefined ? 'Back to Statement' : 'Back to Lean revision')
-            : (lean === undefined ? '返回题面' : '返回 Lean 修订');
-          html = html.replace(/href="https:\/\/huggingmath\.com\/" data-community-return>[^<]*/u,
-            `href="${target}" data-community-return>${label} v${lean ?? problem.version}`);
-        }
-        response.writeHead(200, { 'Content-Type': contentType, 'Content-Length': Buffer.byteLength(html), 'Cache-Control': 'private, no-store' });
+      const html = communityPage(file, relative, request.url.slice(request.url.indexOf('?') + 1));
+      if (html !== undefined) {
+        response.writeHead(200, {
+          'Content-Type': contentType,
+          'Content-Length': Buffer.byteLength(html),
+          'Cache-Control': 'private, no-store',
+        });
         response.end(request.method === 'HEAD' ? undefined : html);
         return;
       }

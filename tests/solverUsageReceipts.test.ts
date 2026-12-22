@@ -246,11 +246,13 @@ describe('usage attribution at task boundaries', () => {
     const { state, research, callbacks } = researchFixture('upstream-requests');
     research.begin('first');
     const first = callbacks.requestGate!({ requestId: 'first-request' });
+    expect(callbacks.requestGate!({ requestId: 'first-request' }).allowed).toBe(false);
     research.finish(false);
     research.begin('second');
     if (!first.allowed) throw new Error('request rejected');
     first.settle({ complete: true, usage });
     first.settle({ complete: true, usage });
+    expect(callbacks.requestGate!({ requestId: 'first-request' }).allowed).toBe(false);
     const second = callbacks.requestGate!({ requestId: 'second-request' });
     if (!second.allowed) throw new Error('request rejected');
     second.settle({ complete: true, usage });

@@ -25,24 +25,44 @@ function inspectService(docker: Docker, service: string, root: string, ids: stri
   const [id, mounts] = docker(['inspect', '--format', '{{.Id}}\t{{json .Mounts}}', service]).trim().split('\t');
   if (!/^[0-9a-f]{64}$/u.test(id)) throw new Error('unknown_service');
   const mount = (JSON.parse(mounts) as Mount[]).find(m => m.Destination === root);
-  if (!mount || !['volume', 'bind'].includes(mount.Type) || !path.posix.isAbsolute(mount.Source) ||
-      mount.Source === '/' || (JSON.parse(mounts) as Mount[]).some(m => m.Destination.startsWith(root + '/')))
+  if (
+    !mount ||
+    !['volume', 'bind'].includes(mount.Type) ||
+    !path.posix.isAbsolute(mount.Source) ||
+    mount.Source === '/' ||
+    (JSON.parse(mounts) as Mount[]).some(m => m.Destination.startsWith(root + '/'))
+  )
     throw new Error('unknown_data_mount');
   const attachments = new Set<string>();
   for (const line of docker(['top', id, '-eo', 'pid,comm,args']).split('\n')) {
     const [pid, command, binary, action, attach, interactive, worker, ...extra] = line.trim().split(/\s+/u);
-    if (/^\d+$/u.test(pid) && command === 'docker' && path.posix.basename(binary || '') === 'docker' &&
-        action === 'start' && attach === '--attach' && interactive === '--interactive' && worker && !extra.length)
+    if (
+      /^\d+$/u.test(pid) &&
+      command === 'docker' &&
+      path.posix.basename(binary || '') === 'docker' &&
+      action === 'start' &&
+      attach === '--attach' &&
+      interactive === '--interactive' &&
+      worker &&
+      !extra.length
+    )
       attachments.add(worker);
   }
-  const records = JSON.parse(docker(['exec', id, 'bun', '-e', runRecords, JSON.stringify([root, ids])])) as Record<string, string>;
+  const records = JSON.parse(docker(['exec', id, 'bun', '-e', runRecords, JSON.stringify([root, ids])])) as Record<
+    string,
+    string
+  >;
   if (!records || typeof records !== 'object' || Array.isArray(records)) throw new Error('unknown_run_records');
   return { id, source: path.posix.normalize(mount.Source), attachments, records };
 }
 
 /** Unlabelled research workers only. Any failed inspection leaves all candidates counted. */
 export function foreignLegacyResearchWorkers(
-  docker: Docker, root: string, service: string, peers: string[], workers: Map<string, string>,
+  docker: Docker,
+  root: string,
+  service: string,
+  peers: string[],
+  workers: Map<string, string>,
 ): Set<string> {
   const foreign = new Set<string>();
   if (!workers.size || !peers.length) return foreign;
@@ -57,7 +77,12 @@ export function foreignLegacyResearchWorkers(
       if (claims.length !== 1) continue;
       const [peer] = claims;
       if (peer.id === local.id || !peer.attachments.has(name) || peer.records[run] !== 'running') continue;
-      if (peer.source === local.source || peer.source.startsWith(local.source + '/') || local.source.startsWith(peer.source + '/')) continue;
+      if (
+        peer.source === local.source ||
+        peer.source.startsWith(local.source + '/') ||
+        local.source.startsWith(peer.source + '/')
+      )
+        continue;
       if (docker(['inspect', '--format', '{{.Id}}', name]).trim() === containerId) foreign.add(name);
     }
     return foreign;

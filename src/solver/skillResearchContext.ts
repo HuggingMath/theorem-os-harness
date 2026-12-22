@@ -275,6 +275,7 @@ export function buildSkillResearchContext(
           ? [{ id: 'checkpoint', kind: 'checkpoint' as const, text: options.checkpointInstruction }]
           : []),
       ],
+      optional: options.leadGuidance,
       maxContextBytes: access.maxContextBytes,
       maxOptionalContextBytes: access.maxOptionalContextBytes,
       inlineManifest: false,
@@ -287,7 +288,7 @@ export function buildSkillResearchContext(
     continuationMessage: continued.message,
     continuationManifest: continued.manifest,
     compileDispatch: options =>
-      options.checkpointInstruction || access.executionLimits
+      options.checkpointInstruction || options.leadGuidance || access.executionLimits
         ? compile(options)
         : options.continuation
           ? continued

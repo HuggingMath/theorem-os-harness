@@ -493,6 +493,92 @@ describe('real collaboration HTTP and job boundaries without model calls', () =>
     await tick();
   });
 
+  it('delivers owner-only skill advice once per ID and reconciles receipts after a lost response', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-lead-advice-'));
+    roots.push(root);
+    const runner = new FixtureRunner();
+    const reservation = net.createServer();
+    await new Promise<void>(resolve => reservation.listen(0, '127.0.0.1', resolve));
+    const port = (reservation.address() as net.AddressInfo).port;
+    await new Promise<void>(resolve => reservation.close(() => resolve()));
+    const base = `http://127.0.0.1:${port}`;
+    const service = createWebService(
+      { ...readWebConfig({ THEOREMOS_WEB_PORT: String(port), THEOREMOS_WEB_PUBLIC_URL: base }), staticRoot: root },
+      runner,
+    );
+    closing.push(() => service.close());
+    await new Promise<void>(resolve => service.server.listen(port, '127.0.0.1', resolve));
+    const client = async () => {
+      const session = await fetch(base + '/api/session');
+      const cookie = session.headers.get('set-cookie')!.split(';')[0]!;
+      const csrf = (await session.json()).csrfToken;
+      return {
+        owner: cookie.slice('theoremos_session='.length),
+        request: (route: string, body?: unknown) =>
+          fetch(base + route, {
+            method: body ? 'POST' : 'GET',
+            headers: { Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' },
+            body: body ? JSON.stringify(body) : undefined,
+          }),
+      };
+    };
+    const { request, owner } = await client();
+    const run = service.jobs.create(owner, { ...input(), ...webAgentTeamPreset() }, provider);
+    await tick();
+    const prefix = '/api/runs/' + run.id;
+    const route = prefix + '/lead-guidance';
+    const frame = approvalObservation(run.id);
+    delete frame.inspection.planApproval;
+    frame.inspection.tasks = [];
+    frame.plan = null;
+    const note = { id: 'from-node', solverRunId: frame.solverRunId, text: 'Verify this branch.' };
+    const other = await client();
+    expect((await other.request(route, note)).status).toBe(404);
+    expect((await request(route, note)).status).toBe(409);
+    runner.calls[0]!.send({ type: 'observation', observation: frame });
+    expect((await request(route, { ...note, solverRunId: 'stale' })).status).toBe(409);
+    expect((await request(route, { ...note, text: ' ' })).status).toBe(400);
+    expect((await request(route, { ...note, recipient: { kind: 'worker' } })).status).toBe(400);
+    expect(runner.commands).toHaveLength(0);
+    runner.failCommands = true;
+    const receipts = await Promise.all([request(route, note), request(route, note)]);
+    for (const response of receipts)
+      expect(await response.json()).toMatchObject({ receipt: { id: note.id, status: 'unknown' } });
+    expect(runner.commands).toMatchObject([
+      {
+        type: 'lead-guidance',
+        guidance: {
+          ...note,
+          observationRef: { sequence: frame.sequence, stateDigest: frame.snapshot.stateDigest },
+        },
+      },
+    ]);
+    expect((await request(route, { ...note, text: 'Different content.' })).status).toBe(409);
+    const updatedAt = new Date().toISOString();
+    const guidance = {
+      id: note.id,
+      recipient: { kind: 'lead' as const },
+      text: note.text,
+      observationRef: { sequence: frame.sequence, stateDigest: frame.snapshot.stateDigest },
+      status: 'delivered' as const,
+      deliveredTo: ['lead'],
+      updatedAt,
+      createdAt: updatedAt,
+    };
+    runner.calls[0]!.send({ type: 'observation', observation: { ...frame, sequence: 2, guidance: [guidance] } });
+    expect(await (await request(route, note)).json()).toMatchObject({ receipt: { status: 'delivered', guidance } });
+    expect(await (await request(prefix + '/commands/' + note.id)).json()).toMatchObject({
+      receipt: { status: 'delivered' },
+    });
+    expect(await (await request(prefix + '/guidance/' + note.id)).json()).toEqual({ guidance });
+    expect((await other.request(prefix + '/guidance/' + note.id)).status).toBe(404);
+    expect(runner.commands).toHaveLength(1);
+    expect(run.events.some(event => event.type === 'plan_approval_queued')).toBe(false);
+    runner.calls[0]!.finish();
+    await tick();
+    expect((await request(route, { ...note, id: 'too-late' })).status).toBe(409);
+  });
+
   it('resolves command GET receipts from observed host outcomes without resending uncertain writes', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-command-receipt-http-'));
     roots.push(root);
@@ -1070,7 +1156,8 @@ describe('real collaboration HTTP and job boundaries without model calls', () =>
     expect(isAcceptedRun(current.runs[0])).toBe(false);
     runner.calls[0].send({ type: 'error', message: 'Fixture error received while worker cleanup is pending' });
     current = await changed(alice.cookie, current.etag);
-    expect(current.runs[0].error).toBe('Fixture error received while worker cleanup is pending');
+    expect(current.runs[0].error).toBe('运行未能完成，请检查运行环境和存储服务。');
+    expect(current.runs[0].error).not.toContain('Fixture error received while worker cleanup is pending');
     expect(current.runs[0].result).toEqual(result);
     expect(current.runs[0].status).toBe('running');
     expect(current.runs[0].finishedAt).toBeUndefined();

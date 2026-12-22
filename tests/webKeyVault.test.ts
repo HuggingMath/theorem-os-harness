@@ -208,10 +208,17 @@ describe('saving a key to the account', () => {
     expect((await request(`/api/auth/keys/${first}`, alice, { apiKey: aliceKey }, 'PUT')).status).toBe(200);
     expect((await add(alice, alternate)).status).toBe(200);
     const generation = (await (await request('/api/formalizations', alice)).json()).generation;
-    expect(generation.providers).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: first, custom: true, key: 'saved', keyUrl: 'https://platform.openai.com/api-keys' }),
-      expect.objectContaining({ id: second, custom: true, key: 'required' }),
-    ]));
+    expect(generation.providers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: first,
+          custom: true,
+          key: 'saved',
+          keyUrl: 'https://platform.openai.com/api-keys',
+        }),
+        expect.objectContaining({ id: second, custom: true, key: 'required' }),
+      ]),
+    );
     expect(await (await request('/api/session', bob)).text()).not.toContain(first);
     expect((await request('/api/runs', bob, input('', { providerId: first }))).ok).toBe(false);
     expect((await add(bob, official)).status).toBe(200);
@@ -230,13 +237,37 @@ describe('saving a key to the account', () => {
 
   it('accepts only HTTPS provider bases and globally routable IPv4 destinations', () => {
     expect(publicProviderBase(' https://API.OpenAI.com:443/v1/ ')).toBe('https://api.openai.com/v1');
-    for (const invalid of ['http://model.example/v1', 'https://user@models.example/v1', 'https://host.docker.internal/v1',
-      'https://[::1]/v1', 'https://127.1/v1', 'https://2130706433/v1', 'https://example.org/v1?key=value',
-      'https://example.org:8443/v1', 'https://example.org/v1#fragment', 'https://example.org/v1/responses',
-      'https://example.org/v1/chat/completions', 'https://example.org/../api', 'https://example.org/%2e%2e/api'])
+    for (const invalid of [
+      'http://model.example/v1',
+      'https://user@models.example/v1',
+      'https://host.docker.internal/v1',
+      'https://[::1]/v1',
+      'https://127.1/v1',
+      'https://2130706433/v1',
+      'https://example.org/v1?key=value',
+      'https://example.org:8443/v1',
+      'https://example.org/v1#fragment',
+      'https://example.org/v1/responses',
+      'https://example.org/v1/chat/completions',
+      'https://example.org/../api',
+      'https://example.org/%2e%2e/api',
+    ])
       expect(() => publicProviderBase(invalid)).toThrow();
-    for (const blocked of ['0.0.0.0', '10.0.0.1', '100.64.0.1', '127.0.0.1', '169.254.169.254', '172.31.4.5',
-      '192.168.0.1', '192.0.2.2', '198.18.1.1', '203.0.113.6', '224.1.1.1', '::1', '::ffff:10.0.0.1'])
+    for (const blocked of [
+      '0.0.0.0',
+      '10.0.0.1',
+      '100.64.0.1',
+      '127.0.0.1',
+      '169.254.169.254',
+      '172.31.4.5',
+      '192.168.0.1',
+      '192.0.2.2',
+      '198.18.1.1',
+      '203.0.113.6',
+      '224.1.1.1',
+      '::1',
+      '::ffff:10.0.0.1',
+    ])
       expect(publicProviderAddress(blocked)).toBe(false);
     expect(publicProviderAddress('1.1.1.1')).toBe(true);
   });

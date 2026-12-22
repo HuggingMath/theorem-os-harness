@@ -182,12 +182,6 @@ export const app: Record<string, string> = {
   '已载入确认后的 Lean 原题，配置模型后即可开始证明。':
     'The confirmed Lean problem is loaded. Configure a model to start proving it.',
   '请输入密码。': 'Enter your password.',
-  '刚通过邮箱验证，可在 10 分钟内设置或重设密码。':
-    'Your email was just verified. Set or reset your password within 10 minutes.',
-  '输入当前密码和至少 8 位的新密码。忘记密码请用邮箱验证码重新登录。':
-    'Enter your current password and a new one of at least 8 characters. If you forgot it, sign in again with an email code.',
-  '请用邮箱验证码重新登录，在 10 分钟内设置至少 8 位的密码。':
-    'Sign in again with an email code, then set a password of at least 8 characters within 10 minutes.',
   修改密码: 'Change password',
   '两次输入的密码不一致。': 'The passwords do not match.',
   '密码已更新；其他设备需要重新登录': 'Password updated; other devices need to sign in again',
@@ -242,16 +236,16 @@ export const app: Record<string, string> = {
   正在提交研究: 'Submitting research',
   '连接中断，草稿可继续编辑': 'Disconnected; you can keep editing the draft',
   运行环境未就绪: 'Run environment not ready',
-  '原题里没有 sorry': 'The statement has no sorry',
-  '可以提交 · {0} 处 sorry 待证明': 'Ready to submit · sorry left to prove: {0}',
+  'Lean 未报告 sorry 警告': 'Lean reported no sorry warnings',
+  '可以提交 · {0} 条 sorry 警告': 'Ready to submit · sorry warnings: {0}',
   可以提交: 'Ready to submit',
   '请稍候，提交结果将在对话中显示。': 'Please wait; the result will appear in the conversation.',
   '环境恢复后可提交，当前草稿会保留。': 'You can submit once the environment recovers; the draft is kept.',
   '说明要证明的目标与约束。': 'Describe the goal to prove and its constraints.',
   '添加原始 Lean 题目，可打开「预览」查看。': 'Add the original Lean problem; open Preview to inspect it.',
   '补全配置后即可提交当前题目。': 'Complete the settings to submit this problem.',
-  '提交只会验收现有证明；要让 Agent 研究，把待证部分写成 sorry。':
-    'Submitting only checks the existing proof; to have the Agents work on it, write the parts to prove as sorry.',
+  '预检只检查编译。要让 Agent 研究，请把待证部分写成 sorry。':
+    'Precheck only checks compilation. Mark the parts you want the Agents to prove with sorry.',
   '发送研究任务（Enter；Shift+Enter 换行）': 'Send research task (Enter; Shift+Enter for a new line)',
   '解题时间：{0}；研究轮次：{1}。': 'Solve time: {0}; research turns: {1}.',
   '{0} 行': '{0} lines',
@@ -862,6 +856,7 @@ export const app: Record<string, string> = {
   这次: 'This run',
   打开那次运行: 'Open that run',
   '在源码中查看（第 {0} 行）': 'View in the source (line {0})',
+  经典题库: 'Classic problems',
   '所有账户共享，无需 API Key': 'Shared by all accounts; no API key needed',
   '正在连接…': 'Connecting…',
   '当前服务暂不支持自然语言解题，可切换到 Lean 输入。':

@@ -8,10 +8,18 @@ const root = '/var/lib/theorem-os';
 
 describe('attribution of legacy research workers', () => {
   it.each([
-    ['foreign', true], ['local record', false], ['local client', false], ['unknown', false],
-    ['peer record only', false], ['peer client only', false], ['inactive record', false],
-    ['shared data', false], ['nested data', false], ['multiple claims', false],
-    ['inspection failed', false], ['replaced worker', false],
+    ['foreign', true],
+    ['local record', false],
+    ['local client', false],
+    ['unknown', false],
+    ['peer record only', false],
+    ['peer client only', false],
+    ['inactive record', false],
+    ['shared data', false],
+    ['nested data', false],
+    ['multiple claims', false],
+    ['inspection failed', false],
+    ['replaced worker', false],
   ] as const)('%s', (scenario, excluded) => {
     const peers = scenario === 'multiple claims' ? ['peer', 'second'] : ['peer'];
     const containers: Record<string, string> = { local: 'a'.repeat(64), peer: 'b'.repeat(64), second: 'c'.repeat(64) };

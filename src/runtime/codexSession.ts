@@ -221,7 +221,8 @@ async function openCodexMathSession(
   const enableSharedTeam = sharedTeam && !options.readOnlyWorkspace;
   const webSharedTeam = providerId === 'web_provider' && Boolean(sharedTeam);
   const customProvider = providerId === 'web_provider' && provider?.env_key === customProviderEnvKey;
-  const useResponsesRelay = !options.readIsolation &&
+  const useResponsesRelay =
+    !options.readIsolation &&
     (customProvider || ((providerId === SUB2API_PROVIDER.id || webSharedTeam) && Boolean(options.requestGate)));
   if (sharedTeam?.requireMetering && !useResponsesRelay)
     throw new Error('math_shared_team_token_budget_requires_metered_provider');
@@ -531,6 +532,7 @@ async function openCodexMathSession(
       }
     | undefined;
   const earlyCompletions = new Map<string, Json>();
+  const terminalDiagnostics = new Map<string, MathAgentFailureDiagnostic>();
   const completedMessages = new Map<string, string>();
   let lastCompletedResponse: Readonly<{ turnId: string; text: string }> | undefined;
   let lastError: string | undefined;
@@ -723,6 +725,19 @@ async function openCodexMathSession(
       return;
     }
     if (threadId !== undefined && params.threadId !== undefined && params.threadId !== threadId) return;
+    if (method === 'error' && currentTurn && params.willRetry === false && typeof params.turnId === 'string') {
+      const owner = currentTurn.evidence.route(params.turnId);
+      if (
+        (owner === 'active' || owner === 'early') &&
+        params.error &&
+        typeof params.error === 'object' &&
+        !Array.isArray(params.error)
+      ) {
+        const diagnostic = failureDiagnostic(object(params.error));
+        if (diagnostic && terminalDiagnostics.size < 32) terminalDiagnostics.set(params.turnId, diagnostic);
+      }
+      return;
+    }
     if (compacting && method === 'turn/started') {
       const { id } = object(params.turn);
       if (typeof id === 'string' && id && !compacting.turnId) {
@@ -1235,10 +1250,10 @@ async function openCodexMathSession(
             lastFailureDiagnostic = { code: 'other', reason: 'upstream_request_failed' };
             return 'failed';
           }
-          if (finished.status === 'failed' && finished.error) {
-            const error = object(finished.error);
-            lastFailureDiagnostic = failureDiagnostic(error);
-            if (typeof error.message === 'string') lastError = error.message;
+          if (finished.status === 'failed') {
+            const error = object(finished.error ?? {});
+            lastFailureDiagnostic = failureDiagnostic(error) ?? terminalDiagnostics.get(turnId);
+            if (typeof error.message === 'string' && !error.message.startsWith('math_')) lastError = error.message;
           }
           if (finished.status === 'completed') {
             const finalItem = Array.isArray(finished.items)
@@ -1272,6 +1287,7 @@ async function openCodexMathSession(
           turn.bind();
           currentTurn = undefined;
           earlyCompletions.clear();
+          terminalDiagnostics.clear();
           outputTails.clear();
           completedMessages.clear();
           earlyActivities.clear();

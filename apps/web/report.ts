@@ -1,6 +1,7 @@
 import type { WebRun } from './shared';
 import { t } from './i18n';
 import { failureGuide, isAcceptedRun, planGated, type RecoveryAction } from './presentation';
+import { failureReport } from '../../src/solver/failureReport';
 
 export type ReportTone = 'passed' | 'failed' | 'warning' | 'muted';
 export type ReportDiagnostic = { label: string; text: string; truncated: boolean };
@@ -218,12 +219,15 @@ export function summarizeReport(run: WebRun): ReportSummary {
     finalBatch = object(finalCheck?.verification);
   const candidateTargets = targets(candidate?.results),
     evaluationTargets = targets(finalBatch?.results);
+  const progress = failureReport.safeParse(report?.failureReport).data;
   const candidatePassed =
     typeof candidate?.passed === 'boolean'
       ? candidate.passed
-      : typeof report?.solver_ready_receipt_valid === 'boolean'
-        ? report.solver_ready_receipt_valid
-        : undefined;
+      : progress && report?.solver_ready_receipt_valid === false
+        ? undefined
+        : typeof report?.solver_ready_receipt_valid === 'boolean'
+          ? report.solver_ready_receipt_valid
+          : undefined;
   const candidateStatus = text(candidate?.status),
     evaluationStatus = text(evaluator?.status);
   const method = text(evaluator?.method),

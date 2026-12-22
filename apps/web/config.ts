@@ -36,9 +36,11 @@ export type WebConfig = {
   dataRoot?: string;
   workerImage: string;
   sharedMathlibRoot?: string;
+  explanationWorkerImage?: string;
   texImage: string;
   /** The git commit the image was built from (Dockerfile ARG), reported by /healthz; absent when unknown. */
   sourceCommit?: string;
+  unlimitedJobSlots?: boolean;
   concurrency: number;
   queueLimit: number;
   sessionTtlMs: number;
@@ -275,10 +277,13 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     ...(env.THEOREMOS_WEB_DATA_ROOT ? { dataRoot: path.resolve(env.THEOREMOS_WEB_DATA_ROOT) } : {}),
     sharedMathlibRoot: env.THEOREMOS_WEB_SHARED_MATHLIB_ROOT || undefined,
     workerImage: env.THEOREMOS_WEB_WORKER_IMAGE || 'theorem-os-worker:local',
+    explanationWorkerImage: env.THEOREMOS_WEB_EXPLANATION_WORKER_IMAGE?.trim() || undefined,
     texImage: env.THEOREMOS_WEB_TEX_IMAGE || 'theorem-os-tex:local',
     ...(/^[0-9a-f]{7,40}$/u.test(env.THEOREMOS_SOURCE_COMMIT ?? '')
       ? { sourceCommit: env.THEOREMOS_SOURCE_COMMIT }
       : {}),
+    unlimitedJobSlots:
+      integer(env.THEOREMOS_WEB_UNLIMITED_JOB_SLOTS, 0, 0, 1, 'THEOREMOS_WEB_UNLIMITED_JOB_SLOTS') === 1,
     concurrency: integer(env.THEOREMOS_WEB_CONCURRENCY, 1, 1, 8),
     queueLimit: integer(env.THEOREMOS_WEB_QUEUE_LIMIT, 8, 1, 32),
     sessionTtlMs:
@@ -313,14 +318,15 @@ export const webDefaults = Object.freeze({
   coordination: 'cooperative' as const,
 });
 /**
- * Proof explanations (docs/informalization.md) run one at a time on the sub2api gateway. The reference is the measured
+ * Proof explanations (docs/informalization.md) default to one at a time on the sub2api gateway. The reference is the measured
  * Mathlib smoke run of 2026-10-29: 14 declarations, about 4.5 hours and 10.75 million provider tokens.
  */
 export const webExplanationLimits = Object.freeze({
+  effort: 'low' as const,
   maxRunSeconds: 0,
   maxTotalTokens: 0,
   maxRoundsPerBatch: 0,
-  auditors: 2,
+  auditors: 1,
   concurrency: 1,
   queueLimit: 4,
   perOwner: 2,

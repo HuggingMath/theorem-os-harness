@@ -20,7 +20,12 @@ import {
 } from '../../src/solver/inspection';
 import { queuePlanApproval } from '../../src/solver/humanEdit';
 import { planApprovalInputSchema } from '../../src/solver/planApproval';
-import { readHumanGuidance } from '../../src/solver/humanGuidance';
+import {
+  leadGuidanceCommandSchema,
+  queueLeadGuidance,
+  readHumanGuidance,
+  readLeadGuidance,
+} from '../../src/solver/humanGuidance';
 import { taskVersion, type TaskRecord } from '../../src/solver/tasks';
 import {
   allowedKnowledgeFile,
@@ -494,7 +499,14 @@ export function createWebWorkerBridge(options: {
           plan,
           ...projection,
           declarations,
-          guidance: readHumanGuidance(stateFile, state.runId),
+          guidance: [
+            ...readHumanGuidance(stateFile, state.runId),
+            ...readLeadGuidance(path.dirname(stateFile), state.runId).map(record =>
+              record.status === 'queued' && (state.phase === 'finished' || state.phase === 'evaluating')
+                ? { ...record, status: 'failed' as const, reason: '本轮求解已结束，未送达 Lead。' }
+                : record,
+            ),
+          ],
           deliveries: state.cooperation?.deliveries ?? [],
           history,
         };
@@ -606,6 +618,7 @@ export function createWebWorkerBridge(options: {
 }
 
 const commandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('lead-guidance'), guidance: leadGuidanceCommandSchema }).strict(),
   z.object({ type: z.literal('plan-approval'), approval: planApprovalInputSchema }).strict(),
   z.object({ type: z.literal('capture') }).strict(),
 ]);
@@ -623,6 +636,7 @@ export async function handleWebWorkerCommand(
     throw new Error(retiredResearchCoordinationCode);
   const command = commandSchema.parse(value);
   const active = readActiveRun(options.activeRunFile ?? webActiveRunFile);
+  if (command.type === 'lead-guidance') return queueLeadGuidance(active.output, command.guidance);
   if (command.type === 'capture')
     return {
       id: 'capture',

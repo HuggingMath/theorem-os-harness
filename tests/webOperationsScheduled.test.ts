@@ -137,7 +137,10 @@ describe('scheduled backups on disposable private records without production acc
     );
     expect(result).toMatchObject({ status: 'deferred', reason: 'active_work' });
     const saved = JSON.parse(fs.readFileSync(path.join(stateRoot, 'backup.json'), 'utf8'));
-    expect(saved.queues).toEqual({ formalization: { running: 0, queued: 1 }, untrackedWorkers: { running: 2, queued: 0 } });
+    expect(saved.queues).toEqual({
+      formalization: { running: 0, queued: 1 },
+      untrackedWorkers: { running: 2, queued: 0 },
+    });
     expect(calls.some(args => args[0] === 'pause' || args[0] === 'cp')).toBe(false);
   });
 
@@ -156,7 +159,9 @@ describe('scheduled backups on disposable private records without production acc
   });
 
   it('rejects a mutable inspection image before maintenance', () => {
-    expect(() => scheduledBackup({ ...options(), operationsImage: 'fixture:latest' }, command)).toThrow('invalid_operations_image_id');
+    expect(() => scheduledBackup({ ...options(), operationsImage: 'fixture:latest' }, command)).toThrow(
+      'invalid_operations_image_id',
+    );
     expect(calls.some(args => ['run', 'pause', 'cp', 'exec'].includes(args[0]))).toBe(false);
   });
 

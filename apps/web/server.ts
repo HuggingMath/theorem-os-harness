@@ -31,6 +31,7 @@ import { createAccountReport, recordChatUsage } from './adminAccounts';
 import { WebJobs } from './jobs';
 import {
   accountLogin,
+  projectLimits,
   retiredResearchCoordinationCode,
   retiredResearchCoordinationMessage,
   webAgentActionLimits,
@@ -38,7 +39,6 @@ import {
   type WebAccountIdentity,
   type WebAdminOverview,
   type WebContinuation,
-  type WebEffort,
   type WebExplanationLanguage,
   type WebExplanationOverview,
   type WebProvider,
@@ -57,6 +57,7 @@ import { accountNotebooks } from './notebooks';
 import { WebKnowledgeService, type WebKnowledgeDetailOptions } from './knowledgeService';
 import { WebModuleRegistry } from './moduleRegistry';
 import { webPlanApprovalSchema } from './collaborationValidation';
+import { leadGuidanceSchema } from '../../src/solver/humanGuidance';
 import { WebAuth, WebAuthError, type WebAccount, type WebMailer, type WebMilestone } from './auth';
 import { HuggingMathLogin } from './huggingMathLogin';
 import {
@@ -73,7 +74,7 @@ import { checkWebProvider, WebProviderCheckError } from './providerCheck';
 import { shareSnapshot, webShareToken, type WebShareLink } from './share';
 import { productStatus, readProductBuild } from './productStatus';
 import { loadWebSample, webSampleResponse, webSampleRunId, type WebSampleFile } from './sample';
-import { PrecheckSuperseded, WebPrechecker } from './precheck';
+import { PrecheckSuperseded, WebPrechecker, projectSchema } from './precheck';
 import { proofOutline, verificationKit, zip } from './verificationKit';
 import { WebPaperDrafts } from './paperDrafts';
 import { WebPaperPdf, WebPaperPdfError } from './paperPdf';
@@ -161,6 +162,7 @@ const inputSchema = z
     workers: z.number().int().min(1).max(webLimits.maxWorkers).default(1),
     coordination: z.enum(['cooperative', 'independent']).default('independent'),
     autoExplain: z.boolean().optional(),
+    autoRecap: z.boolean().optional(),
     explanationLanguage: z.enum(['zh', 'en']).optional(),
     researchMode: z.enum(['legacy', 'skill']).optional(),
     skillLoading: z.enum(['native', 'file']).optional(),
@@ -244,19 +246,22 @@ const explainSchema = z
   .strict();
 const precheckSchema = z
   .object({
+    project: projectSchema.optional(),
     nativeTeam: z.boolean().optional(),
     checkScope: z
       .string()
       .regex(/^[A-Za-z0-9_-]{1,128}$/u)
       .optional(),
     environment: z.enum(['standard', 'mathlib']).default(webDefaults.environment),
-    source: z
-      .string()
-      .min(1)
-      .refine(value => Buffer.byteLength(value) <= webLimits.maxSourceBytes),
+    source: z.string().max(projectLimits.moduleBytes),
     researchSelection: researchSelectionSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(input =>
+    input.project
+      ? input.environment === 'mathlib' && input.researchSelection === undefined && input.nativeTeam === undefined
+      : input.source.length > 0 && Buffer.byteLength(input.source) <= webLimits.maxSourceBytes,
+  );
 const explanationLanguage = z.enum(['zh', 'en']);
 const explanationSchema = z
   .object({
@@ -338,9 +343,6 @@ const paperRequest = paperQuery
     apiKey: conversationMessageSchema.shape.apiKey,
   })
   .strict();
-// Explanation roles accept only these Codex efforts (src/runtime/sub2api.ts).
-const explanationEffort = (effort: WebEffort): 'low' | 'high' | 'max' =>
-  effort === 'low' ? 'low' : effort === 'medium' || effort === 'high' ? 'high' : 'max';
 const gatewayProvider = (provider: WebProvider | undefined) => {
   if (provider?.id !== SUB2API_PROVIDER.id || (provider.harness && provider.harness !== 'codex')) return false;
   const url = new URL(provider.baseUrl);
@@ -352,7 +354,11 @@ const formalizationProvider = (provider: WebProvider | undefined) =>
   (gatewayProvider(provider) ||
     (provider.id !== SUB2API_PROVIDER.id && new URL(provider.baseUrl).protocol === 'https:'));
 const providerModel = (provider: WebProvider) =>
-  provider.id === SUB2API_PROVIDER.id ? SUB2API_PROVIDER.defaultModel : isCustomProvider(provider.id) ? 'gpt-5.4' : 'gpt-6.1-sol';
+  provider.id === SUB2API_PROVIDER.id
+    ? SUB2API_PROVIDER.defaultModel
+    : isCustomProvider(provider.id)
+      ? 'gpt-5.4'
+      : 'gpt-6.1-sol';
 
 function personalProvider(baseUrl: string): WebProvider {
   const url = new URL(baseUrl);
@@ -518,6 +524,7 @@ function adminOverview(auth: WebAuth, quota?: WebQuota): WebAdminOverview {
   };
 }
 
+const passwordResetWindowMs = 10 * 60_000;
 type Session = {
   id: string;
   csrf: string;
@@ -567,8 +574,9 @@ export function createWebService(
       config.adminKeys && session.account && auth?.isAdmin(accountLogin(session.account))
         ? Object.keys(config.adminKeys).filter(
             id =>
-              !isCustomProvider(id) && providersFor(session).find(provider => provider.id === id)?.baseUrl ===
-              config.providers.find(provider => provider.id === id)?.baseUrl,
+              !isCustomProvider(id) &&
+              providersFor(session).find(provider => provider.id === id)?.baseUrl ===
+                config.providers.find(provider => provider.id === id)?.baseUrl,
           )
         : [];
     return ids.length ? ids : undefined;
@@ -609,7 +617,7 @@ export function createWebService(
     return {
       available: true,
       model: run.model,
-      effort: explanationEffort(run.effort),
+      effort: webExplanationLimits.effort,
       key,
       maxRunSeconds: webExplanationLimits.maxRunSeconds,
       maxTotalTokens: webExplanationLimits.maxTotalTokens,
@@ -659,7 +667,8 @@ export function createWebService(
         console.error(`[${kind} mail] run ${run.id}: delivery failed`);
       });
   };
-  const explanations = new WebExplanations(runner, storage, webExplanationLimits, owner => {
+  const explanationLimits = { ...webExplanationLimits, unlimitedJobSlots: config.unlimitedJobSlots };
+  const explanations = new WebExplanations(runner, storage, explanationLimits, owner => {
     if (!auth || !quota || !owner.startsWith('account:')) return;
     const account = auth.listAccounts().find(item => item.id === owner.slice(8));
     if (!account) throw new Error('explanation_account_unavailable');
@@ -687,7 +696,7 @@ export function createWebService(
         targets: explanationTargets(run).map(target => target.name),
         language: run.explanationLanguage ?? 'zh',
         model: run.model,
-        effort: explanationEffort(run.effort),
+        effort: webExplanationLimits.effort,
       });
     },
     onStatementReview: (owner, run) => explanations.review(owner, run),
@@ -841,7 +850,7 @@ export function createWebService(
       csrf: crypto.randomBytes(32).toString('hex'),
       touchedAt: Date.now(),
       ...(account ? { account } : {}),
-      ...(verifiedByEmail ? { passwordResetUntil: Date.now() + 10 * 60_000 } : {}),
+      ...(verifiedByEmail ? { passwordResetUntil: Date.now() + passwordResetWindowMs } : {}),
     };
     sessions.set(session.id, session);
     return session;
@@ -1223,7 +1232,7 @@ export function createWebService(
     response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     response.setHeader(
       'Content-Security-Policy',
-      `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${huggingMathOrigin}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+      `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${huggingMathOrigin} https://raw.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
     );
     if (secure) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
     try {
@@ -1262,10 +1271,17 @@ export function createWebService(
         const login = previous?.account && accountLogin(previous.account);
         const account = login ? auth.getAccount(login) : undefined;
         const method = request.method;
-        const send = (result: { html?: string; redirect?: string; verificationCookie?: { name: string; value: string; maxAge: number } }) => {
+        const send = (result: {
+          html?: string;
+          redirect?: string;
+          verificationCookie?: { name: string; value: string; maxAge: number };
+        }) => {
           if (result.verificationCookie) {
             const { name, value, maxAge } = result.verificationCookie;
-            response.setHeader('Set-Cookie', `${name}=${value}; Path=/auth/huggingmath/authorize; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`);
+            response.setHeader(
+              'Set-Cookie',
+              `${name}=${value}; Path=/auth/huggingmath/authorize; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`,
+            );
           }
           if (result.redirect) {
             response.writeHead(303, { Location: result.redirect });
@@ -1280,9 +1296,11 @@ export function createWebService(
           response.end(result.html);
         };
         if (method === 'GET') {
-          send(url.searchParams.has('verify')
-            ? huggingMathLogin.verificationPage(url.searchParams.get('verify')!, request.headers.cookie)
-            : huggingMathLogin.begin(url, ip, account));
+          send(
+            url.searchParams.has('verify')
+              ? huggingMathLogin.verificationPage(url.searchParams.get('verify')!, request.headers.cookie)
+              : huggingMathLogin.begin(url, ip, account),
+          );
           return;
         }
         if (method !== 'POST') throw new HttpError(405, '请求方法不受支持。');
@@ -1291,7 +1309,13 @@ export function createWebService(
           throw new HttpError(415, '请求必须使用表单。');
         const result = await huggingMathLogin.submit(ip, new URLSearchParams(await readRequestText(request, 4_096)));
         const verifiedLogin = 'account' in result && result.account && accountLogin(result.account);
-        if ('account' in result && result.account && verifiedLogin && auth.allowed(verifiedLogin) && !auth.needsTerms(verifiedLogin))
+        if (
+          'account' in result &&
+          result.account &&
+          verifiedLogin &&
+          auth.allowed(verifiedLogin) &&
+          !auth.needsTerms(verifiedLogin)
+        )
           signInWorkbench(response, result.account, previous, result.verifiedByEmail);
         send(result);
         return;
@@ -1464,7 +1488,10 @@ export function createWebService(
           if (cookieSession(request) !== session) throw new HttpError(401, '会话已过期，请刷新页面。');
         };
         const readBody = async () => {
-          const body = await readJson(request);
+          const body = await readJson(
+            request,
+            url.pathname === '/api/precheck' ? 2 * projectLimits.bytes + 1024 * 1024 : undefined,
+          );
           // A request may still be uploading when another request revokes its session.
           requireSession();
           return body;
@@ -1486,9 +1513,31 @@ export function createWebService(
             json(response, 200, auth.captcha(ip));
             return;
           }
-          if (url.pathname === '/api/auth/code' && request.method === 'POST') {
+          const passwordStep = /^\/api\/auth\/password\/(captcha|code|verify)$/u.exec(url.pathname)?.[1];
+          if ((passwordStep || url.pathname === '/api/auth/code') && request.method === 'POST') {
+            const body = objectBody(await readBody());
+            if (passwordStep) {
+              if (!session.account) throw new HttpError(401, '请先登录。');
+              const email = session.account.email;
+              if (!email) throw new HttpError(403, '该账号没有绑定邮箱，请联系管理员重置密码。');
+              if (auth.needsTerms(email)) throw new HttpError(428, '使用条款已更新，请先确认后继续。');
+              if (passwordStep === 'captcha') {
+                json(response, 200, auth.captcha(ip, `password:${session.id}`));
+                return;
+              }
+              if (passwordStep === 'verify') {
+                auth.verifyPasswordCode(email, body.code, session.id);
+                session.passwordResetUntil = Date.now() + passwordResetWindowMs;
+                persistSession(session);
+                json(response, 200, { passwordResetAllowed: true });
+                return;
+              }
+              body.email = email;
+            }
             try {
-              json(response, 200, await auth.requestCode(ip, objectBody(await readBody())));
+              const sent = await auth.requestCode(ip, body, passwordStep ? `password:${session.id}` : 'workbench');
+              requireSession();
+              json(response, 200, sent);
             } catch (error) {
               if (error instanceof WebAuthError && error.status === 502) {
                 operations.mailFailed();
@@ -1731,7 +1780,10 @@ export function createWebService(
           if (!session.account) throw new HttpError(401, '请先登录。');
           let selected: WebProvider | undefined;
           if (request.method === 'PUT' && !personalRoute[1]) {
-            const body = z.object({ baseUrl: z.string().trim().max(512) }).strict().safeParse(await readBody());
+            const body = z
+              .object({ baseUrl: z.string().trim().max(512) })
+              .strict()
+              .safeParse(await readBody());
             checkWork(session);
             if (!body.success) throw new HttpError(400, '请填写有效的 HTTPS Base URL。');
             let baseUrl: string;
@@ -1755,7 +1807,11 @@ export function createWebService(
               storage.saveProviderUrls(owner, remaining);
             }
           } else throw new HttpError(405, '请求方法不受支持。');
-          json(response, 200, { selected, providers: providersFor(session).map(publicWebProvider), savedKeys: savedKeysFor(session) });
+          json(response, 200, {
+            selected,
+            providers: providersFor(session).map(publicWebProvider),
+            savedKeys: savedKeysFor(session),
+          });
           return;
         }
         if (url.pathname === '/api/team-profiles' && request.method === 'GET') {
@@ -1765,7 +1821,7 @@ export function createWebService(
         const newWork =
           request.method === 'POST' &&
           (['/api/runs', '/api/formalizations', '/api/precheck'].includes(url.pathname) ||
-            /^\/api\/runs\/[^/]+\/(?:explain|explanations|paper)$/u.test(url.pathname) ||
+            /^\/api\/runs\/[^/]+\/(?:explain|explanations|paper|recap|resume)$/u.test(url.pathname) ||
             /^\/api\/formalizations\/[^/]+\/research$/u.test(url.pathname));
         // Body reads and readiness checks yield. Recheck admission immediately before dispatch so a pending
         // submission cannot start work after logout, suspension, account deletion or maintenance activation.
@@ -1788,7 +1844,10 @@ export function createWebService(
           json(response, 200, await checkWebProvider(provider, key, body.data.model));
           return;
         }
-        if (request.method === 'POST' && (url.pathname === '/api/reading/ask' || url.pathname === '/api/reading/arxiv')) {
+        if (
+          request.method === 'POST' &&
+          (url.pathname === '/api/reading/ask' || url.pathname === '/api/reading/arxiv')
+        ) {
           const gone = new AbortController();
           response.once('close', () => {
             if (!response.writableFinished) gone.abort();
@@ -1824,7 +1883,13 @@ export function createWebService(
             admitWork();
             const answer = await explainer.ask(
               owner,
-              { baseUrl: provider.baseUrl, apiKey, model, custom: isCustomProvider(provider.id), ...readingPrompt(body.data) },
+              {
+                baseUrl: provider.baseUrl,
+                apiKey,
+                model,
+                custom: isCustomProvider(provider.id),
+                ...readingPrompt(body.data),
+              },
               gone.signal,
               'Reading',
             );
@@ -1864,7 +1929,10 @@ export function createWebService(
               return;
             }
             if (request.method !== 'PUT') throw new HttpError(405, '请求方法不受支持。');
-            const parsed = z.object({ updatedAt: z.string().datetime() }).strict().safeParse(await readBody());
+            const parsed = z
+              .object({ updatedAt: z.string().datetime() })
+              .strict()
+              .safeParse(await readBody());
             if (!parsed.success) throw new HttpError(400, '请选择要讨论的题目。');
             json(response, 200, { sharedAt: conversations.shareWithAdmin(owner, id, parsed.data.updatedAt) });
             return;
@@ -1960,7 +2028,8 @@ export function createWebService(
                 ...publicWebProvider(provider),
                 defaultModel: providerModel(provider),
                 key: keyKind(provider),
-                ...((provider.id === 'openai' || isCustomProvider(provider.id)) && new URL(provider.baseUrl).origin === 'https://api.openai.com'
+                ...((provider.id === 'openai' || isCustomProvider(provider.id)) &&
+                new URL(provider.baseUrl).origin === 'https://api.openai.com'
                   ? { keyUrl: 'https://platform.openai.com/api-keys' }
                   : {}),
               })),
@@ -2445,6 +2514,19 @@ export function createWebService(
         const run = jobs.get(owner, match[1]);
         if (!run) throw new HttpError(404, '运行不存在或不属于当前会话。');
         const operation = match[2];
+        if (operation === 'resume' && request.method === 'POST') {
+          const body = z
+            .object({ digest: z.string().regex(/^[a-f0-9]{64}$/u), apiKey: formalizationSchema.shape.apiKey })
+            .strict()
+            .safeParse(await readBody());
+          const provider = providersFor(session).find(item => item.id === run.providerId);
+          if (!body.success || !provider) throw new HttpError(400, '请核对恢复点和原模型服务。');
+          const apiKey = body.data.apiKey || heldKey(session, provider);
+          if (!apiKey) throw new HttpError(400, '请填写 API Key。');
+          admitWork();
+          json(response, 202, { run: jobs.resume(owner, run.id, body.data.digest, provider, apiKey) });
+          return;
+        }
         if (operation === 'paper' || operation === 'paper/download' || operation === 'paper/pdf') {
           const creating = operation === 'paper' && request.method === 'POST';
           if (!creating && request.method !== 'GET') throw new HttpError(405, '请求方法不受支持。');
@@ -2583,14 +2665,23 @@ export function createWebService(
         if (operation === 'trajectory' && request.method === 'GET') {
           const query = trajectoryQuery(url.searchParams);
           if (!query) throw new HttpError(400, '轨迹游标无效。');
-          json(response, 200, { trajectory: trajectories.page(owner, run.id, query) });
+          const actions = run.researchMode === 'skill' ? run.actions : undefined;
+          json(response, 200, { trajectory: trajectories.page(owner, run.id, query, actions) });
           return;
         }
         if (operation === 'actions' && request.method === 'GET') {
           const after = Number(url.searchParams.get('after') ?? 0);
           if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, '动作游标无效。');
           const actions = storage.listActionsAfter(owner, run.id, after, webAgentActionLimits.page);
-          json(response, 200, { actions, count: run.actions?.count ?? 0, dropped: run.actions?.dropped ?? 0 });
+          const { count = 0, dropped = 0 } = run.actions ?? {};
+          const researchTail =
+            run.researchMode === 'skill' &&
+            dropped > 0 &&
+            url.searchParams.get('knownDropped') !== String(dropped) &&
+            (actions.at(-1)?.sequence ?? after) >= count
+              ? storage.researchTail(owner, run.id)
+              : undefined;
+          json(response, 200, { actions, count, dropped, researchTail });
           return;
         }
         if (operation === 'trajectory/version' && request.method === 'GET') {
@@ -2607,6 +2698,21 @@ export function createWebService(
           );
           if (!version) throw new HttpError(404, '这个版本没有记录或已超出保留范围。');
           json(response, 200, { version });
+          return;
+        }
+        if (operation === 'recap' && request.method === 'POST') {
+          const parsed = z
+            .object({ apiKey: explainSchema.shape.apiKey, updatedAt: z.string().datetime() })
+            .strict()
+            .safeParse(await readBody());
+          if (!parsed.success) throw new HttpError(400, '请检查运行版本与 API Key。');
+          admitWork();
+          const provider = providersFor(session).find(item => item.id === run.providerId);
+          if (!provider) throw new HttpError(409, '这次运行的模型服务已不在配置中。');
+          const apiKey = parsed.data.apiKey || heldKey(session, provider);
+          if (!apiKey) throw new HttpError(400, '请填写 API Key。');
+          jobs.retryRecap(owner, run.id, provider, apiKey, parsed.data.updatedAt);
+          json(response, 202, { run });
           return;
         }
         if (operation === 'explain' && request.method === 'POST') {
@@ -2648,7 +2754,12 @@ export function createWebService(
             json(
               response,
               200,
-              await explainer.ask(owner, { baseUrl: provider.baseUrl, apiKey, model: run.model, input, custom: isCustomProvider(provider.id) }, gone.signal, run.title),
+              await explainer.ask(
+                owner,
+                { baseUrl: provider.baseUrl, apiKey, model: run.model, input, custom: isCustomProvider(provider.id) },
+                gone.signal,
+                run.title,
+              ),
             );
           } catch (error) {
             if (!(error instanceof WebExplainError)) throw error;
@@ -2693,6 +2804,20 @@ export function createWebService(
         }
         if (request.method === 'POST' && ['guidance', 'edits/preview', 'edits'].includes(operation ?? ''))
           rejectRetiredCoordination();
+        if (operation === 'lead-guidance' && request.method === 'POST') {
+          const parsed = leadGuidanceSchema.safeParse(await readBody());
+          if (!parsed.success) throw new HttpError(400, '请提供当前求解轮次和 1–2000 字的指导。');
+          try {
+            const { id, status, reason, guidance } = await jobs.command(owner, run.id, {
+              type: 'lead-guidance',
+              guidance: { id: parsed.data.id, solverRunId: parsed.data.solverRunId, text: parsed.data.text },
+            });
+            json(response, 200, { receipt: { id, status, reason, guidance } });
+          } catch (error) {
+            throw new HttpError(409, error instanceof Error ? error.message : '指导未能提交。');
+          }
+          return;
+        }
         if (operation === 'plan-approval' && request.method === 'POST') {
           if (!run.nativeTeamCapacity && run.planApproval) rejectRetiredCoordination();
           if (!run.nativeTeamCapacity || !run.planApproval) throw new HttpError(409, '此研究安排不支持计划审批。');

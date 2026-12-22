@@ -14,6 +14,7 @@ import {
   withMathRuntimeLease,
   writeMathJsonDurable,
   type MathLease,
+  mathStorageFailure,
 } from '../math/mathRuntimeIo';
 import {
   projectMathematicsRuntimeEnvironment,
@@ -80,6 +81,7 @@ import { prepareSolverRuntimeEnvironment } from './environment';
 import { assertResearchHarnessCurrent, bindResearchHarness, requireCodexHarness } from '../runtime/researchHarness';
 import { planMathAgentSession } from '../runtime/agentSessionPlan';
 import { assertProofWriterStopped } from './proofWriter';
+import { collectFailureReport } from './failureEvidence';
 
 function runResultFields(stateFile: string, state: SolverRunState | undefined, clock?: ExecutionDeadline) {
   return {
@@ -113,6 +115,13 @@ function runResultFields(stateFile: string, state: SolverRunState | undefined, c
   };
 }
 
+export type SolverPersistence = {
+  beforeSave(stateFile: string): void;
+  release(): void;
+  settled(state: SolverRunState, executionMs: number): Promise<void>;
+  beforeDispatch(): void;
+};
+
 export async function runSolver(
   args: string[],
   root: string,
@@ -122,10 +131,11 @@ export async function runSolver(
     | 'internal'
     | 'cli'
     | { expectedBuild: { digest: string; mismatch: string }; leanOnly: boolean }
-    | { onRejected: (reason: string) => void } = 'internal',
+    | { onRejected: (reason: string) => void; persistence?: SolverPersistence } = 'internal',
 ): Promise<number> {
   const autoLibrary = typeof launch === 'object' && 'expectedBuild' in launch ? launch : undefined;
   const onRejected = typeof launch === 'object' && 'onRejected' in launch ? launch.onRejected : undefined;
+  const persistence = typeof launch === 'object' && 'onRejected' in launch ? launch.persistence : undefined;
   const entryPoint = typeof launch === 'string' ? launch : 'internal';
   const values = parseRunOptions(args, entryPoint);
   if (values.help) {
@@ -263,7 +273,7 @@ export async function runSolver(
       }),
     );
   const reportRejection = (error: unknown) => {
-    const reason = error instanceof Error ? error.message : 'math_runtime_error';
+    const reason = mathStorageFailure(error) ?? (error instanceof Error ? error.message : 'math_runtime_error');
     emit('rejected', { reason, ...(error instanceof MathGitError ? { git: error.diagnostic } : {}) });
     onRejected?.(reason);
   };
@@ -641,6 +651,7 @@ export async function runSolver(
       state.tokenBudget = buildTokenBudget(maxTotalTokens, [state], state.tokenBudget?.enforcement);
       const save = () => {
         lease.assertOwned();
+        persistence?.beforeSave(stateFile);
         writeSolverRunState(stateFile, state);
       };
       const sourceProject = path.join(workspace, problem.projectRelative);
@@ -874,6 +885,10 @@ export async function runSolver(
             maxTurnMs,
             maxTotalTokens,
             proofTimeoutMs,
+            ...(persistence && {
+              settled: () => persistence.settled(state, clock.executionMs()),
+              beforeDispatch: persistence.beforeDispatch,
+            }),
             onTailStop: () => {
               tailStopped = true;
             },
@@ -906,6 +921,25 @@ export async function runSolver(
       });
       const result = {
         ...runResultFields(stateFile, state, clock),
+        ...(status !== 'evaluated_passed' && {
+          failureReport: collectFailureReport(
+            stateFile,
+            state,
+            status === 'evaluated_failed' || status === 'runtime_error'
+              ? 'evaluation'
+              : state.tokenBudget?.reason
+                ? 'budget'
+                : tailStopped
+                  ? 'tail'
+                  : clock.executionMs() >= maxRunMs
+                    ? 'time'
+                    : signal.aborted
+                      ? 'interrupted'
+                      : state.turns >= maxTurns
+                        ? 'turns'
+                        : 'incomplete',
+          ),
+        }),
         status,
         run_outcome: status,
         solution_commit: state.check?.passed ? state.check.commit : null,
@@ -928,6 +962,7 @@ export async function runSolver(
       return code;
     } catch (error) {
       // Cleanup remains under the run lock; preserve the execution error if cleanup also fails.
+      persistence?.release();
       try {
         await disposeProofEnvironment();
       } catch {
@@ -944,7 +979,7 @@ export async function runSolver(
       const stopped = controller.signal.aborted;
       const limited = stopped || checkpoint;
       const status = limited ? 'limit_reached' : libraryRequest ? 'library_requested' : 'runtime_error';
-      const errorReason = error instanceof Error ? error.message : 'math_runtime_error';
+      const errorReason = mathStorageFailure(error) ?? (error instanceof Error ? error.message : 'math_runtime_error');
       if (ownedState) {
         // A zero-turn continuation can retry any preparation step, including
         // snapshot distribution and startup-only output after the seed handoff.
@@ -958,6 +993,20 @@ export async function runSolver(
       }
       writeMathJsonDurable(output, {
         ...runResultFields(stateFile, ownedState, executionClock),
+        ...(!libraryRequest &&
+          !preparing && {
+            failureReport: collectFailureReport(
+              stateFile,
+              ownedState,
+              checkpoint
+                ? 'verification'
+                : stopped
+                  ? executionClock && executionClock.executionMs() >= maxRunMs
+                    ? 'time'
+                    : 'interrupted'
+                  : 'runtime',
+            ),
+          }),
         status,
         run_outcome: status,
         reason: stopped ? (preparing ? 'math_preparation_stopped' : 'math_run_stopped') : errorReason,

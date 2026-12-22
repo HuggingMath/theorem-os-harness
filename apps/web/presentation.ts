@@ -1,6 +1,8 @@
 import { webLimits, webPreparationSeconds, type WebEffort, type WebFailureKind, type WebRun } from './shared';
 import { locale, localeTag, localizeMessage, localizeText, t, translator } from './i18n';
 import { MIN_TEAM_AGENTS } from '../../src/solver/teamCapacity';
+import { failureReport } from '../../src/solver/failureReport';
+import { proofProgressDescription } from './researchRecap';
 
 export const isAcceptedRun = (run: WebRun) => run.status === 'completed' && run.result?.status === 'evaluated_passed';
 /** A compiled candidate can pass Lean while its correspondence to the original is still unapproved. */
@@ -74,8 +76,21 @@ export const isFaultedRun = (run: WebRun) =>
 const preparationStopped = (run: WebRun) =>
   (run.failure?.reason ?? run.result?.report.reason) === 'math_preparation_stopped';
 export type StopCause = 'preparation' | 'time' | 'budget' | 'turns' | 'routes';
+function recordedStop(run: WebRun) {
+  if (
+    !['incomplete', 'limit_reached'].includes(run.result?.status ?? '') ||
+    (run.failure && run.failure.kind !== 'time_limit')
+  )
+    return;
+  const stop = failureReport.safeParse(run.result?.report?.failureReport).data?.stop;
+  if (stop === 'tail') return t('连续保存的版本没有变化，已提前结束研究。');
+  if (stop === 'verification') return t('验证已暂停，尚未得到检查结论。');
+  if (stop === 'interrupted') return t('研究被中断，未完成验收。');
+  if (stop === 'incomplete') return t('研究结束时还没有完整证明。');
+}
 /** Which limit ended a run that reached no acceptance verdict, if the run recorded one. */
 export function stopCause(run: WebRun): StopCause | undefined {
+  if (recordedStop(run)) return;
   const stop = typeof run.result?.report.stopReason === 'string' ? run.result.report.stopReason : undefined;
   if (run.result && preparationStopped(run)) return 'preparation';
   if (
@@ -118,6 +133,8 @@ export function endedSummary(run: WebRun): string {
   if (isRejectedRun(run)) return t('研究已结束，候选证明没有通过验收。');
   if (run.status === 'cancelled') return t('研究已取消，没有得到通过验收的完整证明。');
   if (run.status === 'error') return t('运行出错后中止，没有得到通过验收的完整证明。');
+  const recorded = recordedStop(run);
+  if (recorded) return recorded;
   const cause = stopCause(run);
   return cause ? endedSummaries[cause] : t('研究已结束，没有得到通过验收的完整证明。');
 }
@@ -232,10 +249,17 @@ export function runProgress(run: WebRun, now = Date.now()) {
     }
     if (run.result?.status.startsWith('evaluated_')) index = 3;
   }
+  // Task snapshots can arrive before the proof-start event. Keep timing tied to recorded events.
+  const hasTaskProgress = run.observation?.inspection.tasks?.some(task =>
+    ['running', 'completed', 'conditional', 'failed'].includes(task.status),
+  );
+  if (run.status === 'running' && index === 1 && hasTaskProgress) {
+    index = 2;
+  }
   const accepted = isAcceptedRun(run);
   const failed = run.status === 'error' || isRejectedRun(run);
   const steps = runStages.map((stage, position) => {
-    const next = starts.slice(position + 1).find(Boolean);
+    const next = starts[position + 1];
     const state: StepState =
       position < index
         ? 'done'
@@ -250,7 +274,11 @@ export function runProgress(run: WebRun, now = Date.now()) {
                 ? 'error'
                 : 'stopped'
             : 'active';
-    const elapsed = position > index ? null : milliseconds(starts[position], next ? Date.parse(next) : end);
+    // A completed step needs its own boundary, even if a later step has a timestamp.
+    const elapsed =
+      position > index || (position < index && !next)
+        ? null
+        : milliseconds(starts[position], next ? Date.parse(next) : end);
     return { ...stage, state, elapsed };
   });
   const phaseLabel =
@@ -374,6 +402,10 @@ const guides: Record<WebFailureKind, FailureGuide> = {
   },
 };
 const reasonDetails: Record<string, string> = {
+  math_workspace_full: t('求解工作区空间不足。请联系管理员检查容量，并确认可用恢复点后再续跑。'),
+  math_persistence_failed: t('进度写入失败。请联系管理员检查存储服务和写入权限，再核对最近保存的进度。'),
+  math_recovery_invalid: t('恢复点与任务或历史不匹配。请核对原任务和运行版本，避免重复运行。'),
+  math_recovery_unavailable: t('无法确认恢复点完整或请求已结算。请先核对最近的进度和用量。'),
   math_model_usage_unavailable: t(
     '服务商没有返回完整的用量回执，为避免超出用量上限，后续调用已停止。已检查的成果保存在报告中。',
   ),
@@ -419,8 +451,20 @@ function preparationGuide(run: WebRun): FailureGuide {
 }
 
 /** What went wrong and how to recover, for runs that ended without an accepted proof or a rejected candidate. */
-export function failureGuide(run: WebRun): FailureGuide | undefined {
+function recoveryGuide(run: WebRun): FailureGuide | undefined {
   if (run.status === 'queued' || run.status === 'running' || run.status === 'cancelled' || isAcceptedRun(run)) return;
+  const reason = run.failure?.reason;
+  if (reason === 'math_model_turn_failed' || reason === 'math_model_turn_unconfirmed') {
+    const detail =
+      reason === 'math_model_turn_unconfirmed'
+        ? t('请求执行或计费未确认。请先核对服务商用量，不要重复提交。')
+        : run.recoveryPoint
+          ? t('已保存恢复点。请核对报告和用量，再从原任务恢复点续跑。')
+          : t('请核对报告和用量。没有可用恢复点，网页进度不能用于续跑。');
+    return { kind: run.failure?.kind, title: t('模型回合未完成'), detail: `${detail} (${reason})`, actions: [report] };
+  }
+  const recorded = recordedStop(run);
+  if (recorded) return { title: t('没有得到完整证明'), detail: recorded, actions: [report, retry] };
   const kind =
     run.failure?.kind ??
     (run.phase === 'interrupted'
@@ -570,6 +614,13 @@ export function queueDescription(run: WebRun): string {
       : t('排在第 1 位，{0}，有任务结束后自动开始。可以关闭页面。', slots);
 }
 
+export function failureGuide(run: WebRun): FailureGuide | undefined {
+  const guide = recoveryGuide(run);
+  if (!guide) return;
+  const progress = proofProgressDescription(run);
+  return progress ? { ...guide, detail: guide.detail + '\n' + progress } : guide;
+}
+
 export function resultDescription(run: WebRun): string {
   const guide = failureGuide(run);
   if (guide) return guide.detail;
@@ -594,7 +645,8 @@ export function resultDescription(run: WebRun): string {
     return t('正在构造与检查候选证明。');
   }
   if (isAcceptedRun(run)) return run.formalization ? acceptedDescription(run) : t('完整原题通过独立 Lean 验收。');
-  if (run.result?.status === 'evaluated_failed') return t('候选证明未通过独立 Lean 验收。');
+  if (run.result?.status === 'evaluated_failed')
+    return [t('候选证明未通过独立 Lean 验收。'), proofProgressDescription(run)].filter(Boolean).join('\n');
   if (run.result?.status === 'evaluated_rejected') return t('候选未满足验收约束，详情见报告。');
   if (run.status === 'error') return t('运行环境或模型会话发生错误。');
   return t('本次研究尚未得到通过完整原题验收的证明。');

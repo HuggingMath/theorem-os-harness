@@ -233,6 +233,9 @@ export type SolverRunState = {
   /** Provider-reported tokens by the task whose turn consumed them; lead and review turns have no task. */
   taskUsage?: Record<string, Record<string, number>>;
   check?: ProofCheck;
+  /** Observations only. Never used to resume a check or decide acceptance. */
+  savedProofProgress?: { commit: string; holes: number };
+  lastProofDiagnostic?: import('./failureReport').ProofDiagnostic;
   candidate?: ResearchCandidate;
   failures?: SolverFailure[];
   error?: string;

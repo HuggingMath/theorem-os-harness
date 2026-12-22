@@ -36,6 +36,26 @@ export type RequestUsageObservation = ModelRequestIdentity & {
   providerRequestId?: string;
 };
 
+export function settledModelRequests(requests: RequestUsageAccounting): boolean {
+  const receipts = requests.receipts ?? [];
+  return (
+    !requests.incomplete &&
+    !requests.pendingRequests &&
+    !requests.nativeUsageObserved &&
+    requests.startedRequests === requests.reportedRequests &&
+    receipts.length === requests.startedRequests &&
+    new Set(receipts.map(receipt => receipt.requestId)).size === receipts.length &&
+    receipts.every(
+      receipt =>
+        receipt.status === 'reported' &&
+        receipt.settledAt !== undefined &&
+        receipt.outcome &&
+        receipt.outcome !== 'unknown' &&
+        normalizeModelRequestUsage(receipt.usage),
+    )
+  );
+}
+
 export type TokenBudget = {
   maxTotalTokens: number;
   /** Notifications arrive after consumption; this does not cap tokens in requests already in flight. */

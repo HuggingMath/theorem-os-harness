@@ -5,9 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
-  INFORMALIZATION_ALIGNMENT,
-  INFORMALIZATION_EXPLANATION_POLICY,
-  INFORMALIZATION_OUTLINE_POLICY,
+  INFORMALIZATION_CONCISE_POLICY,
   informalizationDigest,
   prepareInformalization,
   readInformalizationArtifact,
@@ -17,7 +15,6 @@ import { readMathJson } from '../../src/math/mathRuntimeIo';
 import { createCodexMathSession } from '../../src/runtime/codexSession';
 import { prepareSub2apiProfile, SUB2API_PROVIDER } from '../../src/runtime/sub2api';
 import {
-  informalizationRetryLimit,
   isRetryableInformalizationFailure,
   readInformalizationState,
   runInformalization,
@@ -31,6 +28,7 @@ import {
   type WorkerExplanationMessage,
 } from './shared';
 import {
+  canCheckpointExplanation,
   captureExplanationCheckpoint,
   explanationCheckpointSchema,
   maxExplanationMessageBytes,
@@ -223,9 +221,7 @@ async function main() {
       target: input.target,
       environment: input.environment,
       statement: null,
-      alignment: INFORMALIZATION_ALIGNMENT,
-      explanationPolicy: INFORMALIZATION_EXPLANATION_POLICY,
-      outlinePolicy: INFORMALIZATION_OUTLINE_POLICY,
+      explanationPolicy: INFORMALIZATION_CONCISE_POLICY,
       language: input.language,
       writer,
       auditors: Array.from({ length: input.auditors }, (_, index) => ({ ...writer, id: `auditor-${index + 1}` })),
@@ -311,7 +307,7 @@ async function main() {
         input.maxRunSeconds > 0 && Date.now() - startedAt >= input.maxRunSeconds * 1_000,
       );
       let checkpoint: WorkerExplanationCheckpoint | undefined;
-      if (outcome.reason === informalizationRetryLimit) {
+      if (canCheckpointExplanation(outcome.reason)) {
         try {
           checkpoint = captureExplanationCheckpoint(directory, key);
         } catch {

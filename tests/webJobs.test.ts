@@ -4,6 +4,7 @@ import { decodeTaskDraft } from '../apps/web/client/draft';
 import type { WebRunner } from '../apps/web/runner';
 import type { WebObservation } from '../apps/web/collaboration';
 import {
+  webAgentActionLimits,
   webLimits,
   type WebProvider,
   type WebResult,
@@ -217,6 +218,95 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
     });
     expect(mailsCompletion(run)).toBe(false);
     expect(run.formalization?.evidenceSha256).toBeUndefined();
+  });
+
+  it('resumes only an owned, recorded checkpoint once and continues the existing history', async () => {
+    const { jobs, runner } = setup();
+    const run = jobs.create('owner', input(), provider);
+    await tick();
+    const observed = observation(run.id, 'solver-first', 3);
+    observed.inspection.turns = 1;
+    const point = { digest: 'a'.repeat(64), solverRunId: 'solver-first', turns: 1, sequence: 3 };
+    const first = runner.calls[0];
+    first.send({ type: 'observation', observation: observed });
+    first.send({ type: 'recovery', point: { ...point, solverRunId: 'other' } });
+    expect(run.recoveryPoint).toBeUndefined();
+    first.send({ type: 'recovery', point });
+    first.fail(Object.assign(new Error('private'), { code: 'ENOSPC' }));
+    await tick();
+    expect(run.failure?.reason).toBe('math_workspace_full');
+    expect(() => jobs.resume('other', run.id, point.digest, provider, 'fake-key')).toThrow();
+    expect(() => jobs.resume('owner', run.id, 'wrong', provider, 'fake-key')).toThrow();
+    const resume = () => jobs.resume('owner', run.id, point.digest, provider, 'fake-key');
+    const resumed = resume();
+    expect(resume()).toBe(resumed);
+    await tick();
+    expect(runner.calls).toHaveLength(2);
+    expect(runner.calls[1].input.resume).toEqual({ point, sequence: 3 });
+    expect(resumed.observation?.sequence).toBe(3);
+    runner.calls[1].send({ type: 'observation', observation: observation(run.id, 'solver-first', 1) });
+    expect(resumed.observation?.sequence).toBe(3);
+    runner.calls[1].send({ type: 'observation', observation: observation(run.id, 'solver-first', 4) });
+    runner.calls[1].finish();
+    await tick();
+    expect(resume().observation?.sequence).toBe(4);
+    expect(jobs.list('owner')).toHaveLength(1);
+    expect(runner.calls).toHaveLength(2);
+    expect(JSON.stringify(resumed)).not.toContain('fake-key');
+  });
+
+  it.each([
+    ['math_model_turn_failed', 1, true],
+    ['math_model_turn_failed', 2, false],
+    ['math_model_turn_unconfirmed', 1, false],
+  ] as const)('gates %s at result turn %i on a matching settled point', async (reason, turns, allowed) => {
+    const { jobs, runner } = setup();
+    const run = jobs.create('owner', input(), provider);
+    await tick();
+    const observed = observation(run.id, 'solver-first', 3);
+    observed.inspection.turns = 1;
+    const point = { digest: 'c'.repeat(64), solverRunId: 'solver-first', turns: 1, sequence: 3 };
+    runner.calls[0].send({ type: 'observation', observation: observed });
+    runner.calls[0].send({ type: 'recovery', point });
+    runner.calls[0].finish({
+      status: 'runtime_error',
+      proof: '',
+      report: { turns, failure: { kind: 'protocol', reason } },
+    });
+    await tick();
+    const resume = () => jobs.resume('owner', run.id, point.digest, provider, 'offline-key');
+    if (!allowed) {
+      expect(run.recoveryPoint).toBeUndefined();
+      expect(resume).toThrow();
+      expect(runner.calls).toHaveLength(1);
+      return;
+    }
+    expect(resume()).toBe(resume());
+    await tick();
+    expect(runner.calls).toHaveLength(2);
+    runner.calls[1].finish();
+  });
+
+  it('keeps the last settled receipt when a detached worker exits after the final observation', async () => {
+    const { jobs, runner } = setup();
+    const run = jobs.create('owner', input(), provider);
+    await tick();
+    const observed = observation(run.id, 'solver-first', 5);
+    observed.inspection.turns = 1;
+    const point = { digest: 'b'.repeat(64), solverRunId: 'solver-first', turns: 1, sequence: 4 };
+    runner.calls[0].send({ type: 'observation', observation: observed });
+    runner.calls[0].send({ type: 'recovery', point });
+    runner.calls[0].finish({
+      status: 'limit_reached',
+      proof: '',
+      report: { failure: { kind: 'network', reason: 'math_host_disconnected' } },
+    });
+    await tick();
+    expect(run.recoveryPoint).toEqual(point);
+    jobs.resume('owner', run.id, point.digest, provider, 'offline-key');
+    await tick();
+    expect(runner.calls[1].input.resume).toEqual({ point, sequence: 5 });
+    runner.calls[1].finish();
   });
 
   it('accepts only host-declared solver transitions and preserves observation history without granting acceptance', async () => {
@@ -872,6 +962,41 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
     expect(runner.calls[0].input.input.apiKey).toBe('');
   });
 
+  it('keeps solving after an optional roadmap write fails and records the next public update', async () => {
+    const { jobs, runner } = setup();
+    const run = jobs.create('owner', { ...input(), researchMode: 'skill', coordination: 'independent' }, provider);
+    await tick();
+    run.actions = { count: webAgentActionLimits.perRun };
+    const send = (itemId: string) =>
+      runner.calls[0].send({
+        type: 'action',
+        action: {
+          itemId,
+          workerId: 'solver',
+          phase: 'completed',
+          kind: 'message',
+          status: 'done',
+          textSource: 'commentary',
+          text: `report ${itemId} sk-test-job-secret`,
+        },
+      });
+    const save = vi.spyOn(jobs.storage, 'saveResearchTail').mockImplementationOnce(() => {
+      throw new Error('storage unavailable');
+    });
+    try {
+      send('one');
+      send('two');
+      expect(run.actions).toEqual({ count: webAgentActionLimits.perRun, dropped: 2, partial: true });
+      expect(jobs.storage.researchTail('owner', run.id)?.entries).toMatchObject([
+        { sequence: webAgentActionLimits.perRun + 2, text: 'report two [REDACTED]' },
+      ]);
+      expect(run.status).toBe('running');
+      expect(jobs.storage.listActionsAfter('owner', run.id, 0, 10)).toEqual([]);
+    } finally {
+      save.mockRestore();
+    }
+  });
+
   it("stores Agent actions apart from the activity log and saves the run's count at most every two seconds", async () => {
     const { jobs, runner } = setup();
     const key = 'sk-test-action-secret';
@@ -1020,7 +1145,7 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
       }
       await tick();
       expect(run.status).toBe('error');
-      expect(run.error).toContain('[REDACTED]');
+      expect(run.error).not.toContain('Request failed with');
       expect(JSON.stringify(run)).not.toContain(key);
       expect(runner.calls[0].input.input.apiKey).toBe('');
     },

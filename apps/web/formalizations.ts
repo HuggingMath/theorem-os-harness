@@ -201,8 +201,10 @@ export class WebFormalizations {
   constructor(
     private readonly runner: WebRunner,
     private readonly storage: WebStorage,
-    private readonly limits: Pick<typeof webFormalizationLimits, 'concurrency' | 'queueLimit' | 'perOwner'> =
-      webFormalizationLimits,
+    private readonly limits: Pick<
+      typeof webFormalizationLimits,
+      'concurrency' | 'queueLimit' | 'perOwner'
+    > = webFormalizationLimits,
     private readonly startResearch?: StartResearch,
     private readonly backgroundResearch?: BackgroundResearch,
   ) {

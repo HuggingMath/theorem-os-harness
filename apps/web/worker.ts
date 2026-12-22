@@ -13,7 +13,9 @@ import { sub2apiModelCatalog } from '../../src/runtime/sub2api';
 import { configurableRuntimeModules, type RuntimeSolverModules } from '../../src/solver/modules/runtime';
 import { solverModuleConfiguration } from '../../src/solver/modules/moduleIdentity';
 import { readSolverProblem } from '../../src/solver/problem';
-import { runSolver } from '../../src/solver/run';
+import { runSolver, type SolverPersistence } from '../../src/solver/run';
+import { reserveProofWorkspace } from './proofWorkspace';
+import { proofRecovery } from './proofRecovery';
 import { readKnowledgeCatalog } from '../../src/solver/theoremKnowledgeStore';
 import { createWebProgressForwarder } from './progress';
 import { withoutCheckMarkers } from './report';
@@ -158,7 +160,8 @@ export function webIncompleteReason(
 }
 
 type ProviderInput = Pick<WorkerInput, 'provider'> & { input: Pick<WorkerInput['input'], 'model' | 'effort'> };
-export const providerEnvKey = (id: string) => isCustomProvider(id) ? customProviderEnvKey : 'THEOREMOS_PROVIDER_API_KEY';
+export const providerEnvKey = (id: string) =>
+  isCustomProvider(id) ? customProviderEnvKey : 'THEOREMOS_PROVIDER_API_KEY';
 export function webProviderConfig(input: ProviderInput, modelCatalog?: string): string {
   const envKey = providerEnvKey(input.provider.id);
   return stringifyToml({
@@ -385,9 +388,11 @@ export async function runWebProofSolver(
   solverRoot: string,
   modules?: RuntimeSolverModules,
   signal?: AbortSignal,
+  persistence?: SolverPersistence,
 ): Promise<void> {
   let rejection: string | undefined;
   await runSolver(args, solverRoot, modules, signal, {
+    persistence,
     onRejected: reason => {
       rejection = reason;
     },
@@ -453,7 +458,12 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
     return;
   }
   const workspaceRoot = process.env.THEOREMOS_WORKER_ROOT || '/work';
-  const directory = fs.mkdtempSync(path.join(workspaceRoot, 'run-'));
+  const capacity = reserveProofWorkspace(workspaceRoot);
+  const volume = process.env.THEOREMOS_WORKER_RECOVERY;
+  const recovery = volume ? proofRecovery(volume, workspaceRoot, request) : undefined;
+  const restored = request.resume && recovery?.restore();
+  if (request.resume && !restored) throw new Error('math_recovery_unavailable');
+  const directory = restored?.directory ?? fs.mkdtempSync(path.join(workspaceRoot, 'run-'));
   const activeRunFile = path.join(workspaceRoot, 'active-run.json');
   const activateRound = (
     output: string,
@@ -466,25 +476,25 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
   let output = path.join(directory, 'result.json');
   let bridge = activateRound(output);
   const profile = path.join(directory, 'codex');
-  prepareWebProviderProfile(profile, request);
+  if (!restored) prepareWebProviderProfile(profile, request);
   fs.mkdirSync(process.env.HOME || '/work/home', { recursive: true, mode: 0o700 });
   // Each container owns this profile. No machine profile or authentication file is read.
   process.env.CODEX_HOME = profile;
   process.env.DEEPSCIENTIST_MATH_ENV_FILE = path.join(directory, 'math.env');
-  fs.writeFileSync(process.env.DEEPSCIENTIST_MATH_ENV_FILE, '', { mode: 0o400, flag: 'wx' });
+  if (!restored) fs.writeFileSync(process.env.DEEPSCIENTIST_MATH_ENV_FILE, '', { mode: 0o400, flag: 'wx' });
   const originalLog = console.log;
   let artifactSampler: ReturnType<typeof createWebArtifactSampler> | undefined;
   let observationTimer: ReturnType<typeof setInterval> | undefined;
   let capturePending: Promise<unknown> | undefined;
-  const capture = async (final = false) => {
+  const capture = async (final = false, checkpoint = false) => {
     if (final) await capturePending;
     const stateFile = `${output}.runtime/state.json`;
     return (capturePending ??= bridge
-      .capture({ includeCatalog: final, force: final })
+      .capture({ includeCatalog: final && !checkpoint, force: final })
       .catch(error => {
         // The marker exists during preparation, before the first solver checkpoint is available.
         if (fs.existsSync(stateFile) && error instanceof Error && error.message !== 'math_runtime_lease_busy')
-          send({ type: 'progress', event: 'observation_unavailable', message: `研究观察暂不可用：${error.message}。` });
+          send({ type: 'progress', event: 'observation_unavailable', message: '研究观察暂不可用。' });
       })
       .finally(() => {
         capturePending = undefined;
@@ -513,24 +523,33 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
     const researchArguments = webResearchArguments(request.input);
     const environment = getLeanTaskEnvironment(request.input.environment ?? 'standard');
     configureWebProofSearchEnvironment(environment.id);
-    const receipt = prepareWebProblem(directory, request);
+    const receipt = restored?.seed ?? prepareWebProblem(directory, request);
     const buildFile = process.env.THEOREMOS_WORKER_BUILD || '/opt/theoremos-build.json';
     const buildIndex = readMathJson(buildFile) as { buildManifestRef: string };
     const build = readMathBuildManifest(buildIndex.buildManifestRef, root, path.join(root, 'out/main'), 'source');
     const taskFile = receipt.taskFile;
-    const knowledgeFile = freezeWebKnowledge(directory, request.knowledgeCatalog);
-    const expertCardArguments = webExpertCardArguments(directory, request);
+    const knowledgeFile = restored
+      ? request.input.knowledgeDigest
+        ? path.join(directory, 'input-knowledge.json')
+        : undefined
+      : freezeWebKnowledge(directory, request.knowledgeCatalog);
+    const expertCardArguments = restored
+      ? request.researchConfiguration?.personalExperts?.length && request.input.nativeTeamCapacity
+        ? ['--skill-expert-cards-file', path.join(directory, 'personal-experts.json')]
+        : []
+      : webExpertCardArguments(directory, request);
     if (request.input.knowledgeDigest) {
       if (!knowledgeFile) throw new Error('math_knowledge_identity_changed');
       readKnowledgeCatalog(knowledgeFile, request.input.knowledgeDigest);
     }
     const continuationFile =
-      request.continuation &&
-      writeWebContinuation(directory, request.continuation, {
-        taskFile,
-        workspace: receipt.workspaceRoot,
-        receiptFile: receipt.activeProblemPath,
-      });
+      !restored && request.continuation
+        ? writeWebContinuation(directory, request.continuation, {
+            taskFile,
+            workspace: receipt.workspaceRoot,
+            receiptFile: receipt.activeProblemPath,
+          })
+        : undefined;
     observationTimer = setInterval(() => {
       artifactSampler?.sample();
       void capture();
@@ -555,18 +574,28 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
           buildFile,
           directory,
           activeRunFile,
+          ...(volume ? [volume] : []),
           ...(journalDirectory ? [journalDirectory] : []),
         ],
       },
       {
         tools,
         privateRunRoot: directory,
-        hiddenRoots: [root, buildState, buildFile, activeRunFile, ...(journalDirectory ? [journalDirectory] : [])],
+        hiddenRoots: [
+          root,
+          buildState,
+          buildFile,
+          activeRunFile,
+          ...(journalDirectory ? [journalDirectory] : []),
+          ...(volume ? [volume] : []),
+        ],
       },
     );
+    let savedTurns = request.resume?.point.turns ?? 0;
+    let warned = false;
     const completed = await runWebLibraryResearch({
       directory,
-      request,
+      request: restored ? { ...request, input: { ...request.input, maxRunSeconds: restored.maxRunSeconds } } : request,
       seed: receipt,
       output,
       continuationFile,
@@ -593,6 +622,7 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
           });
         await runWebProofSolver(
           [
+            ...(restored && !round.round ? ['--resume'] : []),
             '--workspace',
             round.seed.workspaceRoot,
             '--task-file',
@@ -648,6 +678,35 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
           root,
           modules,
           watchdog.signal,
+          {
+            beforeSave: capacity.beforeSave,
+            release: capacity.release,
+            beforeDispatch: () => {
+              capacity.check(`${output}.runtime/state.json`);
+              recovery?.beforeDispatch();
+            },
+            settled: async (state, executionMs) => {
+              if (!recovery || round.round || !state.threadId || state.turns <= savedTurns) return;
+              await capture(true, true);
+              try {
+                const point = recovery.save(directory, receipt, state, (restored?.executionMs ?? 0) + executionMs);
+                savedTurns = state.turns;
+                send({ type: 'recovery', point });
+                warned = false;
+              } catch (error) {
+                const failure = classifyWebError(error);
+                if (failure.reason === 'math_workspace_full' || failure.reason === 'math_persistence_failed')
+                  throw new Error('math_persistence_failed');
+                if (!warned)
+                  send({
+                    type: 'progress',
+                    event: 'recovery_unavailable',
+                    message: '恢复点未能保存，请检查持久化存储。网页观察记录不能用于续跑。',
+                  });
+                warned = true;
+              }
+            },
+          },
         );
         artifactSampler.sample();
         await capture(true);
@@ -677,6 +736,7 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
         'tokenBudget',
         'libraryResearch',
         'libraryUsage',
+        'failureReport',
       ]
         .filter(field => Object.hasOwn(raw, field))
         .map(field => [field, raw[field]]),
@@ -685,6 +745,14 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
     if (disconnected) report.reason = 'math_host_disconnected';
     const failure = disconnected ? { kind: 'network', reason: 'math_host_disconnected' } : classifyWebResult(raw);
     if (failure) report.failure = failure;
+    if (raw.status === 'runtime_error' || raw.status === 'incomplete') {
+      if (failure?.reason) report.reason = failure.reason;
+      else delete report.reason;
+    }
+    if (Array.isArray(report.workers))
+      report.workers = report.workers.map(({ error, ...worker }) =>
+        error ? { ...worker, error: classifyWebError(error).reason ?? 'math_worker_failed' } : worker,
+      );
     const stopReason = webIncompleteReason(raw, request.input);
     if (stopReason) report.stopReason = stopReason;
     report.environment = {
@@ -732,6 +800,7 @@ async function main(watchdog: ReturnType<typeof createWebHostDisconnectWatchdog>
   } finally {
     clearInterval(observationTimer);
     request.input.apiKey = '';
+    capacity.release();
     console.log = originalLog;
   }
 }
@@ -748,8 +817,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     },
   });
   main(watchdog, controlledStdin)
-    .catch(() => {
-      process.stdout.write(JSON.stringify({ type: 'error', message: '运行输入无效或环境无法初始化。' }) + '\n');
+    .catch(error => {
+      process.stdout.write(
+        JSON.stringify({ type: 'error', message: '运行输入无效或环境无法初始化。', failure: classifyWebError(error) }) +
+          '\n',
+      );
       process.exitCode = 1;
     })
     .finally(() => {

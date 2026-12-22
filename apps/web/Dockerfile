@@ -48,7 +48,7 @@ RUN npm install --global @openai/codex@0.172.0 \
     && elan toolchain install leanprover/lean4:v4.36.0 \
     && chmod -R a+rX /opt/elan \
     && mkdir -p /work && chown 10001:10001 /work \
-    && install -d -o 10001 -g 10001 -m 0700 /var/theoremos-proof
+    && install -d -o 10001 -g 10001 -m 0700 /var/theoremos-proof /var/theoremos-recovery
 
 FROM worker-tools AS worker-mathlib
 RUN apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends \
@@ -93,6 +93,7 @@ LABEL org.theoremos.native-team-workflow=v2
 LABEL org.theoremos.team-profile-preferences=v1
 LABEL org.theoremos.team-expert-cards=v1
 LABEL org.theoremos.worker-control=v1
+LABEL org.theoremos.proof-recovery=v1
 ENTRYPOINT ["/opt/theorem-os/apps/web/worker-entrypoint.sh"]
 
 FROM source AS web

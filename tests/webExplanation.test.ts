@@ -11,7 +11,11 @@ import {
 } from '../apps/web/explanation';
 import { explanationKey, WebExplanations } from '../apps/web/explanations';
 import { informalizationAuditInput, informalizationBatches } from '../src/math/informalization';
-import { informalizationRetryLimit } from '../src/solver/informalization';
+import {
+  informalizationRetryLimit,
+  informalizationWriterInputUnbound,
+  informalizationWriterStalled,
+} from '../src/solver/informalization';
 import { explanationStopReason, startGatewayForwarder } from '../apps/web/explanationWorker';
 import { parseExplanationMessage, type WebRunner } from '../apps/web/runner';
 import type { WebExplanation, WebRun, WorkerExplanationInput, WorkerExplanationMessage } from '../apps/web/shared';
@@ -512,9 +516,16 @@ describe('web explanation jobs', () => {
     await jobs.close();
   });
 
-  it.each(['same', 'changed'] as const)(
-    'releases the slot and carries private work across a retry with the %s gateway',
-    async configuration => {
+  it.each([
+    [informalizationRetryLimit, 'same'],
+    [informalizationRetryLimit, 'changed'],
+    [informalizationWriterInputUnbound, 'same'],
+    [informalizationWriterInputUnbound, 'changed'],
+    [informalizationWriterStalled, 'same'],
+    [informalizationWriterStalled, 'changed'],
+  ] as const)(
+    'releases the slot after %s and checks private work on retry with the %s gateway',
+    async (reason, configuration) => {
       const root = fs.mkdtempSync(path.join(os.tmpdir(), 'web-explanation-retry-'));
       const storage = new WebStorage(root),
         runner = new ExplainRunner();
@@ -528,11 +539,15 @@ describe('web explanation jobs', () => {
         const next = jobs.create('owner-b', proofRun, request());
         await settle();
         expect(runner.calls.map(call => call.input.id)).toEqual([first.id]);
-        runner.calls[0]!.send({ type: 'progress', progress: { phase: 'retrying', round: 1, modelRequestFailures: 3 } });
+        const progress =
+          reason === informalizationRetryLimit
+            ? { phase: 'retrying' as const, round: 1, modelRequestFailures: 3 }
+            : { phase: 'revising' as const, round: 3, modelRequestFailures: 0 };
+        runner.calls[0]!.send({ type: 'progress', progress });
         runner.calls[0]!.send({
           type: 'result',
           status: 'error',
-          reason: informalizationRetryLimit,
+          reason,
           checkpoint: workerCheckpoint,
         });
         runner.calls[0]!.resolve();
@@ -541,8 +556,8 @@ describe('web explanation jobs', () => {
         expect(runner.calls[1]!.input.checkpoint).toBeUndefined();
         expect(jobs.read('owner-a', proofRun, 'target_thm', 'zh')).toMatchObject({
           status: 'error',
-          reason: informalizationRetryLimit,
-          progress: { modelRequestFailures: 3, round: 1 },
+          reason,
+          progress,
         });
         expect(jobs.list('owner-a', proofRun.id)[0]).not.toHaveProperty('checkpoint');
         expect(jobs.read('owner-a', proofRun, 'target_thm', 'zh')).not.toHaveProperty('document');
@@ -600,7 +615,7 @@ describe('web explanation jobs', () => {
       environment: 'standard',
       apiKey: 'sk-explain-test-key',
       provider,
-      auditors: 2,
+      auditors: 1,
       maxRoundsPerBatch: 0,
       maxRunSeconds: 0,
       maxTotalTokens: 0,
@@ -900,6 +915,10 @@ describe('explanation worker protocol', () => {
     expect(explanationStopReason('stopped', informalizationRetryLimit, false)).toEqual({
       status: 'error',
       reason: informalizationRetryLimit,
+    });
+    expect(explanationStopReason('stopped', `${informalizationWriterInputUnbound}: private details`, false)).toEqual({
+      status: 'error',
+      reason: informalizationWriterInputUnbound,
     });
     expect(explanationStopReason('stopped', 'formalization_sandbox_canary_failed', false)).toEqual({
       status: 'error',

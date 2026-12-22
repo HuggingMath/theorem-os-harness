@@ -585,7 +585,9 @@ export type WebObservation = {
   declarations?: WebDeclarationArtifacts;
   coverage: { sources: 'recorded' | 'partial'; checks: 'recorded' | 'partial' };
 };
+export type WebLeadGuidance = { id: string; solverRunId: string; text: string };
 export type WebCommand =
+  | { type: 'lead-guidance'; guidance: WebLeadGuidance & Pick<WebGuidanceInput, 'observationRef'> }
   | { type: 'edit-preview' | 'edit'; proposal: WebPlanProposal }
   | { type: 'guidance'; guidance: WebGuidanceInput }
   /** Takes back a queued or deferred note before any agent receives it; `id` is this command's own identity. */

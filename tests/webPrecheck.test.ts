@@ -4,12 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { bootstrapLeanTask, LEAN_TASK_DECLARATIONS_MAX } from '../src/math/leanTask';
+import { getLeanTaskEnvironment } from '../src/math/leanTaskEnvironment';
 import { createWebService } from '../apps/web/server';
 import { readWebConfig } from '../apps/web/config';
 import type { WebRunner } from '../apps/web/runner';
-import { webLimits, type WebSession } from '../apps/web/shared';
+import { projectLimits, webLimits, type WebSession } from '../apps/web/shared';
 import {
   inspectStatement,
+  leanDiagnosticStream,
   leanDiagnostics,
   precheckResult,
   PrecheckSuperseded,
@@ -107,6 +109,25 @@ describe('Lean diagnostics', () => {
     expect(diagnostics).toHaveLength(40);
     expect(diagnostics[0].message!.length).toBe(1_501);
   });
+  it('retains late errors and sorry counts across split records, discarded output and a final unterminated line', () => {
+    const stream = leanDiagnosticStream(new Set(['Demo/中.lean']));
+    const warning = JSON.stringify({ severity: 'warning', pos: { line: 2, column: 1 }, data: 'unused' });
+    const error = JSON.stringify({
+      severity: 'error',
+      fileName: '/tmp/Demo/中.lean',
+      pos: { line: 3, column: 4 },
+      data: '类型不匹配',
+    });
+    stream.write((warning + '\n').repeat(80));
+    stream.write('not a diagnostic\n' + sorry.slice(0, 15));
+    stream.write(sorry.slice(15) + sorry + error.slice(0, 10));
+    stream.write(error.slice(10, 23));
+    stream.write(error.slice(23));
+    const result = stream.finish();
+    expect(result).toMatchObject({ errors: 1, sorries: 2 });
+    expect(result.diagnostics).toHaveLength(40);
+    expect(result.diagnostics[0]).toMatchObject({ file: 'Demo/中.lean', line: 3, column: 4, message: '类型不匹配' });
+  });
   it('names the status from the compile', () => {
     expect(precheckResult('standard', ok(leanOutput, 1), 2).status).toBe('errors');
     expect(precheckResult('standard', ok(sorry), 1)).toMatchObject({ status: 'ready', sorries: 1, targets: 1 });
@@ -114,6 +135,25 @@ describe('Lean diagnostics', () => {
     // A crash with nothing to show (out of memory, a missing image) says nothing about the statement.
     expect(precheckResult('mathlib', ok('', 137), 1).status).toBe('unavailable');
     expect(precheckResult('mathlib', { output: '', exitCode: null, timedOut: true }, 1).status).toBe('timeout');
+  });
+  it('keeps project sorry locations ahead of noisy warnings but never displaces errors', () => {
+    const fileName = '/tmp/Lib/Common.lean';
+    const record = { fileName, severity: 'warning', pos: { line: 12, column: 8 } };
+    const warning = JSON.stringify({ ...record, data: 'unused variable' });
+    const hole = JSON.stringify({ ...record, data: 'declaration uses `sorry`', kind: 'hasSorry' });
+    const error = JSON.stringify({ ...record, data: 'type mismatch', severity: 'error' });
+    const output = `${warning}\n`.repeat(50) + `${hole}\n`.repeat(45) + error;
+    const result = leanDiagnostics(output, new Set(['Lib/Common.lean']));
+    expect(result.sorries).toBe(45);
+    expect(result.diagnostics).toHaveLength(40);
+    expect(result.diagnostics[0]).toMatchObject({ severity: 'error', message: 'type mismatch' });
+    expect(result.diagnostics[1]).toMatchObject({
+      file: 'Lib/Common.lean',
+      line: 12,
+      column: 8,
+      message: 'declaration uses `sorry`',
+    });
+    expect(leanDiagnostics(hole)).toEqual({ diagnostics: [], errors: 0, sorries: 1 });
   });
 });
 
@@ -286,6 +326,139 @@ describe('POST /api/precheck', () => {
     };
   };
   const body = { environment: 'standard', source: 'theorem a : True := by sorry' };
+
+  it('counts the target at the module and UTF-8 byte limits and never compiles oversized projects', async () => {
+    const sizes: number[] = [];
+    const service = await start(async input => {
+      sizes.push(input.dependencySources!.length + 1);
+      return ok();
+    });
+    try {
+      const dependencies = Array.from({ length: projectLimits.modules - 1 }, (_, index) => ({
+        file: `Item${index}.lean`,
+        source: '',
+      }));
+      const project = { target: 'Main.lean', dependencies };
+      const imports = dependencies.map((_, index) => `import Item${index}`).join('\n');
+      const exact = await service.post({ source: imports, project });
+      expect((await exact.json()).precheck).toMatchObject({ status: 'complete', modules: projectLimits.modules });
+      dependencies.push({ file: 'Extra.lean', source: '' });
+      expect((await service.post({ source: `${imports}\nimport Extra`, project })).status).toBe(400);
+
+      const full = '--' + 'λ'.repeat((projectLimits.moduleBytes - 2) / 2);
+      const single = { target: 'Main.lean', dependencies: [] };
+      const tooLarge = await service.post({ source: full + ' ', project: single });
+      expect((await tooLarge.json()).precheck.status).toBe('invalid');
+      const modules = ['A', 'B', 'C', 'D'];
+      const source = modules.map(name => `import ${name}`).join('\n');
+      const remaining = projectLimits.bytes - 3 * projectLimits.moduleBytes - Buffer.byteLength(source);
+      project.dependencies = modules.map(name => ({
+        file: `${name}.lean`,
+        source: name === 'D' ? '--' + ' '.repeat(remaining - 2) : full,
+      }));
+      expect((await (await service.post({ source, project })).json()).precheck.status).toBe('complete');
+      const extraByte = await service.post({ source: source + ' ', project });
+      expect((await extraByte.json()).precheck.status).toBe('invalid');
+      expect(sizes).toEqual([projectLimits.modules, 5]);
+    } finally {
+      await service.close();
+    }
+  });
+
+  it('checks a project with large dependencies and invalidates cached results on transitive edits', async () => {
+    const seen: string[] = [];
+    const service = await start(async input => {
+      seen.push(input.sourceFile!);
+      const base = input.dependencySources?.find(item => item.file === 'Demo/Base.lean');
+      if (base?.source.startsWith('def')) return ok();
+      const diagnostic = (severity: string) =>
+        JSON.stringify({
+          severity,
+          fileName: 'Demo/Base.lean',
+          pos: { line: 2, column: 7 },
+          data: severity,
+        });
+      return ok((diagnostic('warning') + '\n').repeat(43) + diagnostic('error'), 1);
+    });
+    const input = {
+      source: 'import Demo.Middle\ndef target := middle',
+      project: {
+        target: 'Demo/Solution.lean',
+        lakefile: '[[require]]\nname = "unrelated-linter"',
+        manifest: JSON.stringify({ packages: [{ name: 'unrelated-linter', rev: 'a'.repeat(40) }] }),
+        dependencies: [
+          { file: 'Demo/Middle.lean', source: 'import Demo.Base\ndef middle := base' },
+          { file: 'Demo/Base.lean', source: 'def base := 2\n--' + 'x'.repeat(170_000) },
+        ],
+      },
+    };
+    try {
+      expect((await (await service.post(input)).json()).precheck).toMatchObject({ status: 'complete', modules: 3 });
+      expect((await (await service.post(input)).json()).precheck.cached).toBe(true);
+      input.project.dependencies[1].source = '\ndef base := invalid';
+      const changed = (await (await service.post(input)).json()).precheck;
+      expect(changed.status).toBe('errors');
+      expect(changed.diagnostics[0]).toMatchObject({ severity: 'error', file: 'Demo/Base.lean', line: 2 });
+      expect(seen).toEqual(['Demo/Solution.lean', 'Demo/Solution.lean']);
+    } finally {
+      await service.close();
+    }
+  });
+
+  it('distinguishes quoted dotted imports from nested modules', async () => {
+    const service = await start(async () => ok());
+    const project = {
+      target: 'Main.lean',
+      dependencies: [
+        { file: 'A.B.lean', source: 'def direct := 1' },
+        { file: 'A/B.lean', source: 'def nested := 2' },
+      ],
+    };
+    try {
+      const both = await service.post({ source: 'import «A.B»\nimport A.B', project });
+      expect((await both.json()).precheck).toMatchObject({ status: 'complete', modules: 3 });
+      const onlyNested = await service.post({ source: 'import A.B', project });
+      expect((await onlyNested.json()).precheck.status).toBe('invalid');
+    } finally {
+      await service.close();
+    }
+  });
+
+  it('rejects incompatible project snapshots, ambiguous paths and cycles before starting Lean', async () => {
+    let compiles = 0;
+    const service = await start(async () => {
+      compiles++;
+      return ok();
+    });
+    const source = 'import Demo.Base\nexample : True := trivial';
+    const base = { file: 'Demo/Base.lean', source: 'def base := 2' };
+    const project = { target: 'Demo/Main.lean', dependencies: [base] };
+    try {
+      for (const target of ['../Demo.lean', 'Mathlib/Basic.lean', 'a.b.lean', '.lake/Test.lean', 'lakefile.lean']) {
+        expect((await service.post({ source, project: { ...project, target } })).status).toBe(400);
+      }
+      expect((await service.post({ source, project, environment: 'standard' })).status).toBe(400);
+      expect((await service.post({ source, project, candidateTarget: { name: 'untrusted' } })).status).toBe(400);
+      for (const change of [
+        { dependencies: [base, base] },
+        { dependencies: [{ ...base, source: 'import Demo.Main' }] },
+        { dependencies: [base, { file: 'Unused.lean', source: '' }] },
+        { toolchain: 'leanprover/lean4:v4.8.0' },
+        { manifest: JSON.stringify({ packages: [{ name: 'mathlib', rev: 'missing' }] }) },
+        { lakefile: '[[require]]\nname = "mathlib"\nrev = "v4.8.0"' },
+        {
+          lakefile: '[[require]]\nname = "mathlib"\nrev = "other-branch"',
+          manifest: getLeanTaskEnvironment('mathlib').files['lake-manifest.json'],
+        },
+      ]) {
+        const result = await service.post({ source, project: { ...project, ...change } });
+        expect((await result.json()).precheck).toMatchObject({ status: 'invalid' });
+      }
+      expect(compiles).toBe(0);
+    } finally {
+      await service.close();
+    }
+  });
 
   it('is off when the runner cannot compile', async () => {
     const service = await start();

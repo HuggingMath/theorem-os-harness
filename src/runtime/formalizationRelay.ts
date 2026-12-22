@@ -560,9 +560,10 @@ export async function startFormalizationRelay(input: {
       };
       upstreamAttempted = true;
       renewIdleTimeout();
-      const upstream = profile.envKey === customProviderEnvKey
-        ? await fetchPublicProvider(profile.endpoint, upstreamInit)
-        : await globalThis.fetch(profile.endpoint, upstreamInit);
+      const upstream =
+        profile.envKey === customProviderEnvKey
+          ? await fetchPublicProvider(profile.endpoint, upstreamInit)
+          : await globalThis.fetch(profile.endpoint, upstreamInit);
       controller.signal.throwIfAborted();
       if (!upstream.ok) {
         failure = 'upstream-http-error';
