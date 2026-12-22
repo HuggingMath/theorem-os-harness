@@ -7,10 +7,20 @@ import type { ResearchLibraryProposalOrigin } from './researchLibraryProposalOri
 export type ResearchVisibility = 'private' | 'members' | 'public';
 export type ResearchMemberRole = 'collaborator' | 'reader';
 export type ResearchAuthor = { id: string; displayName: string };
+export type ResearchProfileCover = { image: string; position: number };
+export type ProfileContact = {
+  wechat?: string;
+  email?: string;
+  /** One optional title per URL, in the same order as links. */
+  labels?: string[];
+};
 export type ResearcherProfile = ResearchAuthor & {
+  avatar?: string;
+  cover?: ResearchProfileCover;
   fields: string[];
   bio: string;
   links: string[];
+  contact?: ProfileContact;
   visibility: 'private' | 'public';
   revision: number;
   createdAt: string;
@@ -32,9 +42,12 @@ export type ResearcherDirectoryProfile = ResearcherProfile & {
 export type ResearchMutation = { requestId: string; expectedRevision?: number };
 export type ResearchProfileInput = ResearchMutation & {
   displayName: string;
+  avatar?: string | null;
+  cover?: ResearchProfileCover | null;
   fields?: string[];
   bio?: string;
   links?: string[];
+  contact?: ProfileContact;
   visibility?: 'private' | 'public';
 };
 export type ResearchProjectInput = ResearchMutation & {
@@ -321,7 +334,15 @@ export type ResearchProjectSummary = {
   updatedAt: string;
   permissions: { manage: boolean; edit: boolean; discuss: boolean; member: boolean };
   following?: boolean;
+  starred?: boolean;
+  starCount?: number;
   candidateDeliveryPolicy?: 'direct' | 'reviewed';
+};
+export type ResearchConnection = ResearchAuthor & { avatar?: string; fields: string[]; following: boolean };
+export type ResearchNetwork = {
+  following: ResearchConnection[];
+  followers: ResearchConnection[];
+  stars: ResearchProjectSummary[];
 };
 export type ResearchProjectDetail = ResearchProjectSummary & {
   /** Names only for members whose profiles are visible to this viewer; no private profile fields. */

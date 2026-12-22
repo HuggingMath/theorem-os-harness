@@ -1,6 +1,5 @@
 /** The workbench shell: composer, settings, run list, overview, source and report views, dialogs and toasts. */
 export const app: Record<string, string> = {
-  最新公开链接: 'Latest public links',
   经典协作: 'Classic coordination',
   项目技能: 'Project skill',
   'Codex 原生团队': 'Native Codex team',

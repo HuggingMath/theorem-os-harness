@@ -117,7 +117,23 @@ WantedBy=timers.target
 
 ## 本机自动备份与监控
 
-`scripts/web-operations-scheduled.ts` 和 `scripts/web-operations-monitor.ts` 是独立宿主命令，只依赖同目录的 `web-operations.ts` 与 Node 内建模块，不改变网页和 CLI 研究运行时。部署时将这三个文件复制到仓库外、按完整提交 SHA 固定的目录，保留文件间的相对路径；定时器引用该固定目录，避免工作树编辑影响运行中的运维任务。
+宿主机的定时备份和监控脚本都会加载 `web-operations.ts`。安装时从待发布提交的干净检出中复制以下文件，保留相对路径。安装后逐一执行三个入口的 `--help`，确认依赖可加载。`OPS_RELEASE` 指向仓库外以该完整提交 SHA 命名的新目录，systemd 模板的 `@ROOT@` 指向同一目录。
+
+```bash
+(
+  set -eu
+  : "${OPS_RELEASE:?Set OPS_RELEASE to the new absolute release directory}"
+  for file in scripts/web-operations.ts scripts/web-operations-scheduled.ts \
+              scripts/web-operations-monitor.ts scripts/legacyResearchWorkers.ts \
+              apps/web/paperTypes.ts apps/web/workerOwner.ts; do
+    install -D -m 0644 "$file" "$OPS_RELEASE/$file"
+  done
+  cd "$OPS_RELEASE"
+  for tool in web-operations web-operations-scheduled web-operations-monitor; do
+    bun "scripts/$tool.ts" --help >/dev/null
+  done
+)
+```
 
 ```bash
 bun scripts/web-operations-scheduled.ts backup --container theorem-os-web-1 \
