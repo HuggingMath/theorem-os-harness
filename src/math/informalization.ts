@@ -1,3 +1,40 @@
+import {
+  INFORMALIZATION_ARTICLE_POLICY,
+  INFORMALIZATION_APPLICATION_POLICY,
+  applicationInstructions,
+  checksArticle,
+  articleContext,
+  articleInstructions,
+  articleWriterErrors,
+  repeatedArguments,
+  proseFormulas,
+  type ArticleGuide,
+} from './informalizationArticle';
+import {
+  INFORMALIZATION_RECONSTRUCTION_POLICY,
+  INFORMALIZATION_AUTOMATION_POLICY,
+  INFORMALIZATION_MOTIVATION_POLICY,
+  motivationWriterInstructions,
+  checksMotivation,
+  proofArticleGuide,
+  motivationParagraphs,
+  readingGaps,
+  checksAutomation,
+  automationInstructions,
+  automationWriterInstructions,
+  readingGoals,
+  usesDependencyPlan,
+  arrangeProof,
+  arrangementErrors,
+  goalTableInstructions,
+  planErrors,
+  proofPlanInput,
+  readingErrors,
+  readingEvidenceSchema,
+  readingInput,
+  readerLemmas,
+  type ProofPlan,
+} from './informalizationReading';
 import labels from './informalizationLabels.json';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,6 +72,7 @@ import {
   placeExcerpts,
   sectionStepGoals,
   statementRegion,
+  type SourceOffsets,
   type StepGoalsOptions,
 } from './informalizationAlignment';
 
@@ -54,7 +92,28 @@ import {
  */
 export const INFORMALIZATION_PROTOCOL = 'lean-proof-informalization-v1';
 /** The request freezes its role instructions, including for resumed jobs. */
-export const INFORMALIZATION_EXPLANATION_POLICIES = ['mathematical-steps-v1', 'mathematical-steps-v2'] as const;
+export const INFORMALIZATION_EXPOSITION_POLICY = 'mathematical-exposition-v1';
+export const INFORMALIZATION_READER_POLICY = 'mathematical-exposition-v2';
+export {
+  INFORMALIZATION_RECONSTRUCTION_POLICY,
+  INFORMALIZATION_AUTOMATION_POLICY,
+  INFORMALIZATION_MOTIVATION_POLICY,
+  INFORMALIZATION_ARTICLE_POLICY,
+  INFORMALIZATION_APPLICATION_POLICY,
+};
+export const hasIndependentReader = (policy?: string) =>
+  policy === INFORMALIZATION_READER_POLICY || usesDependencyPlan(policy);
+export const INFORMALIZATION_EXPLANATION_POLICIES = [
+  'mathematical-steps-v1',
+  'mathematical-steps-v2',
+  INFORMALIZATION_EXPOSITION_POLICY,
+  INFORMALIZATION_READER_POLICY,
+  INFORMALIZATION_RECONSTRUCTION_POLICY,
+  INFORMALIZATION_AUTOMATION_POLICY,
+  INFORMALIZATION_MOTIVATION_POLICY,
+  INFORMALIZATION_ARTICLE_POLICY,
+  INFORMALIZATION_APPLICATION_POLICY,
+] as const;
 export const INFORMALIZATION_EXPLANATION_POLICY = INFORMALIZATION_EXPLANATION_POLICIES[1];
 export const INFORMALIZATION_CONCISE_POLICY = 'concise-proof-v1';
 /**
@@ -63,6 +122,7 @@ export const INFORMALIZATION_CONCISE_POLICY = 'concise-proof-v1';
  * their inputs, schemas, instructions and digests.
  */
 export const INFORMALIZATION_OUTLINE_POLICY = 'proof-outline-v1';
+export const INFORMALIZATION_LAYERED_OUTLINE_POLICY = 'proof-outline-v2';
 /**
  * Phrase alignment, opted into per request: the writer also pairs phrases of its prose with the Lean text they translate
  * (links), the host checks each pair is verbatim on both sides and inside the Lean the statement or step explains, and
@@ -146,7 +206,7 @@ export const informalizationRequestSchema = z
       .optional(),
     alignment: z.enum(INFORMALIZATION_ALIGNMENTS).optional(),
     explanationPolicy: z.enum([...INFORMALIZATION_EXPLANATION_POLICIES, INFORMALIZATION_CONCISE_POLICY]).optional(),
-    outlinePolicy: z.literal(INFORMALIZATION_OUTLINE_POLICY).optional(),
+    outlinePolicy: z.enum([INFORMALIZATION_OUTLINE_POLICY, INFORMALIZATION_LAYERED_OUTLINE_POLICY]).optional(),
     language: z.enum(['zh', 'en']),
     writer: formalizationModelConfigurationSchema,
     auditors: z.array(auditorSchema).min(1).max(5),
@@ -535,7 +595,17 @@ const routeSchema = z
   .array(z.object({ claim: prose(2000), declarations: z.array(declaration).min(1).max(64) }).strict())
   .min(2)
   .max(6);
-export type InformalizationRoute = { claim: string; declarations: string[] }[];
+const layeredRouteSchema = z
+  .array(
+    routeSchema.element.extend({
+      title: prose(160),
+      reason: prose(1000),
+      startParagraph: z.number().int().min(1).max(200),
+    }),
+  )
+  .min(1)
+  .max(6);
+export type InformalizationRoute = (z.infer<typeof routeSchema.element> | z.infer<typeof layeredRouteSchema.element>)[];
 const sections = <Shape extends z.ZodRawShape>(shape: Shape) => z.array(z.object(shape).strict()).min(1).max(64);
 export const informalizationOutlinedWriterOutputSchema = informalizationWriterOutputSchema
   .extend({
@@ -549,6 +619,19 @@ export const informalizationOutlinedAlignedWriterOutputSchema = informalizationA
     route: routeSchema.nullable(),
   })
   .strict();
+const layeredWriter = informalizationOutlinedWriterOutputSchema.extend({ route: layeredRouteSchema.nullable() });
+const layeredAlignedWriter = informalizationOutlinedAlignedWriterOutputSchema.extend({
+  route: layeredRouteSchema.nullable(),
+});
+/** Checkpoints and evidence span policies. Submissions are parsed against the frozen request below. */
+export const storedInformalizationWriterSchema = z.union([
+  informalizationOutlinedAlignedWriterOutputSchema,
+  informalizationOutlinedWriterOutputSchema,
+  layeredAlignedWriter,
+  layeredWriter,
+  informalizationAlignedWriterOutputSchema,
+  informalizationWriterOutputSchema,
+]);
 const summaryVerdict = z.object({ verdict: z.enum(['faithful', 'mismatch']), explanation }).strict();
 const routeVerdict = z.object({ verdict: z.enum(['consistent', 'inconsistent', 'absent']), explanation }).strict();
 export const informalizationOutlinedAuditOutputSchema = informalizationAuditOutputSchema
@@ -566,14 +649,12 @@ export const informalizationOutlinedAlignedAuditOutputSchema = informalizationAl
     route: routeVerdict,
   })
   .strict();
-const writerOutputSchema = (alignment: Alignment, outline?: OutlinePolicy) =>
-  outline
-    ? alignment
-      ? informalizationOutlinedAlignedWriterOutputSchema
-      : informalizationOutlinedWriterOutputSchema
-    : alignment
-      ? informalizationAlignedWriterOutputSchema
-      : informalizationWriterOutputSchema;
+const writerOutputSchema = (alignment: Alignment, outline?: OutlinePolicy) => {
+  if (outline === INFORMALIZATION_LAYERED_OUTLINE_POLICY) return alignment ? layeredAlignedWriter : layeredWriter;
+  if (outline)
+    return alignment ? informalizationOutlinedAlignedWriterOutputSchema : informalizationOutlinedWriterOutputSchema;
+  return alignment ? informalizationAlignedWriterOutputSchema : informalizationWriterOutputSchema;
+};
 const auditOutputSchema = (alignment: Alignment, outline?: OutlinePolicy) =>
   outline
     ? alignment
@@ -652,6 +733,15 @@ type BatchContextInput = {
   sources: readonly InformalizationSource[];
   explanationPolicy?: ExplanationPolicy;
 };
+function unitGoals(
+  unit: InformalizationUnit,
+  policy?: ExplanationPolicy,
+): ReturnType<typeof readingGoals> & {
+  goals?: InformalizationUnit['goals'];
+} {
+  if (hasIndependentReader(policy)) return readingGoals(unit, policy);
+  return unit.goals && policy !== INFORMALIZATION_CONCISE_POLICY ? { goals: unit.goals } : {};
+}
 function batchContext({ outline, batch, accepted, sources, explanationPolicy }: BatchContextInput) {
   const byName = new Map(outline.units.map(unit => [unit.name, unit]));
   const members = batch.declarations.map(name => byName.get(name)!);
@@ -661,6 +751,9 @@ function batchContext({ outline, batch, accepted, sources, explanationPolicy }: 
     .toSorted();
   return {
     target: outline.target,
+    ...(checksArticle(explanationPolicy)
+      ? { article: articleContext(outline, batch, accepted, explanationPolicy) }
+      : {}),
     units: members.map(unit => ({
       declaration: unit.name,
       kind: unit.kind,
@@ -673,7 +766,7 @@ function batchContext({ outline, batch, accepted, sources, explanationPolicy }: 
       citableLibrary: unit.external.filter(name => !incidentalLibraryName(name)),
       externalTruncated: unit.externalTruncated,
       // Absent in outlines without goal states, so their inputs and digests are unchanged.
-      ...(unit.goals && explanationPolicy !== INFORMALIZATION_CONCISE_POLICY ? { goals: unit.goals } : {}),
+      ...unitGoals(unit, explanationPolicy),
     })),
     // A dependency in a mutually recursive group may not have an accepted section yet.
     dependencies: outside.map(name => {
@@ -710,8 +803,11 @@ export function informalizationWriterInput(
     problemStatement: string | null;
     feedback: string | null;
     previousOutput: InformalizationWriterOutput | null;
+    plan?: ProofPlan;
   },
 ) {
+  const motivation = context.plan && motivationParagraphs(context.plan);
+  const articleGuide = proofArticleGuide(context.plan);
   const body = {
     schema: 'theorem-os.informalization-write-input.v1' as const,
     protocol: INFORMALIZATION_PROTOCOL,
@@ -722,6 +818,10 @@ export function informalizationWriterInput(
     ...outlineContext(context),
     batch: { index: context.batch.index, count: context.batch.count, final: context.batch.final },
     problemStatement: context.problemStatement,
+    ...(context.plan ? { plan: context.plan } : {}),
+    ...(motivation ? { motivationParagraphs: motivation } : {}),
+    ...(articleGuide ? { articleGuide } : {}),
+    ...(context.plan && 'deductions' in context.plan ? { arrangement: arrangeProof(context.plan) } : {}),
     ...batchContext(context),
     feedback: context.feedback,
     previousOutput: context.previousOutput,
@@ -805,12 +905,17 @@ export function informalizationAuditInput(
   },
 ) {
   const byName = new Map(context.outline.units.map(unit => [unit.name, unit]));
+  const batch = batchContext(context);
   const stepGoals = context.alignment
     ? {
-        stepGoals: context.explanation.sections.map(section => {
+        stepGoals: context.explanation.sections.map((section, index) => {
           const unit = byName.get(section.declaration);
+          const input = batch.units[index];
           return {
             declaration: section.declaration,
+            ...(input?.automation && input.declaration === section.declaration
+              ? { calculations: calculationReasons(input, section as InformalizationAlignedSection) }
+              : {}),
             steps: unit
               ? sectionStepGoals(
                   unit,
@@ -830,7 +935,7 @@ export function informalizationAuditInput(
     ...(context.explanationPolicy ? { explanationPolicy: context.explanationPolicy } : {}),
     ...outlineContext(context),
     batch: { index: context.batch.index, count: context.batch.count, final: context.batch.final },
-    ...batchContext(context),
+    ...batch,
     explanation: {
       sections: context.explanation.sections,
       overview: context.explanation.overview,
@@ -856,6 +961,7 @@ export function informalizationWriterRejections(
   input: InformalizationWriterInput,
   value: unknown,
   citations?: InformalizationCitationIssue[],
+  accepted?: ReadonlyMap<string, InformalizationSection>,
 ): string[] {
   const parsed = writerOutputSchema(input.alignment, input.outlinePolicy).safeParse(value);
   if (!parsed.success) return issues(parsed.error);
@@ -895,7 +1001,22 @@ export function informalizationWriterRejections(
       problems.push(`${where}: the Lean proof uses ${missing.join(', ')}; cite each in the step that uses it`);
     if (input.alignment)
       problems.push(...linkRejections(unit, section as InformalizationAlignedSection, index, citations));
+    else if (unit.automation) {
+      const { places } = placeExcerpts(
+        lineEnds(unit.source),
+        section.proof.map(step => step.lean),
+      );
+      problems.push(...missingCalculations(unit, places.flat(), false));
+    }
   });
+  if (input.plan && 'deductions' in input.plan)
+    problems.push(...arrangementErrors(input.plan, output.sections.at(-1)!));
+  if (checksArticle(input.explanationPolicy)) {
+    problems.push(...repeatedArguments(output.sections, accepted));
+    const guide = proofArticleGuide(input.plan);
+    if (guide && input.plan && 'keyLemmas' in input.plan)
+      problems.push(...articleWriterErrors(input.plan, guide, output.sections, routeOf(output)));
+  }
   if (input.batch.final !== (output.overview !== null))
     problems.push(
       input.batch.final ? 'overview is required in the final batch' : 'overview must be null before the final batch',
@@ -912,6 +1033,80 @@ export function informalizationWriterRejections(
       problems.push(`route: ${unknown.join(', ')} is not a declaration of this proof (see INPUT.declarations)`);
     if (route && !route.at(-1)!.declarations.includes(input.target))
       problems.push(`route: the last step must list the target ${input.target}`);
+    if (route && input.outlinePolicy === INFORMALIZATION_LAYERED_OUTLINE_POLICY) {
+      const paragraphs = output.sections.at(-1)!.proof.length;
+      if (paragraphs >= 4 && route.length < 2)
+        problems.push('route: use at least two stages for four or more paragraphs');
+      let previous = 0;
+      route.forEach((stage, index) => {
+        if (!('startParagraph' in stage)) return;
+        const start = stage.startParagraph;
+        if ((index === 0 && start !== 1) || start <= previous || start > paragraphs)
+          problems.push(
+            'route stage ' +
+              (index + 1) +
+              ': startParagraph must begin at 1 and increase strictly within the ' +
+              paragraphs +
+              ' target paragraphs',
+          );
+        if (!stage.declarations.includes(input.target))
+          problems.push('route stage ' + (index + 1) + ': include the target ' + input.target);
+        previous = start;
+      });
+    }
+  }
+  return problems;
+}
+
+/** The outer goals of a paragraph can hide intermediate calculations. Point auditors to the actual phrase
+ * and every execution of its tactic, using the same first-match rule as the reader. */
+function calculationReasons(unit: InformalizationWriterInput['units'][number], section: InformalizationAlignedSection) {
+  const source = lineEnds(unit.source);
+  const { places } = placeExcerpts(
+    source,
+    section.proof.map(step => step.lean),
+  );
+  const reasons: { paragraph: number; link: number; tactics: number[] }[] = [];
+  section.proof.forEach((step, index) => {
+    step.links?.forEach((link, linkIndex) => {
+      const span = findWithin(source, link.lean, places[index]!);
+      if (!span) return;
+      const site = calculationSite(unit, span, link.text);
+      if (site) reasons.push({ paragraph: index + 1, link: linkIndex + 1, tactics: site.tactics });
+    });
+  });
+  return reasons;
+}
+
+function calculationSite(unit: InformalizationWriterInput['units'][number], span: SourceOffsets, phrase: string) {
+  const sites = unit.automation?.filter(
+    site => span.start <= site.start && site.start + site.keyword.length <= span.end,
+  );
+  if (sites?.length !== 1) return;
+  const site = sites[0]!;
+  // A bare tactic label is not a mathematical reason. Allow ordinary uses of words such as “ring”.
+  const words = phrase.replaceAll('`', '').trim();
+  if (words === site.keyword || words === 'by ' + site.keyword) return;
+  return site;
+}
+
+/** A repeated tactic must match its own source position, even when the prose orders branches differently. */
+function missingCalculations(
+  unit: InformalizationWriterInput['units'][number],
+  regions: SourceOffsets[],
+  aligned: boolean,
+) {
+  const problems: string[] = [];
+  for (const site of unit.automation ?? []) {
+    if (regions.some(region => region.start <= site.start && site.start + site.keyword.length <= region.end)) continue;
+    const range = unit.goalTable!.tactics[site.tactics[0]!]!.range;
+    const action = aligned
+      ? 'Link a separate mathematical phrase without the tactic name to'
+      : 'Include an excerpt explaining';
+    problems.push(
+      `${unit.declaration}: ${action} ${site.keyword} at line ${range.line}, column ${range.column}.` +
+        ' Include surrounding Lean to distinguish repeated occurrences.',
+    );
   }
   return problems;
 }
@@ -930,6 +1125,7 @@ function linkRejections(
   const problems: string[] = [],
     source = lineEnds(unit.source),
     where = section.declaration;
+  const linked: SourceOffsets[] = [];
   const check = (
     step: number | null,
     index: number,
@@ -942,11 +1138,14 @@ function linkRejections(
       citations?.push({ section: sectionIndex, step, index, field: 'text' });
       problems.push(`${where} ${place}: link text is not verbatim text of it: ${link.text.slice(0, 200)}`);
     }
-    if (!findWithin(source, link.lean, regions)) {
+    const span = findWithin(source, link.lean, regions);
+    if (!span) {
       citations?.push({ section: sectionIndex, step, index, field: 'lean' });
       problems.push(
         `${where} ${place}: link lean is not verbatim text of the Lean it explains: ${link.lean.slice(0, 200)}`,
       );
+    } else if (step !== null && unit.automation && calculationSite(unit, span, link.text)) {
+      linked.push(span);
     }
   };
   if (unit.kind === 'theorem' && !section.statementLinks.length)
@@ -960,58 +1159,11 @@ function linkRejections(
   section.proof.forEach((step, index) => {
     step.links.forEach((link, linkIndex) => check(index, linkIndex, link, step.text, places[index]!));
   });
+  // A malformed citation is repaired first. The assembled draft is checked again before audit.
+  if (!problems.length && unit.automation) problems.push(...missingCalculations(unit, linked, true));
   return problems;
 }
 
-/**
- * The formulas of prose as the explanation page reads them: `$…$`, `$$…$$`, `\(…\)` and `\[…\]` outside inline code, with
- * `\$` an escaped dollar sign and `**…**` read on its own (apps/web/client/explainText.ts).
- */
-function proseFormulas(text: string): string[] {
-  const formulas: string[] = [],
-    fence = /`+/y;
-  for (let index = 0; index < text.length;) {
-    if (text.startsWith('\\$', index)) {
-      index += 2;
-      continue;
-    }
-    fence.lastIndex = index;
-    const ticks = fence.exec(text)?.[0];
-    if (ticks) {
-      const end = text.indexOf(ticks, index + ticks.length);
-      index = end > 0 ? end + ticks.length : index + ticks.length;
-      continue;
-    }
-    const bold = text.startsWith('**', index) ? text.indexOf('**', index + 2) : -1;
-    if (bold > index + 2) {
-      formulas.push(...proseFormulas(text.slice(index + 2, bold)));
-      index = bold + 2;
-      continue;
-    }
-    const delimiter = (
-      [
-        ['$$', '$$'],
-        ['\\[', '\\]'],
-        ['\\(', '\\)'],
-        ['$', '$'],
-      ] as const
-    ).find(([open]) => text.startsWith(open, index));
-    let end = -1;
-    if (delimiter)
-      for (let at = index + delimiter[0].length; at < text.length; at++) {
-        if (text.startsWith(delimiter[1], at)) {
-          end = at;
-          break;
-        }
-        if (text[at] === '\\') at++;
-      }
-    if (delimiter && end > index + delimiter[0].length) {
-      formulas.push(text.slice(index + delimiter[0].length, end));
-      index = end + delimiter[1].length;
-    } else index++;
-  }
-  return formulas;
-}
 /**
  * Lean names written inside a formula, where TeX reads `_` as a subscript and drops spaces (`$Nat.two_mul n$` draws
  * "Nat.two" with a subscript m). Only exact names this batch can cite, with a `.` or `_`, count, so `$a_n$` is mathematics.
@@ -1045,9 +1197,15 @@ function formulaNameRejections(input: InformalizationWriterInput, output: Inform
     if (sentence) check(`${where} summary`, sentence, known);
   });
   if (output.overview !== null) check('overview', output.overview, new Set(input.units.flatMap(names)));
-  (routeOf(output) ?? []).forEach((step, index) =>
-    check(`route step ${index + 1}`, step.claim, new Set([...input.units.flatMap(names), ...lean(step.declarations)])),
-  );
+  (routeOf(output) ?? []).forEach((step, index) => {
+    const known = new Set([...input.units.flatMap(names), ...lean(step.declarations)]);
+    const where = 'route step ' + (index + 1);
+    check(where, step.claim, known);
+    if ('startParagraph' in step) {
+      check(where + ' title', step.title, known);
+      check(where + ' reason', step.reason, known);
+    }
+  });
   return problems;
 }
 /**
@@ -1058,8 +1216,9 @@ export function informalizationWriterSubmissionRejections(
   input: InformalizationWriterInput,
   value: unknown,
   citations: InformalizationCitationIssue[] = [],
+  accepted?: ReadonlyMap<string, InformalizationSection>,
 ): string[] {
-  const problems = informalizationWriterRejections(input, value, citations);
+  const problems = informalizationWriterRejections(input, value, citations, accepted);
   if (input.explanationPolicy === INFORMALIZATION_CONCISE_POLICY || problems.length !== citations.length)
     return problems;
   return [...problems, ...formulaNameRejections(input, value as InformalizationWriterOutput)];
@@ -1235,10 +1394,12 @@ const indented = (value: string, indent: string) =>
     .map(line => (line.trim() ? indent + line : ''))
     .join('\n');
 export type InformalizationRenderInput = {
+  explanationPolicy?: ExplanationPolicy;
   language: InformalizationRequest['language'];
   outline: InformalizationOutline;
   sections: readonly InformalizationSection[];
   overview: string;
+  articleGuide?: ArticleGuide;
   /** The audited route of an outlined explanation; absent otherwise, and the Markdown is then as before. */ route?: InformalizationRoute | null;
   provenance: {
     sources: readonly Pick<InformalizationRequest['sources'][number], 'origin' | 'sha256'>[];
@@ -1247,7 +1408,7 @@ export type InformalizationRenderInput = {
   };
 };
 
-/** Deterministic Markdown; definitions first, then lemmas in dependency order, the main theorem's proof last. */
+/** The frozen policy determines the Markdown layout as well as the writing instructions. */
 export function renderInformalization(input: InformalizationRenderInput): string {
   const label = labels[input.language],
     { outline } = input;
@@ -1273,9 +1434,31 @@ export function renderInformalization(input: InformalizationRenderInput): string
       ? `${label.main} ${code(name)}`
       : `${label.kinds[unit.kind]} ${numbers.get(name)} ${code(name)}`;
   };
+  const exposition =
+    input.explanationPolicy === INFORMALIZATION_EXPOSITION_POLICY || hasIndependentReader(input.explanationPolicy);
+  const headings = new Map<number, string>();
+  for (const stage of input.route ?? []) {
+    if ('startParagraph' in stage) headings.set(stage.startParagraph, line(stage.title));
+  }
+  const routeText = (stage: InformalizationRoute[number]) =>
+    'startParagraph' in stage
+      ? '**' + line(stage.title) + '** · ' + line(stage.claim) + ' ' + line(stage.reason)
+      : line(stage.claim);
   const steps = (section: InformalizationSection) =>
     section.proof
       .map((step, index) => {
+        const heading = section.declaration === target.name ? headings.get(index + 1) : undefined;
+        if (exposition) {
+          const sources = step.lean.map(excerpt => leanBlock(excerpt, ''));
+          if (step.uses.length) sources.unshift(step.uses.map(reference).join(label.separator));
+          return [
+            ...(heading ? ['### ' + heading] : []),
+            step.text.trim(),
+            '<details><summary>Lean · ' + label.basis + '</summary>',
+            ...sources,
+            '</details>',
+          ].join('\n\n');
+        }
         const prefix = `${index + 1}. `,
           indent = ' '.repeat(prefix.length);
         const body = [prefix + indented(step.text, indent).trimStart()];
@@ -1286,6 +1469,7 @@ export function renderInformalization(input: InformalizationRenderInput): string
           body.push(indent + 'Lean' + label.colon + inline.map(item => code(item.trim())).join(label.separator));
         for (const item of step.lean.filter(value => !inline.includes(value)))
           body.push(leanBlock(item.replace(/\s+$/u, ''), indent));
+        if (heading) body.unshift('### ' + heading);
         return body.join('\n\n');
       })
       .join('\n\n');
@@ -1311,6 +1495,56 @@ export function renderInformalization(input: InformalizationRenderInput): string
     `${label.axioms}${label.colon}` +
     (outline.axioms.length ? outline.axioms.map(code).join(label.separator) : '—') +
     label.stop;
+  if (exposition) {
+    const guide = input.articleGuide;
+    const zh = input.language === 'zh';
+    const notes = guide
+      ? [
+          ...guide.definitions.map(name => '- ' + line(sections.get(name)!.statement)),
+          ...guide.lemmas.map(({ declaration, paragraph, application }) => {
+            const source = sections.get(declaration)!;
+            return (
+              '- ' +
+              (zh ? '第 ' + paragraph + ' 段' : 'Paragraph ' + paragraph) +
+              ' · **' +
+              line(source.title) +
+              '** ' +
+              line(source.statement) +
+              (application?.conditions
+                ? '\n  - **' +
+                  (zh ? '适用依据' : 'Conditions') +
+                  '** ' +
+                  line(application.conditions) +
+                  '\n  - **' +
+                  (zh ? '代入结果' : 'Consequence') +
+                  '** ' +
+                  line(application.result)
+                : '')
+            );
+          }),
+        ]
+      : [];
+    return (
+      [
+        '# ' + line(main.title),
+        '## ' + label.main,
+        main.statement.trim(),
+        '## ' + label.overview,
+        input.overview.trim(),
+        ...(notes.length ? [zh ? '## 记号与关键引理' : '## Notation and key lemmas', notes.join('\n')] : []),
+        ...(input.route?.length
+          ? ['## ' + label.route, input.route.map(stage => '- ' + routeText(stage)).join('\n')]
+          : []),
+        '## ' + label.proof,
+        steps(main),
+        ...(ordered.length ? ['## ' + label.definitions, ...ordered.map(block)] : []),
+        '---',
+        '> ' + label.notice,
+        label.leanName + label.colon + code(target.name),
+        footer,
+      ].join('\n\n') + '\n'
+    );
+  }
   return (
     [
       `# ${label.title + target.name}`,
@@ -1326,7 +1560,7 @@ export function renderInformalization(input: InformalizationRenderInput): string
             input.route
               .map(
                 (step, index) =>
-                  `${index + 1}. ${line(step.claim)} (${step.declarations.map(code).join(label.separator)})`,
+                  `${index + 1}. ${routeText(step)} (${step.declarations.map(code).join(label.separator)})`,
               )
               .join('\n'),
           ]
@@ -1341,7 +1575,7 @@ export function renderInformalization(input: InformalizationRenderInput): string
 }
 const sessionEvidenceSchema = z
   .object({
-    role: z.enum(['write', 'audit']),
+    role: z.enum(['write', 'audit', 'plan', 'read']),
     batch: z.number().int().nonnegative(),
     round: z.number().int().positive(),
     attempt: z.number().int().positive(),
@@ -1398,12 +1632,8 @@ export const informalizationEvidenceSchema = z
             declarations: z.array(declaration).min(1),
             rounds: z.number().int().positive(),
             writerInputDigest: hash,
-            writer: z.union([
-              informalizationOutlinedAlignedWriterOutputSchema,
-              informalizationOutlinedWriterOutputSchema,
-              informalizationAlignedWriterOutputSchema,
-              informalizationWriterOutputSchema,
-            ]),
+            reading: readingEvidenceSchema.optional(),
+            writer: storedInformalizationWriterSchema,
             audits: z
               .array(
                 z
@@ -1459,6 +1689,46 @@ export function assertInformalizationEvidence(value: unknown): { evidence: Infor
     const batch = batches[index]!;
     if (record.index !== index || canonicalMathJson(record.declarations) !== canonicalMathJson(batch.declarations))
       throw new Error('informalization_evidence_invalid');
+    const needsReading = hasIndependentReader(evidence.explanationPolicy) && batch.final;
+    if (needsReading !== Boolean(record.reading)) throw new Error('informalization_evidence_invalid');
+    if (record.reading) {
+      const planInput = proofPlanInput({
+        outline,
+        batch,
+        accepted,
+        language: evidence.language,
+        explanationPolicy: evidence.explanationPolicy,
+      });
+      const reader = readingInput(
+        evidence.language,
+        record.writer.sections.at(-1)!,
+        record.writer.overview!,
+        routeOf(record.writer),
+        readerLemmas(evidence.explanationPolicy, record.reading.plan, record.writer.sections, accepted),
+      );
+      const { plan, review } = record.reading;
+      const submitted = (role: 'plan' | 'read', round: number, output: typeof plan | typeof review) => {
+        const digest = informalizationDigest(output);
+        return evidence.sessions.some(
+          session =>
+            session.role === role &&
+            session.batch === index &&
+            session.round === round &&
+            session.turnId &&
+            ['completed', 'submitted'].includes(session.status) &&
+            session.inputDigest === output.inputDigest &&
+            session.outputDigest === digest,
+        );
+      };
+      if (
+        planErrors(planInput, plan).length ||
+        readingErrors(reader, review, evidence.explanationPolicy).length ||
+        readingGaps(record.reading, outline.units.at(-1)?.applications).length ||
+        !submitted('plan', 1, plan) ||
+        !submitted('read', record.rounds, review)
+      )
+        throw new Error('informalization_evidence_invalid');
+    }
     const audit = informalizationAuditInput({
       outline,
       batch,
@@ -1476,10 +1746,12 @@ export function assertInformalizationEvidence(value: unknown): { evidence: Infor
       alignment: evidence.alignment,
       target: audit.target,
       ...(audit.outlinePolicy ? { outlinePolicy: audit.outlinePolicy, declarations: audit.declarations } : {}),
+      explanationPolicy: evidence.explanationPolicy,
+      plan: record.reading?.plan,
       inputDigest: record.writerInputDigest,
     } as InformalizationWriterInput;
     if (
-      informalizationWriterRejections(writerCheck, record.writer).length ||
+      informalizationWriterRejections(writerCheck, record.writer, undefined, accepted).length ||
       canonicalMathJson(record.audits.map(item => item.auditorId)) !==
         canonicalMathJson(evidence.auditors.map(item => item.id)) ||
       record.audits.some(
@@ -1494,10 +1766,12 @@ export function assertInformalizationEvidence(value: unknown): { evidence: Infor
     throw new Error('informalization_evidence_invalid');
   const markdown = renderInformalization({
     language: evidence.language,
+    explanationPolicy: evidence.explanationPolicy,
     outline,
     sections,
     overview: evidence.batches.at(-1)!.writer.overview!,
     route: routeOf(evidence.batches.at(-1)!.writer),
+    articleGuide: proofArticleGuide(evidence.batches.at(-1)?.reading?.plan, evidence.batches.at(-1)?.reading?.review),
     provenance: { sources: evidence.sources, toolchain: evidence.toolchain, mathlibRevision: evidence.mathlibRevision },
   });
   if (mathDigest(markdown) !== evidence.proofMarkdownSha256) throw new Error('informalization_evidence_invalid');
@@ -1515,10 +1789,12 @@ export function informalizationEvidence(input: {
   const sections = input.batches.flatMap(batch => batch.writer.sections);
   const markdown = renderInformalization({
     language: request.language,
+    explanationPolicy: request.explanationPolicy,
     outline,
     sections,
     overview,
     route: routeOf(input.batches.at(-1)!.writer),
+    articleGuide: proofArticleGuide(input.batches.at(-1)?.reading?.plan, input.batches.at(-1)?.reading?.review),
     provenance: { sources: request.sources, toolchain: request.toolchain, mathlibRevision: request.mathlibRevision },
   });
   const evidence: InformalizationEvidence = {
@@ -1663,14 +1939,25 @@ const CONCISE_AUDITOR_LINES = [
   'For each statement use faithful unless a material condition or conclusion is changed (mismatch) or unclear. Give exactly one verdict per step: justified if the argument is supported, gap for a missing essential inference, invented for an unsupported claim, unclear if undecidable. Only list substantive missing cases in omissions, quoting the exact missing Lean.',
   'For overview use absent if null, consistent if supported, otherwise inconsistent. Leave explanation empty for passing verdicts. For failures give one concrete correction. Keep summary to one sentence.',
 ];
-const readableRoleLines = (role: InformalizationRole, lines: readonly string[]) => [
-  lines[0]!.replace(INFORMALIZATION_EXPLANATION_POLICIES[0], INFORMALIZATION_EXPLANATION_POLICY),
+const readableRoleLines = (role: InformalizationRole, lines: readonly string[], policy: string) => [
+  lines[0]!.replace(INFORMALIZATION_EXPLANATION_POLICIES[0], policy),
   ...lines.slice(1),
   READABLE_MATH_NOTATION,
   role === 'write'
     ? 'Use the same reading standard for all prose, including the overview, summaries and the proof route. Phrase links still quote the exact Lean text opposite the mathematical explanation.'
     : 'Check that the statement and steps make sense without knowing Lean. If a hypothesis or an intermediate result is used by its implementation name alone, the justification is a gap. Say what mathematical condition or inference the writer must spell out.',
 ];
+const expositionInstructions = {
+  write: [
+    'Write for a mathematician who reads the main proof before the auxiliary sections. Give the target a descriptive title. Introduce notation and the mathematical content of local definitions at first use.',
+    'Use the final overview to identify the obstacle and explain how the key construction or observation resolves it. Infer its role from actual use. Avoid speculation about the author or claims of necessity or optimality beyond the proof.',
+    'Write connected paragraphs that stand on their own with the Lean excerpts folded away. At each substantive lemma application give the result you need and why its conditions hold here. For a computational argument specify what was checked and its scope.',
+  ],
+  audit: [
+    'Read the main proof before the auxiliary sections with source quotations hidden. Mark a step as gap if it requires guessing the meaning of a local definition, the content of a key lemma or a necessary condition. Then check the justification against the source.',
+    'Check that the overview explains how the central observation addresses the obstacle. Mark it inconsistent for invented motivation, unsupported generality or a different proof strategy.',
+  ],
+};
 const auditorAlignmentLines = (alignment: NonNullable<Alignment>) => [
   `INPUT.alignment is ${alignment}: statements and steps carry links pairing a phrase of the prose with the Lean text it translates. A statement link whose phrase means something other than its Lean makes the statement a mismatch; such a step link makes the step invented. Explain which link is wrong.`,
   'INPUT.stepGoals gives, for each explanation step, the goals before the first and after the last tactic it quotes, as the explanation page shows them beside the step (null when none are recorded). ' +
@@ -1686,6 +1973,16 @@ const WRITER_OUTLINE_LINES = [
 const AUDITOR_OUTLINE_LINES = [
   "INPUT.outlinePolicy is proof-outline-v1: each section verdict also has summary. It is faithful if the section's summary sentence is true of the Lean declaration and claims nothing the declaration does not establish, and mismatch otherwise (explain what is wrong).",
   "route.verdict is absent when INPUT.explanation.route is null. Otherwise it is consistent if every stage's claim is established by the declarations it lists, as Lean states them, and the stages in order lead to the target; it is inconsistent if a claim is unsupported, a listed declaration plays no such part, or the order misdescribes how the declarations depend on each other (explain). INPUT.declarations lists every declaration of the proof; those outside INPUT.units are in proof/.",
+];
+const LAYERED_WRITER_LINES = [
+  'INPUT.outlinePolicy is proof-outline-v2. Give each section a faithful one-sentence summary of its result and role. Before the final batch return route: null.',
+  'For the final route group consecutive paragraphs of the target proof into 1 to 6 mathematical stages. Use at least two stages for four or more paragraphs. Each target proof item is one paragraph. Set startParagraph to its 1-based index, beginning at 1 and increasing strictly. The stage extends until the next stage or the end. List the target in declarations for every stage and add only directly relevant names from INPUT.declarations.',
+  'Give each stage a short mathematical title, a one-sentence claim stating the local result, and a distinct one-sentence reason explaining why this move helps. Make the route intelligible on its own. Define notation before using it. Keep Lean names, tactic names and implementation details out of this prose.',
+  'Organize paragraphs by mathematical dependence. Combine routine rewrites, retain indispensable hypotheses and cases. Where a simpler argument stalls, identify the precise obstruction and explain how it motivates the construction before proving it works. Do not invent a discovery story, an obstruction or an alternative proof. The full argument must remain readable without the route.',
+];
+const LAYERED_AUDITOR_LINES = [
+  'INPUT.outlinePolicy is proof-outline-v2. Mark each summary faithful only if its result and role agree with Lean. Mark route absent exactly when null.',
+  'Check every stage against the target proof paragraphs beginning at startParagraph (1-based) up to the next start, exclusive, or the end. Compare the title, claim and reason with these paragraphs, their Lean excerpts and the listed declarations. Mark route inconsistent for an unsupported motivation, a stronger conclusion, a missing case, a misplaced boundary or an unexplained logical jump between stages. Identify the stage and correction. Only a faithful argument leading to the target is consistent.',
 ];
 const instructions = (
   lines: readonly string[],
@@ -1712,10 +2009,59 @@ export const informalizationRoleInstructions = (
     : writing
       ? WRITER_LINES
       : AUDITOR_LINES;
+  const exposition = explanationPolicy === INFORMALIZATION_EXPOSITION_POLICY || hasIndependentReader(explanationPolicy);
+  const guidance =
+    exposition || explanationPolicy === INFORMALIZATION_EXPLANATION_POLICY
+      ? readableRoleLines(role, lines, explanationPolicy)
+      : lines;
+  const additional = hasIndependentReader(explanationPolicy)
+    ? [
+        goalTableInstructions,
+        ...(explanationPolicy === INFORMALIZATION_APPLICATION_POLICY
+          ? [writing ? applicationInstructions.write : applicationInstructions.audit]
+          : []),
+        ...(checksArticle(explanationPolicy) ? [writing ? articleInstructions.write : articleInstructions.audit] : []),
+        ...(checksMotivation(explanationPolicy)
+          ? [
+              writing
+                ? motivationWriterInstructions
+                : 'Check that each central construction is motivated by facts already available in the proof. Verify its actual use. Mark a gap if the argument is circular, the stated motivation is mathematically false, or a claimed failure or discovery history was invented.',
+            ]
+          : []),
+        ...(checksAutomation(explanationPolicy)
+          ? writing
+            ? [automationWriterInstructions]
+            : [
+                automationInstructions,
+                'When present, stepGoals[].calculations points to one-based paragraph and link numbers in that section and zero-based goalTable tactic indices. For every listed site find the cited paragraph and reconstruct the calculation independently from its recorded premises. Check every branch even inside a longer excerpt. Mark a gap if the prose merely names the tactic, repeats the goal or skips a necessary reason. Identify the exact missing mathematical step and its source line in the explanation.',
+              ]
+          : []),
+        ...(usesDependencyPlan(explanationPolicy)
+          ? [
+              writing
+                ? 'In the final batch, for the target only, write exactly one proof step per INPUT.arrangement entry in that order. deductions are 1-based indices into INPUT.plan.deductions. dependsOn lists earlier paragraph numbers. Include each assigned quote within a lean excerpt in this step. Develop the mathematical point, integrating routine supporting facts into its justification. You may explain related lines together even when far apart in the source. Keep the numbering and the internal plan out of the prose.'
+                : 'Check the argument in mathematical order even when the Lean commands occur elsewhere. Verify that each premise has been established before use, that each local condition survives compression and that all cases reach the claimed conclusion.',
+            ]
+          : []),
+        writing && usesDependencyPlan(explanationPolicy)
+          ? 'Treat INPUT.plan as advice. Verify every claim and reason against the source and correct unsupported suggestions. Keep all hypotheses, essential cases and the original argument. Explain each nontrivial deduction once. Revise any reader gaps.'
+          : writing
+            ? 'In the final batch INPUT.plan proposes a dependency-ordered account of the obstacle, key idea and inferences. Check it against Lean before writing. Correct unsupported suggestions and retain the original argument. Address reader gaps in the relevant paragraphs.'
+            : 'Check the substantive deductions behind automation, including signs, nonzero conditions, and every branch. Use the intermediate goal when available.',
+      ]
+    : [];
   return instructions(
-    explanationPolicy === INFORMALIZATION_EXPLANATION_POLICY ? readableRoleLines(role, lines) : lines,
+    exposition ? [...guidance, ...expositionInstructions[role], ...additional] : guidance,
     alignment,
     writing ? writerAlignmentLines : auditorAlignmentLines,
-    outlinePolicy ? (writing ? WRITER_OUTLINE_LINES : AUDITOR_OUTLINE_LINES) : [],
+    outlinePolicy === INFORMALIZATION_LAYERED_OUTLINE_POLICY
+      ? writing
+        ? LAYERED_WRITER_LINES
+        : LAYERED_AUDITOR_LINES
+      : outlinePolicy
+        ? writing
+          ? WRITER_OUTLINE_LINES
+          : AUDITOR_OUTLINE_LINES
+        : [],
   );
 };

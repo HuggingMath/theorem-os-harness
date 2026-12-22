@@ -21,7 +21,9 @@ export function canCheckpointExplanation(reason: string): boolean {
 
 const workspacePath = z
   .string()
-  .regex(/^batches\/[0-9]+\/round-[0-9]+\/(?:retry-[a-f0-9-]{36}\/)?(?:write|audit-[A-Za-z0-9_-]{1,80}-[0-9]+)$/u);
+  .regex(
+    /^batches\/[0-9]+\/round-[0-9]+\/(?:retry-[a-f0-9-]{36}\/)?(?:write|plan|read|audit-[A-Za-z0-9_-]{1,80}-[0-9]+)$/u,
+  );
 const files = {
   'INPUT.json': 8_000_000,
   'ROLE.md': 1_000_000,

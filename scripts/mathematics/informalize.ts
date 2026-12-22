@@ -9,7 +9,10 @@ import {
   INFORMALIZATION_ALIGNMENT,
   INFORMALIZATION_EXPLANATION_POLICIES,
   INFORMALIZATION_EXPLANATION_POLICY,
+  INFORMALIZATION_APPLICATION_POLICY,
+  hasIndependentReader,
   INFORMALIZATION_OUTLINE_POLICY,
+  INFORMALIZATION_LAYERED_OUTLINE_POLICY,
   informalizationDigest,
   prepareInformalization,
   readInformalizationArtifact,
@@ -141,16 +144,25 @@ function prepare(flags: ReadonlyMap<string, string>, directory: string) {
   const alignment = flags.get('alignment') ?? INFORMALIZATION_ALIGNMENT;
   if (alignment !== INFORMALIZATION_ALIGNMENT && alignment !== 'none')
     throw new Error(`--alignment must be ${INFORMALIZATION_ALIGNMENT} or none`);
-  const policyFlag = flags.get('explanation-policy') ?? INFORMALIZATION_EXPLANATION_POLICY;
+  const defaultPolicy =
+    flags.get('phase') === 'explain' ? INFORMALIZATION_APPLICATION_POLICY : INFORMALIZATION_EXPLANATION_POLICY;
+  const policyFlag = flags.get('explanation-policy') ?? defaultPolicy;
   const policy = informalizationRequestSchema.shape.explanationPolicy.safeParse(
     policyFlag === 'none' ? undefined : policyFlag,
   );
   if (!policy.success || (policy.data && !INFORMALIZATION_EXPLANATION_POLICIES.some(item => item === policy.data)))
     throw new Error('--explanation-policy must be ' + [...INFORMALIZATION_EXPLANATION_POLICIES, 'none'].join(', '));
   const explanationPolicy = policy.data;
-  const outlinePolicy = flags.get('outline-policy') ?? INFORMALIZATION_OUTLINE_POLICY;
-  if (outlinePolicy !== INFORMALIZATION_OUTLINE_POLICY && outlinePolicy !== 'none')
-    throw new Error('--outline-policy must be ' + INFORMALIZATION_OUTLINE_POLICY + ' or none');
+  const defaultOutline = hasIndependentReader(explanationPolicy)
+    ? INFORMALIZATION_LAYERED_OUTLINE_POLICY
+    : INFORMALIZATION_OUTLINE_POLICY;
+  const outlinePolicy = flags.get('outline-policy') ?? defaultOutline;
+  if (
+    outlinePolicy !== INFORMALIZATION_OUTLINE_POLICY &&
+    outlinePolicy !== INFORMALIZATION_LAYERED_OUTLINE_POLICY &&
+    outlinePolicy !== 'none'
+  )
+    throw new Error('--outline-policy must be proof-outline-v1, proof-outline-v2 or none');
   const writer = withWorkflowHarness(
     flags,
     {
@@ -167,7 +179,7 @@ function prepare(flags: ReadonlyMap<string, string>, directory: string) {
     },
     { environment },
   );
-  const auditorCount = integerFlag(flags, 'auditors', 2);
+  const auditorCount = integerFlag(flags, 'auditors', hasIndependentReader(explanationPolicy) ? 1 : 2);
   if (auditorCount < 1 || auditorCount > 5) throw new Error('--auditors must be between 1 and 5');
   const request = prepareInformalization(directory, {
     proofId: flags.get('proof-id') ?? defaultProofId(target),
@@ -326,16 +338,17 @@ export async function informalize(argv: string[]): Promise<number> {
   const flags = parseFlags(argv, ['phase', 'directory', 'output', ...configurationFlags]);
   if (flags.has('help')) {
     console.log(
-      'Usage: theorem-os informalize --phase prepare|run|inspect|report --directory DIR [options]\n' +
+      'Usage: theorem-os informalize --phase explain|prepare|run|inspect|report --directory DIR [options]\n' +
+        'explain: prepare and run a new proof with the options below. Defaults to mathematical-exposition-v7 with one source auditor and a separate prose-only reader. Resume with run.\n' +
         'prepare (offline): --proof-file FILE --target NAME --build-manifest FILE\n' +
         '  [--project-root DIR] (default: the proof file directory; its local imports are frozen too)\n' +
         '  [--proof-id ID] [--environment mathlib|standard] [--statement-file FILE] (writer vocabulary only; auditors never see it)\n' +
         '  [--formalization DIR] (an approved formalization run or its artifact; its original problem becomes the statement and\n' +
         '    the proof must keep its declarations; excludes --statement-file)\n' +
         `  [--alignment ${INFORMALIZATION_ALIGNMENT}|none] (default ${INFORMALIZATION_ALIGNMENT}: phrases paired with Lean, steps checked against goals)\n` +
-        '  [--language zh|en] [--model deepseek-flash] [--effort max] [--profile DIR] [--codex FILE] [--harness codex --harness-profile DIR --harness-executable FILE] [--auditors 2]\n' +
-        '  [--explanation-policy mathematical-steps-v1|mathematical-steps-v2|none] (default mathematical-steps-v2: connected reasoning in ordinary mathematical notation)\n' +
-        '  [--outline-policy proof-outline-v1|none] (default proof-outline-v1: a one-sentence summary per declaration and a short route to the target, both audited)\n' +
+        '  [--language zh|en] [--model deepseek-flash] [--effort max] [--profile DIR] [--codex FILE] [--harness codex --harness-profile DIR --harness-executable FILE] [--auditors 2] (source reviews, default 1 for exposition v2)\n' +
+        '  [--explanation-policy mathematical-steps-v1|mathematical-steps-v2|mathematical-exposition-v1|mathematical-exposition-v2|mathematical-exposition-v3|mathematical-exposition-v4|mathematical-exposition-v5|mathematical-exposition-v6|mathematical-exposition-v7|none] (prepare default mathematical-steps-v2: connected reasoning in ordinary mathematical notation)\n' +
+        '  [--outline-policy proof-outline-v1|proof-outline-v2|none] (v2 for mathematical-exposition-v2/v3, v1 otherwise)\n' +
         '  [--max-rounds-per-batch 6] [--max-units-per-batch 12] [--max-batch-source-bytes 60000]\n' +
         '  [--max-run-seconds 0] [--max-turn-seconds 0] [--max-compile-seconds 0] [--max-total-tokens 0] (0 = unlimited)\n' +
         'run: compile the frozen proof in the pinned environment, extract its declarations, then write and audit the explanation batch by batch.\n' +
@@ -348,6 +361,7 @@ export async function informalize(argv: string[]): Promise<number> {
   }
   const phase = required(flags, 'phase');
   const phases: Record<string, readonly string[]> = {
+    explain: configurationFlags,
     prepare: configurationFlags,
     run: [],
     inspect: [],
@@ -367,6 +381,7 @@ export async function informalize(argv: string[]): Promise<number> {
     report = result;
     if (result.artifact.status === 'invalid') code = 2;
   } else {
+    if (phase === 'explain') prepare(flags, directory);
     const { request } = readInformalizationRequest(directory);
     const manifest = buildManifest(request.buildManifestRef);
     if (mathDigest(readMathText(manifest, 8_000_000)) !== request.buildDigest)

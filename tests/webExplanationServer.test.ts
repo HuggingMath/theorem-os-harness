@@ -163,6 +163,130 @@ describe('web proof explanation routes', () => {
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   }
+  it.each([
+    [false, false],
+    [true, false],
+    [true, true],
+  ])(
+    'reopens a reviewed upload and serves verified Markdown after a restart (layered=%s, reconstruction=%s)',
+    async (layered, reconstruction) => {
+      const alice = await session();
+      const body = { proof: PROOF, target: 'target_thm', language: 'zh' as const, environment: 'standard' as const };
+      const created = await request('/api/proof-readings', alice, { body: { ...body, apiKey: KEY } });
+      const { explanation } = await created.json();
+      const base = '/api/runs/' + explanation.runId + '/explanations';
+      const evidence = webExplanationEvidence({
+        ...body,
+        exposition: true,
+        layered,
+        reconstruction,
+        units: UNITS.map(unit => ({
+          ...unit,
+          statement: unit.name,
+          statementLinks: [{ text: unit.name, lean: unit.name }],
+        })),
+      });
+      runner.explains[0]!.send({ type: 'result', status: 'approved', evidence });
+      runner.explains[0]!.resolve();
+      await settle();
+      await service.close();
+      await startService();
+      const query = '?target=target_thm&language=zh';
+      const item = await (await request(base + '/item' + query, alice)).json();
+      expect(item.explanation.status).toBe('approved');
+      expect(item.explanation.document.target).toBe('target_thm');
+      expect(item.explanation.document.readerReviewed).toBe(true);
+      if (layered)
+        expect(item.explanation.document.route).toMatchObject([
+          { startParagraph: 1, title: 'Apply the lemma', reason: 'Its hypotheses hold.' },
+        ]);
+      else expect(item.explanation.document.route[0]).not.toHaveProperty('startParagraph');
+      expect(item.explanation.document.sections).toMatchObject([
+        { name: 'target_thm', target: true, lines: { start: 5 }, lemmaDependencies: ['double_eq'] },
+        { name: 'double', target: false, lines: { start: 1 }, lemmaDependencies: [] },
+        { name: 'double_eq', target: false, lines: { start: 3 }, lemmaDependencies: [] },
+      ]);
+      const markdown = await request(base + '/markdown' + query, alice);
+      expect(markdown.status).toBe(200);
+      expect(mathDigest(await markdown.text())).toBe(evidence.proofMarkdownSha256);
+    },
+  );
+  it('queues uploaded proofs directly, scopes them to the owner and prevents a policy downgrade', async () => {
+    const alice = await session(),
+      bob = await session();
+    const body = { proof: PROOF, target: 'target_thm', language: 'zh', environment: 'standard', apiKey: KEY };
+    const waiting = runner.blockReadiness();
+    const delayed = request('/api/proof-readings', alice, { body });
+    await waiting;
+    const create = await request('/api/proof-readings', alice, { body });
+    runner.releaseReadiness!();
+    expect((await delayed).status).toBe(200);
+    expect(create.status).toBe(201);
+    const { explanation } = await create.json();
+    const id = explanation.runId,
+      base = '/api/runs/' + id + '/explanations';
+    await settle();
+    expect(runner.runs).toHaveLength(0);
+    expect(runner.explains[0]!.input).toMatchObject({
+      ...body,
+      exposition: true,
+      effort: 'high',
+      maxRoundsPerBatch: 6,
+    });
+    expect((await request('/api/proof-readings', alice, { body })).status).toBe(200);
+    expect(runner.explains).toHaveLength(1);
+    expect((await request(base, bob)).status).toBe(404);
+    expect(await (await request('/api/proof-readings', bob)).json()).toEqual({ readings: [] });
+    expect((await request('/api/runs/' + id, alice)).status).toBe(404);
+    const list = await (await request('/api/proof-readings', alice)).json();
+    expect(list.readings[0].id).toBe(id);
+    expect(JSON.stringify(list)).not.toContain(KEY);
+    expect(JSON.stringify(list)).not.toContain('theorem target_thm');
+    expect((await request('/api/proof-readings/' + id, alice, { method: 'DELETE' })).status).toBe(409);
+    const overview = await (await request(base, alice)).json();
+    expect(overview.run.proof).toBe(PROOF);
+    expect(overview.targets.map((t: { name: string }) => t.name)).toEqual(['double_eq', 'target_thm']);
+    runner.explains[0]!.send({
+      type: 'result',
+      status: 'approved',
+      evidence: webExplanationEvidence({
+        proof: PROOF,
+        units: UNITS,
+        target: 'target_thm',
+        language: 'zh',
+        environment: 'standard',
+      }),
+    });
+    runner.explains[0]!.resolve();
+    await settle();
+    const item = await (await request(base + '/item?target=target_thm&language=zh', alice)).json();
+    expect(item.explanation.status).toBe('error');
+    expect((await request('/api/proof-readings/' + id, bob, { method: 'DELETE' })).status).toBe(404);
+    expect((await request('/api/proof-readings/' + id, alice, { method: 'DELETE' })).status).toBe(200);
+    expect((await request(base, alice)).status).toBe(404);
+  });
+  it('checks qualified target names and file size before submitting to the worker', async () => {
+    const alice = await session();
+    const body = {
+      proof: 'namespace A\n-- theorem fake : True := trivial\nlemma real : True := trivial\nend A\n',
+      target: 'A.real',
+      language: 'en',
+      environment: 'standard',
+      apiKey: KEY,
+    };
+    for (const change of [
+      { target: 'A.fake' },
+      { target: 'real' },
+      { proof: 'x'.repeat(128 * 1024 + 1) },
+      { apiKey: '' },
+    ]) {
+      expect((await request('/api/proof-readings', alice, { body: { ...body, ...change } })).status).toBe(400);
+    }
+    expect(runner.explains).toHaveLength(0);
+    expect((await request('/api/proof-readings', alice, { body })).status).toBe(201);
+    expect(runner.explains[0]!.input.target).toBe('A.real');
+  });
+
   async function acceptedRun(
     client: Client,
     changes: {

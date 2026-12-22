@@ -1,6 +1,9 @@
+import { proofArticleGuide, motivationParagraphs } from '../../src/math/informalizationReading';
 import { getLeanTaskEnvironment } from '../../src/math/leanTaskEnvironment';
 import {
   assertInformalizationEvidence,
+  hasIndependentReader,
+  INFORMALIZATION_ALIGNMENT,
   informalizationOutputRoute,
   informalizationSectionSummary,
   informalizationStepGoalsOptions,
@@ -53,6 +56,7 @@ export type WebExplanationBinding = {
   target: string;
   language: WebExplanationLanguage;
   environment: WebEnvironment;
+  exposition?: boolean;
 };
 
 /** Lines (1-based in the proof file) a declaration covers; a range ending at column 0 ends on the line before. */
@@ -151,6 +155,10 @@ export function verifyExplanationEvidence(
     environment = getLeanTaskEnvironment(binding.environment);
   const [source] = evidence.sources;
   if (
+    (binding.exposition &&
+      (!hasIndependentReader(evidence.explanationPolicy) ||
+        evidence.alignment !== INFORMALIZATION_ALIGNMENT ||
+        !evidence.outlinePolicy)) ||
     evidence.target !== binding.target ||
     evidence.language !== binding.language ||
     evidence.sources.length !== 1 ||
@@ -176,7 +184,7 @@ export function verifyExplanationEvidence(
 }
 
 /**
- * The page's projection: declarations in file order (the main theorem need not be last); a theorem's statement tied to
+ * The page's projection: the main theorem first for reader-reviewed articles, otherwise file order; a theorem's statement tied to
  * its signature and each step to the lines it quotes; cited names and linked phrases to where they are written; auditor
  * explanations. `proof` is the verified proof file, read for the columns of names on a declaration's first line.
  * `formalization` is the verified formalization the evidence records, when it records one.
@@ -198,9 +206,17 @@ export function explanationDocument(
   );
   const fileLines = lineEnds(proof).split('\n');
   const target = evidence.outline.units.at(-1)!;
-  const units = [...evidence.outline.units].sort(
-    (a, b) => a.range.line - b.range.line || a.range.column - b.range.column,
-  );
+  const reading = evidence.batches.at(-1)?.reading;
+  const readerReviewed = hasIndependentReader(evidence.explanationPolicy) && !!reading;
+  const motivation = reading && motivationParagraphs(reading.plan);
+  const articleGuide = proofArticleGuide(reading?.plan, reading?.review);
+  const units = [...evidence.outline.units].sort((a, b) => {
+    if (readerReviewed && a !== b) {
+      if (a === target) return -1;
+      if (b === target) return 1;
+    }
+    return a.range.line - b.range.line || a.range.column - b.range.column;
+  });
   const totals = evidence.sessions
     .map(session => reportedTotalTokens(session.usage))
     .filter((value): value is number => value !== null);
@@ -208,7 +224,9 @@ export function explanationDocument(
   let proofLines = 0,
     explainedLines = 0,
     ambiguousExcerpts = 0;
+  const localTheorems = new Set(units.filter(unit => unit.kind === 'theorem').map(unit => unit.name));
   const sections = units.map(unit => {
+    const lemmaDependencies = unit.proofDependencies.filter(name => name !== unit.name && localTheorems.has(name));
     const { section, batch } = written.get(unit.name)!;
     const source = lineEnds(unit.source),
       code = codeOnly(source),
@@ -323,6 +341,7 @@ export function explanationDocument(
       signature,
       unexplained,
       statementReviews: reviews(audit => audit.statement.explanation),
+      lemmaDependencies,
       steps,
       ...(statementLinks.length ? { statementLinks } : {}),
       ...(summary ? { summary } : {}),
@@ -358,6 +377,9 @@ export function explanationDocument(
     toolchain: evidence.toolchain,
     mathlibRevision: evidence.mathlibRevision,
     overview: evidence.batches.at(-1)!.writer.overview!,
+    ...(readerReviewed ? { readerReviewed: true as const } : {}),
+    ...(motivation ? { motivationParagraphs: motivation } : {}),
+    ...(articleGuide ? { articleGuide } : {}),
     axioms: evidence.outline.axioms,
     sections,
     metrics: {

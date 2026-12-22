@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
   INFORMALIZATION_CONCISE_POLICY,
+  INFORMALIZATION_APPLICATION_POLICY,
+  INFORMALIZATION_ALIGNMENT,
+  INFORMALIZATION_LAYERED_OUTLINE_POLICY,
   informalizationDigest,
   prepareInformalization,
   readInformalizationArtifact,
@@ -39,6 +42,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const inputSchema = z
   .object({
     id: z.string().uuid(),
+    exposition: z.literal(true).optional(),
     proof: z
       .string()
       .min(1)
@@ -221,7 +225,13 @@ async function main() {
       target: input.target,
       environment: input.environment,
       statement: null,
-      explanationPolicy: INFORMALIZATION_CONCISE_POLICY,
+      ...(input.exposition
+        ? {
+            explanationPolicy: INFORMALIZATION_APPLICATION_POLICY,
+            outlinePolicy: INFORMALIZATION_LAYERED_OUTLINE_POLICY,
+            alignment: INFORMALIZATION_ALIGNMENT,
+          }
+        : { explanationPolicy: INFORMALIZATION_CONCISE_POLICY }),
       language: input.language,
       writer,
       auditors: Array.from({ length: input.auditors }, (_, index) => ({ ...writer, id: `auditor-${index + 1}` })),
@@ -260,9 +270,11 @@ async function main() {
           }
           if (event.round) progress.round = event.round;
           if (event.event === 'informalization_extraction_started') report('extracting');
-          else if (event.event === 'informalization_role_started')
-            report(event.role === 'audit' ? 'auditing' : (event.round ?? 1) > 1 ? 'revising' : 'writing');
-          else if (event.event === 'informalization_role_retrying') report('retrying');
+          else if (event.event === 'informalization_role_started') {
+            if (event.role === 'plan') report('planning');
+            else if (event.role === 'read') report('reading');
+            else report(event.role === 'audit' ? 'auditing' : (event.round ?? 1) > 1 ? 'revising' : 'writing');
+          } else if (event.event === 'informalization_role_retrying') report('retrying');
           else if (
             event.event === 'informalization_role_finished' &&
             isRetryableInformalizationFailure(event.failureDiagnostic)

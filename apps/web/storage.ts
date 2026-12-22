@@ -9,10 +9,11 @@ import type {
   WebAgentAction,
   WebEvent,
   WebExplanation,
+  WebProofReading,
   WebRun,
   WorkerExplanationCheckpoint,
 } from './shared';
-import { webRunEventLimit } from './shared';
+import { proofReadingId, webRunEventLimit } from './shared';
 import type { WebShareSnapshot } from './share';
 import {
   archiveObservationCompactor,
@@ -542,10 +543,36 @@ export class WebStorage {
     const directory = [...this.runPath(owner, runId), 'commands'];
     return this.listRecords(directory).map(file => this.getRecord<WebCommandResult>([...directory, file])!);
   }
+  private readingPath(owner: string, id: string) {
+    if (!proofReadingId.test(id)) throw new WebStorageError(400, '讲解标识无效。');
+    return [...this.ownerPath(owner), 'proof-readings', id];
+  }
+  saveProofReading(owner: string, source: WebProofReading) {
+    this.saveRecord([...this.ownerPath(owner), 'owner.json'], { owner }, true);
+    this.saveRecord([...this.readingPath(owner, source.id), 'source.json'], source, true);
+  }
+  proofReading(owner: string, id: string): WebProofReading | undefined {
+    return this.getRecord([...this.readingPath(owner, id), 'source.json']);
+  }
+  proofReadingIds(owner: string) {
+    return this.listRecords([...this.ownerPath(owner), 'proof-readings']).filter(id => proofReadingId.test(id));
+  }
+  *proofReadingOwners() {
+    for (const directory of this.listRecords(['owners'])) {
+      const record = this.getRecord<{ owner: string }>(['owners', directory, 'owner.json']);
+      if (record) for (const id of this.proofReadingIds(record.owner)) yield { owner: record.owner, id };
+    }
+  }
+  deleteProofReading(owner: string, id: string) {
+    this.deleteRecord(this.readingPath(owner, id));
+  }
+  private explanationRoot(owner: string, id: string) {
+    return [...(proofReadingId.test(id) ? this.readingPath(owner, id) : this.runPath(owner, id)), 'explanations'];
+  }
   /** One explanation per target and language; the approved evidence is written once and never replaced. */
   private explanationPath(owner: string, runId: string, key: string): string[] {
     if (!/^[a-f0-9]{64}$/u.test(key)) throw new WebStorageError(400, '讲解标识无效。');
-    return [...this.runPath(owner, runId), 'explanations', key];
+    return [...this.explanationRoot(owner, runId), key];
   }
   saveExplanation(owner: string, key: string, explanation: WebExplanation): void {
     this.saveRecord([...this.explanationPath(owner, explanation.runId, key), 'record.json'], explanation);
@@ -554,7 +581,7 @@ export class WebStorage {
     return this.getRecord([...this.explanationPath(owner, runId, key), 'record.json']);
   }
   listExplanations(owner: string, runId: string): { key: string; explanation: WebExplanation }[] {
-    return this.listRecords([...this.runPath(owner, runId), 'explanations']).flatMap(key => {
+    return this.listRecords(this.explanationRoot(owner, runId)).flatMap(key => {
       const explanation = /^[a-f0-9]{64}$/u.test(key) ? this.getExplanation(owner, runId, key) : undefined;
       return explanation ? [{ key, explanation }] : [];
     });

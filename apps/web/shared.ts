@@ -923,7 +923,9 @@ export const webExplanationPhases = [
   'waiting_review',
   'preparing',
   'extracting',
+  'planning',
   'writing',
+  'reading',
   'auditing',
   'revising',
   'retrying',
@@ -972,7 +974,7 @@ export type WebExplanationGoals = {
 export type WebExplanationSection = {
   name: string;
   kind: 'theorem' | 'definition' | 'instance' | 'opaque' | 'axiom' | 'inductive' | 'structure' | 'class';
-  /** Marks the main theorem; sections follow the proof file's order. */ target: boolean;
+  /** Marks the main theorem, shown first for reader-reviewed expositions. */ target: boolean;
   title: string;
   statement: string;
   lines: WebExplanationLines;
@@ -980,6 +982,8 @@ export type WebExplanationSection = {
   /** Proof-body lines with code that no step quotes. */ unexplained: number[];
   statementReviews: string[];
   steps: WebExplanationStep[];
+  /** Local theorems in the elaborated proof term, excluding signature-only references. Absent on older reports. */
+  lemmaDependencies?: string[];
   statementLinks?: WebExplanationLink[];
   /** One audited sentence on what the declaration establishes; present when the explanation was written with an outline. */
   summary?: string;
@@ -1077,6 +1081,14 @@ export type WebExplanationDocument = {
   toolchain: string;
   mathlibRevision: string | null;
   overview: string;
+  readerReviewed?: true;
+  /** One-based paragraphs in the target that introduce and apply its central idea. */
+  motivationParagraphs?: { introduce: number; usedBy: number };
+  /** References to the published sections and one-based application paragraphs in the target. */
+  articleGuide?: {
+    definitions: string[];
+    lemmas: { declaration: string; paragraph: number; application?: { conditions: string | null; result: string } }[];
+  };
   axioms: string[];
   sections: WebExplanationSection[];
   /**
@@ -1101,7 +1113,7 @@ export type WebExplanationDocument = {
   /** Present when the explanation used phrase alignment. */ alignment?: string;
   /** Present when the proof was bound to an approved formalization. */ problem?: WebExplanationProblem;
   /** Audited stages from the proof's first results to the target, each with the declarations that carry it out. */
-  route?: { claim: string; declarations: string[] }[];
+  route?: { claim: string; declarations: string[]; title?: string; reason?: string; startParagraph?: number }[];
   /**
    * Library theorems in the proof's elaborated terms (tactic internals left out) and the sections using each; at most
    * 200, the most used first. Present, possibly empty, whenever the page read Lean's terms; then `computed` is from them too.
@@ -1186,7 +1198,14 @@ export type WorkerExplanationCheckpoint = {
     { 'INPUT.json': string; 'ROLE.md': string; 'OUTPUT.schema.json': string; 'OUTPUT.json': string }
   >;
 };
+/** User-supplied Lean is kept separate from accepted solver runs. */
+export type WebProofReading = WebExplanationOverview['run'] & { origin: 'upload' };
+export type WebProofReadingSummary = Pick<WebProofReading, 'id' | 'environment' | 'title'> & {
+  explanations: WebExplanation[];
+};
+export const proofReadingId = /^lean-[a-f0-9]{64}$/u;
 export type WorkerExplanationInput = {
+  exposition?: true;
   id: string;
   proof: string;
   target: string;

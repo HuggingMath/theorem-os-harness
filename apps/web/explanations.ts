@@ -11,6 +11,7 @@ import type {
   WebExplanationProgress,
   WebProvider,
   WebRun,
+  WebProofReading,
   WorkerExplanationInput,
   WorkerExplanationMessage,
 } from './shared';
@@ -21,7 +22,7 @@ import { isStatementReviewed } from './presentation';
 type Job = {
   owner: string;
   key: string;
-  run: WebRun;
+  run: Pick<WebRun, 'id'>;
   explanation: WebExplanation;
   input: WorkerExplanationInput;
   controller: AbortController;
@@ -61,8 +62,9 @@ export class WebExplanations {
     } = webExplanationLimits,
     private readonly beforeAutomaticStart?: (owner: string) => void,
   ) {
-    for (const { owner, run } of this.storage.loadRuns())
-      for (const { key, explanation } of this.storage.listExplanations(owner, run.id))
+    const runs = this.storage.loadRuns().map(({ owner, run }) => ({ owner, id: run.id }));
+    for (const { owner, id } of [...runs, ...this.storage.proofReadingOwners()])
+      for (const { key, explanation } of this.storage.listExplanations(owner, id))
         if (active(explanation)) {
           const now = new Date().toISOString();
           Object.assign(explanation, {
@@ -109,10 +111,16 @@ export class WebExplanations {
    * One explanation for the page. An approved one carries its document, projected from the stored evidence after it is
    * verified again against the run's proof, so a change to the projection reaches old explanations without rewriting them.
    */
-  read(owner: string, run: WebRun, target: string, language: WebExplanationLanguage): WebExplanation | undefined {
+  read(
+    owner: string,
+    run: WebRun | WebProofReading,
+    target: string,
+    language: WebExplanationLanguage,
+  ): WebExplanation | undefined {
     const explanation = this.get(owner, run.id, target, language);
-    if (explanation?.status !== 'approved' || !run.result) return explanation;
-    const binding = { proof: run.result.proof, target, language, environment: run.environment };
+    const proof = 'proof' in run ? run.proof : run.result?.proof;
+    if (explanation?.status !== 'approved' || !proof) return explanation;
+    const binding = { proof, target, language, environment: run.environment, exposition: 'proof' in run };
     try {
       const { evidence } = verifyExplanationEvidence(
         this.storage.getExplanationEvidence(owner, run.id, explanationKey(target, language)),
@@ -127,7 +135,7 @@ export class WebExplanations {
   active(owner: string, runId: string): boolean {
     return [...this.jobs.values()].some(job => job.owner === owner && job.run.id === runId);
   }
-  create(owner: string, run: WebRun, request: ExplanationRequest): WebExplanation {
+  create(owner: string, run: WebRun | WebProofReading, request: ExplanationRequest): WebExplanation {
     return this.enqueue(owner, run, request);
   }
   /** One solve reserves one admission slot; all original targets are saved now and execute in sequence. Credentials
@@ -188,7 +196,7 @@ export class WebExplanations {
   }
   private enqueue(
     owner: string,
-    run: WebRun,
+    run: WebRun | WebProofReading,
     request: ExplanationRequest,
     automatic?: { automatic: true; failure?: string },
   ): WebExplanation {
@@ -202,7 +210,7 @@ export class WebExplanations {
     // A failed final save can leave orphaned evidence. A usable checkpoint survives an explicit retry.
     if (existing) this.storage.deleteExplanationEvidence(owner, run.id, key);
     const now = new Date().toISOString();
-    const waitingReview = automatic && !isStatementReviewed(run);
+    const waitingReview = automatic && !('proof' in run) && !isStatementReviewed(run);
     const explanation: WebExplanation = {
       id: crypto.randomUUID(),
       runId: run.id,
@@ -226,7 +234,7 @@ export class WebExplanations {
     }
     const input: WorkerExplanationInput = {
       id: explanation.id,
-      proof: run.result!.proof,
+      ...('proof' in run ? { proof: run.proof, exposition: true } : { proof: run.result!.proof }),
       target: request.target,
       language: request.language,
       environment: run.environment,
@@ -236,7 +244,7 @@ export class WebExplanations {
       provider: request.provider,
       maxRunSeconds: explanation.maxRunSeconds,
       maxTotalTokens: explanation.maxTotalTokens,
-      maxRoundsPerBatch: webExplanationLimits.maxRoundsPerBatch,
+      maxRoundsPerBatch: 'proof' in run ? 6 : webExplanationLimits.maxRoundsPerBatch,
       auditors: webExplanationLimits.auditors,
     };
     const job: Job = {
@@ -422,6 +430,7 @@ export class WebExplanations {
       }
       const binding = {
         proof: job.input.proof,
+        exposition: job.input.exposition,
         target: job.input.target,
         language: job.input.language,
         environment: job.input.environment,

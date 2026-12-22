@@ -20,6 +20,8 @@ import {
 } from '../math/informalizationExtraction';
 import {
   INFORMALIZATION_CONCISE_POLICY,
+  INFORMALIZATION_APPLICATION_POLICY,
+  hasIndependentReader,
   type InformalizationRequest,
   type InformalizationSource,
 } from '../math/informalization';
@@ -70,6 +72,7 @@ export async function extractInformalizationOutline(
     nonce,
     rootModule: request.rootModule,
     modules: sources.map(source => source.module),
+    recordApplications: request.explanationPolicy === INFORMALIZATION_APPLICATION_POLICY,
     target: request.target,
   });
   const rootFile = sources.at(-1)!.file;
@@ -181,7 +184,11 @@ export async function extractInformalizationOutline(
     if (request.explanationPolicy !== INFORMALIZATION_CONCISE_POLICY) {
       const results: InformalizationGoalsResult[] = [];
       for (const [index, source] of sources.entries()) results.push(await goals(source, index));
-      outline = attachInformalizationGoals(outline, results, { nonce, sources });
+      outline = attachInformalizationGoals(outline, results, {
+        nonce,
+        sources,
+        compactGoals: hasIndependentReader(request.explanationPolicy),
+      });
     }
     frozenJson(path.join(directory, 'outline.json'), outline);
     return outline;

@@ -43,6 +43,7 @@ const commands: Readonly<Record<string, string>> = {
   'first-proof': 'scripts/mathematics/firstProof.ts',
   formalize: 'scripts/mathematics/formalize.ts',
   informalize: 'scripts/mathematics/informalize.ts',
+  'evaluate-informalization': 'scripts/mathematics/evaluateInformalization.ts',
   'evaluate-formalization': 'scripts/mathematics/evaluateFormalization.ts',
   summarize: 'scripts/mathematics/summarizeMathProofRuns.ts',
 };

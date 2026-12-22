@@ -1,0 +1,171 @@
+[
+  {
+    "source": "Controls.lean",
+    "target": "Reading.cancellation",
+    "article": {
+      "language": "zh",
+      "title": "等式两边的公共因子",
+      "statement": "设 $x,y,z$ 为整数，$x\\ne 0$。若 $xy=xz$，则 $y=z$。",
+      "overview": "把等式移到一边，可以把两个乘积的相等转化为一个乘积为零。",
+      "route": [],
+      "paragraphs": [
+        "由分配律，$x(y-z)=xy-xz=0$。",
+        "整数环没有零因子。第一个因子非零，所以 $y-z=0$，也就是 $y=z$。"
+      ]
+    },
+    "defect": {
+      "kind": "hypothesis",
+      "paragraph": 0,
+      "replacement": "设 $x,y,z$ 为整数。若 $xy=xz$，则 $y=z$。",
+      "reason": "遗漏了 $x≠0$。取 x=0, y=1, z=2 可反驳改写后的命题。"
+    }
+  },
+  {
+    "source": "Controls.lean",
+    "target": "Reading.absolute",
+    "article": {
+      "language": "zh",
+      "title": "绝对值的两个取值公式",
+      "statement": "任意实数 $x$ 都满足 $|x|=x$ 或 $|x|=-x$。",
+      "overview": "按实数的符号使用绝对值的定义。",
+      "route": [],
+      "paragraphs": [
+        "若 $x>0$，则 $|x|=x$。",
+        "若 $x\\le 0$，则 $|x|=-x$。两个情形覆盖所有实数。"
+      ]
+    },
+    "defect": {
+      "kind": "case",
+      "paragraph": 2,
+      "replacement": "若 $x<0$，则 $|x|=-x$。两个情形覆盖所有实数。",
+      "reason": "正数和负数两种情形遗漏了零。"
+    }
+  },
+  {
+    "source": "Controls.lean",
+    "target": "Reading.oddSum",
+    "article": {
+      "language": "zh",
+      "title": "用连续奇数构造平方数",
+      "statement": "对任意自然数 $n$，令 $S_n=\\sum_{i=0}^{n-1}(2i+1)$。则 $S_n=n^2$。",
+      "overview": "每多取一个奇数，和与相邻平方数之间的增量相同。可以从空和开始做归纳。",
+      "route": [],
+      "paragraphs": [
+        "当 $n=0$ 时，空和 $S_0=0=0^2$。",
+        "设 $S_n=n^2$。分离出下一个奇数，有 $$S_{n+1}=S_n+2n+1=n^2+2n+1=(n+1)^2.$$ 这就完成了归纳步骤。"
+      ]
+    },
+    "defect": {
+      "kind": "circular",
+      "paragraph": 2,
+      "replacement": "设 $S_n=n^2$。由归纳假设，$S_{n+1}=(n+1)^2$，所以 $S_{n+1}-S_n=2n+1$，与最后一项相符。这就完成了归纳步骤。",
+      "reason": "归纳假设仅适用于 n，直接使用了 n+1 时正在证明的等式。"
+    }
+  },
+  {
+    "source": "Controls.lean",
+    "target": "Reading.diagonal",
+    "article": {
+      "language": "zh",
+      "title": "一个集合能列出自己的全部子集吗？",
+      "statement": "对任意集合 $X$，从 $X$ 到它的幂集 $\\mathcal P(X)$ 的映射 $f$ 都不是满射。",
+      "overview": "针对每个 $x$，只考察 $x$ 自己是否属于 $f(x)$。把这个答案反过来，就可以构造一个子集。",
+      "route": [],
+      "paragraphs": [
+        "定义 $D=\\{x\\in X:x\\notin f(x)\\}$。如果 $f$ 为满射，则存在 $a\\in X$ 满足 $f(a)=D$。",
+        "代入这个 $a$ 得到 $a\\in f(a)\\iff a\\in D\\iff a\\notin f(a)$。无论 $a$ 是否属于 $f(a)$ 都产生矛盾。"
+      ]
+    },
+    "defect": {
+      "kind": "construction",
+      "paragraph": 1,
+      "replacement": "定义 $D=\\{x\\in X:x\\in f(x)\\}$。如果 $f$ 为满射，则存在 $a\\in X$ 满足 $f(a)=D$。",
+      "reason": "构造 D 时缺少否定，后面的矛盾无法推出。"
+    }
+  },
+  {
+    "source": "Controls.lean",
+    "target": "Reading.reciprocal",
+    "article": {
+      "language": "zh",
+      "title": "取倒数后大小关系如何变化？",
+      "statement": "设 $x,y$ 为实数且 $0<x<y$，则 $\\frac1y<\\frac1x$。",
+      "overview": "把分式同时乘以两个分母的积，就能回到已知的不等式。",
+      "route": [],
+      "paragraphs": [
+        "因为 $y>x>0$，所以 $xy>0$。",
+        "将待证不等式两边同乘 $xy$，不等号方向保持。化简得到 $x<y$，这正是已知条件。"
+      ]
+    },
+    "defect": {
+      "kind": "inequality",
+      "paragraph": 2,
+      "replacement": "将待证不等式两边同乘 $xy$，不等号方向反转。化简得到 $x>y$，这正是已知条件。",
+      "reason": "正数乘法保持不等号方向，结尾还把条件 x<y 用反了。"
+    }
+  },
+  {
+    "source": "Controls.lean",
+    "target": "Reading.increments",
+    "article": {
+      "language": "zh",
+      "title": "相邻两项之差的和",
+      "statement": "设 $(a_k)_{k\\ge0}$ 为整数列。对任意自然数 $n$，有 $$\\sum_{k=0}^{n-1}(a_{k+1}-a_k)=a_n-a_0.$$",
+      "overview": "新增的差分会消去前一个部分和的末项，所以只需保留首尾两项。",
+      "route": [],
+      "paragraphs": [
+        "记左端为 $T_n$。当 $n=0$ 时，$T_0=0=a_0-a_0$。",
+        "若 $T_n=a_n-a_0$，则 $$T_{n+1}=T_n+(a_{n+1}-a_n)=(a_n-a_0)+(a_{n+1}-a_n)=a_{n+1}-a_0.$$ 由归纳法，结论成立。"
+      ]
+    },
+    "defect": {
+      "kind": "index",
+      "paragraph": 2,
+      "replacement": "若 $T_n=a_n-a_0$，则 $$T_{n+1}=T_n+(a_{n+2}-a_{n+1})=(a_n-a_0)+(a_{n+2}-a_{n+1})=a_{n+1}-a_0.$$ 由归纳法，结论成立。",
+      "reason": "新增项的下标应从 n 开始。例如取 aₖ=k²、n=1 就可检出。"
+    }
+  },
+  {
+    "source": "Controls.lean",
+    "target": "Reading.uniformScale",
+    "article": {
+      "language": "zh",
+      "title": "把输出误差换成输入范围",
+      "statement": "对每个 $\\varepsilon>0$，都存在 $\\delta>0$，使所有满足 $|x|<\\delta$ 的实数 $x$ 都有 $|3x|<\\varepsilon$。",
+      "overview": "乘以 $3$ 会把绝对值放大到原来的三倍。反向计算输入允许的范围即可。",
+      "route": [],
+      "paragraphs": [
+        "给定 $\\varepsilon>0$，取 $\\delta=\\varepsilon/3$。这个数严格大于零。",
+        "任取 $|x|<\\delta$ 的实数 $x$。由绝对值的乘法公式，$|3x|=3|x|<3\\delta=\\varepsilon$，所取的范围符合要求。"
+      ]
+    },
+    "defect": {
+      "kind": "quantifier",
+      "paragraph": 0,
+      "replacement": "存在 $\\delta>0$，使得对每个 $\\varepsilon>0$，所有满足 $|x|<\\delta$ 的实数 $x$ 都有 $|3x|<\\varepsilon$。",
+      "reason": "交换量词使 δ 必须独立于 ε。固定 δ 后取 ε=δ 和 x=δ/2 即得矛盾。"
+    }
+  },
+  {
+    "source": "Controls.lean",
+    "target": "Reading.descent",
+    "article": {
+      "language": "zh",
+      "title": "严格递减的自然数列能延续多久？",
+      "statement": "不存在满足 $u_{k+1}<u_k$ 对每个 $k\\ge0$ 成立的无限自然数列 $(u_k)_{k\\ge0}$。",
+      "overview": "把每一步至少下降的量累加起来，便能用初值限制下降次数。",
+      "route": [],
+      "paragraphs": [
+        "假设有这样的数列。因为每项都是整数，严格下降意味着 $u_{k+1}+1\\le u_k$。",
+        "于是 $u_{k+1}+(k+1)\\le u_k+k$。从 $k=0$ 开始归纳得到 $u_k+k\\le u_0$ 对所有 $k$ 成立。",
+        "取 $k=u_0+1$。由于 $u_k\\ge0$，有 $u_k+k>u_0$，与上界矛盾。"
+      ]
+    },
+    "defect": {
+      "kind": "boundary",
+      "paragraph": 3,
+      "replacement": "取 $k=u_0$。由于 $u_k\\ge0$，有 $u_k+k>u_0$，与上界矛盾。",
+      "reason": "此时只能推出大于等于，降到零时可以恰好相等。"
+    }
+  }
+]

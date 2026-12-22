@@ -155,6 +155,23 @@ export function statementRegion(unit: Pick<InformalizationUnit, 'kind' | 'source
   return { start: 0, end: split < 0 ? source.length : split };
 }
 
+export function tacticOffset(unit: Pick<InformalizationUnit, 'range'>, source: string) {
+  const lines = source.split('\n'),
+    starts: number[] = [];
+  let at = 0;
+  for (const line of lines) {
+    starts.push(at);
+    at += line.length + 1;
+  }
+  // Tactic positions are proof-file lines and codepoint columns; the source's first line starts at the unit's column.
+  return (line: number, column: number) => {
+    const index = line - unit.range.line,
+      text = lines[index];
+    if (text === undefined) return source.length;
+    return starts[index]! + [...text].slice(0, Math.max(0, column - (index ? 0 : unit.range.column))).join('').length;
+  };
+}
+
 /**
  * Goals before the first and after the last of the outermost tactics a step quotes, as Lean printed them (at most 4 per
  * state; the counts give all). An empty `after` means those tactics closed their goal. `lines` are the tactics' lines.
@@ -184,25 +201,25 @@ export function stepGoals(
   options: StepGoalsOptions = { blockHeads: true },
 ): InformalizationStepGoals | undefined {
   if (!unit.goals?.tactics.length || !places.length) return undefined;
-  const lines = source.split('\n'),
-    starts: number[] = [];
-  let at = 0;
-  for (const line of lines) {
-    starts.push(at);
-    at += line.length + 1;
+  const offset = tacticOffset(unit, source);
+  const tactics: PlacedTactic[] = [];
+  for (const item of unit.goals.tactics) {
+    const start = offset(item.range.line, item.range.column);
+    const end = offset(item.range.endLine, item.range.endColumn);
+    const previous = tactics.at(-1);
+    // A single excerpt can apply to multiple branches (e.g. t <;> s). Keep
+    // the same four-goal display limit and count every branch on both sides.
+    if (previous && previous.start === start && previous.end === end) {
+      const first = previous.item;
+      previous.item = {
+        ...first,
+        before: [...first.before, ...item.before].slice(0, 4),
+        beforeCount: first.beforeCount + item.beforeCount,
+        after: [...first.after, ...item.after].slice(0, 4),
+        afterCount: first.afterCount + item.afterCount,
+      };
+    } else tactics.push({ item, start, end });
   }
-  // Tactic positions are proof-file lines and codepoint columns; the source's first line starts at the unit's column.
-  const offset = (line: number, column: number) => {
-    const index = line - unit.range.line,
-      text = lines[index];
-    if (text === undefined) return source.length;
-    return starts[index]! + [...text].slice(0, Math.max(0, column - (index ? 0 : unit.range.column))).join('').length;
-  };
-  const tactics = unit.goals.tactics.map(item => ({
-    item,
-    start: offset(item.range.line, item.range.column),
-    end: offset(item.range.endLine, item.range.endColumn),
-  }));
   const inside = tactics.filter(
     tactic => tactic.end > tactic.start && places.some(place => tactic.start >= place.start && tactic.end <= place.end),
   );

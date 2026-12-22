@@ -27,6 +27,7 @@ export function informalizationExtractionQuery(input: {
   rootModule: string;
   modules: readonly string[];
   target: string;
+  recordApplications?: boolean;
 }) {
   const { nonce, rootModule, modules, target } = input;
   if (!/^[a-f0-9]{32}$/u.test(nonce)) throw new Error('informalization_extraction_nonce_invalid');
@@ -121,6 +122,42 @@ export function informalizationExtractionQuery(input: {
     '    return tosTruncate (signature.fmt.pretty 100) limit',
     '  catch _ => return n.toString',
     '',
+    ...(input.recordApplications
+      ? [
+          'def tosApplications (info : ConstantInfo) (deps : NameSet) : CommandElabM (Array Json) := do',
+          '  let .thmInfo thm := info | return #[]',
+          '  let env ← getEnv',
+          '  unless deps.toList.any (fun n => match env.find? n with | some (.thmInfo _) => true | _ => false) do return #[]',
+          '  let rows ← IO.mkRef (#[] : Array Json)',
+          '  let visits ← IO.mkRef 0',
+          '  try',
+          '    liftTermElabM <| do',
+          "      Meta.forEachExpr' thm.value fun e => do",
+          '        if (← rows.get).size ≥ 12 || (← visits.get) ≥ 50000 then return false',
+          '        visits.modify (· + 1)',
+          '        unless e.isApp do return true',
+          '        let .const name _ := e.getAppFn | return true',
+          '        unless deps.contains name do return true',
+          '        let some (.thmInfo _) := env.find? name | return true',
+          '        try',
+          '          let result ← inferType e',
+          '          if result.isForall then return true',
+          '          let mut premises : Array String := #[]',
+          '          for arg in e.getAppArgs do',
+          '            let ty ← inferType arg',
+          '            if ← isProp ty then',
+          '              premises := premises.push (tosTruncate (← ppExpr ty).pretty 480)',
+          '              if premises.size ≥ 8 then break',
+          '          let row := Json.mkObj [("declaration", toJson name.toString), ("premises", toJson premises),',
+          '            ("result", toJson (tosTruncate (← ppExpr result).pretty 800))]',
+          '          unless (← rows.get).contains row do rows.modify (·.push row)',
+          '        catch _ => pure ()',
+          '        return true',
+          '  catch _ => pure ()',
+          '  rows.get',
+          '',
+        ]
+      : []),
     'set_option maxHeartbeats 0 in',
     'run_cmd do',
     '  let env ← getEnv',
@@ -173,12 +210,16 @@ export function informalizationExtractionQuery(input: {
     '    let range := ranges.get! unit',
     '    let module := (env.getModuleIdxFor? unit).map fun index => env.header.moduleNames[index.toNat]!',
     `    let signature ← tosSignature unit ${limits.maxUnitSignature}`,
+    ...(input.recordApplications
+      ? ['    let applications ← if unit == target then tosApplications info proofDeps else pure #[]']
+      : []),
     '    records := records.push <| Json.mkObj [',
     '      ("name", toJson unit.toString), ("displayName", toJson (privateToUserName unit).toString),',
     '      ("kind", toJson (tosKind env unit info)), ("module", toJson (module.map Name.toString)),',
     '      ("range", Json.mkObj [("line", toJson range.pos.line), ("column", toJson range.pos.column),',
     '        ("endLine", toJson range.endPos.line), ("endColumn", toJson range.endPos.column)]),',
     '      ("signature", toJson signature),',
+    ...(input.recordApplications ? ['      ("applications", toJson applications),'] : []),
     '      ("statementDependencies", toJson (tosNames statementDeps)), ("proofDependencies", toJson (tosNames proofDeps)),',
     `      ("external", toJson (externalNames.extract 0 ${limits.maxExternal})),`,
     `      ("externalTruncated", toJson (decide (externalNames.size > ${limits.maxExternal})))]`,
@@ -335,6 +376,18 @@ export const informalizationUnitKindSchema = z.enum([
   'class',
 ]);
 export type InformalizationUnitKind = z.infer<typeof informalizationUnitKindSchema>;
+// Bounded examples from the elaborated target term. Missing rows provide no information about an application.
+const applicationsSchema = z
+  .array(
+    z
+      .object({
+        declaration: name,
+        premises: z.array(z.string().min(1).max(1000)).max(8),
+        result: z.string().min(1).max(1700),
+      })
+      .strict(),
+  )
+  .max(12);
 const reportSchema = z
   .object({
     nonce: z.string().regex(/^[a-f0-9]{32}$/u),
@@ -352,6 +405,7 @@ const reportSchema = z
             signature: z.string().min(1).max(64_000),
             statementDependencies: z.array(name).max(limits.maxUnits),
             proofDependencies: z.array(name).max(limits.maxUnits),
+            applications: applicationsSchema.optional(),
             external: z.array(name).max(limits.maxExternal),
             externalTruncated: z.boolean(),
           })
@@ -407,8 +461,7 @@ const goalsReportSchema = z
   );
 const unitGoalsSchema = z
   .object({
-    /** Entries were dropped for size, nested tactics first, or the file's query stopped early. */ truncated:
-      z.boolean(),
+    /** Entries were dropped for size, or the file's query stopped early. */ truncated: z.boolean(),
     /** One entry per tactic as written, in source order; at most 4 goals per state, beforeCount/afterCount give all. */
     tactics: z.array(
       z
@@ -437,6 +490,7 @@ const unitSchema = z
     signature: z.string().min(1),
     statementDependencies: z.array(name),
     proofDependencies: z.array(name),
+    applications: applicationsSchema.optional(),
     external: z.array(name),
     externalTruncated: z.boolean(),
     /** Present when the goals query covered this unit's file; absent in outlines made before it existed. */
@@ -548,6 +602,19 @@ export function informalizationOutline(
       signature: unit.signature,
       statementDependencies: rename(unit.statementDependencies),
       proofDependencies: rename(unit.proofDependencies),
+      ...(unit.applications?.length
+        ? {
+            applications: unit.applications.map(row => {
+              if (
+                unit !== target ||
+                !unit.proofDependencies.includes(row.declaration) ||
+                !parsed.units.some(dep => dep.name === row.declaration && dep.kind === 'theorem')
+              )
+                throw new Error('informalization_extraction_report_invalid');
+              return { ...row, declaration: display.get(row.declaration)! };
+            }),
+          }
+        : {}),
       external: unit.external,
       externalTruncated: unit.externalTruncated,
     };
@@ -606,17 +673,71 @@ const rangeKey = (value: GoalRange) => `${value.line}:${value.column}-${value.en
 const encloses = (outer: GoalRange, inner: GoalRange) =>
   (outer.line < inner.line || (outer.line === inner.line && outer.column <= inner.column)) &&
   (inner.endLine < outer.endLine || (inner.endLine === outer.endLine && inner.endColumn <= outer.endColumn));
+type UnitGoals = NonNullable<InformalizationUnit['goals']>;
+
+/** Preserve the exact goal strings and branch multiplicity. The host keeps expanded
+ * records for line matching. The model receives two zero-based lookup tables. */
+export function compactUnitGoals(goals: UnitGoals) {
+  const lines = new Map<string, number>();
+  const states = new Map<string, number>();
+  const index = (table: Map<string, number>, text: string) => {
+    const existing = table.get(text);
+    if (existing !== undefined) return existing;
+    const id = table.size;
+    table.set(text, id);
+    return id;
+  };
+  const state = (text: string) => index(states, text);
+  const tactics = goals.tactics.map(({ before, after, ...record }) => ({
+    ...record,
+    before: before.map(state),
+    after: after.map(state),
+  }));
+  const rows = [...states.keys()].map(text => text.split('\n').map(line => index(lines, line)));
+  return { truncated: goals.truncated, lines: [...lines.keys()], states: rows, tactics };
+}
+
+/** Only shorten a declaration if the shared representation itself exceeds the budget.
+ * Keep branch boundaries, named claims and automation ahead of routine nested rewrites. */
+function budgetCompactGoals(tactics: UnitGoals['tactics'], truncated: boolean): UnitGoals {
+  const all = { tactics, truncated };
+  const fits = (goals: UnitGoals) =>
+    Buffer.byteLength(JSON.stringify(compactUnitGoals(goals))) <= goalLimits.maxUnitBytes;
+  if (fits(all)) return all;
+  const priority =
+    /^(?:by_cases|cases|rcases|induction|have|let|omega|n?linarith|ring(?:_nf)?|norm_num|positivity|(?:native_)?decide)\b/u;
+  const ranked = tactics
+    .map((item, index) => ({ index, priority: priority.test(item.tactic) }))
+    // A single tactic can print eight long, distinct goals. Never let one
+    // oversized entry crowd out every subsequent record in the ranking.
+    .filter(({ index }) => fits({ truncated: true, tactics: [tactics[index]!] }))
+    .sort((a, b) => Number(b.priority) - Number(a.priority));
+  let kept: UnitGoals = { truncated: true, tactics: [] };
+  let low = 0,
+    high = ranked.length + 1;
+  while (low + 1 < high) {
+    const n = Math.floor((low + high) / 2);
+    const selection = new Set(ranked.slice(0, n).map(item => item.index));
+    const candidate = { truncated: true, tactics: tactics.filter((_, index) => selection.has(index)) };
+    if (fits(candidate)) {
+      kept = candidate;
+      low = n;
+    } else high = n;
+  }
+  return kept;
+}
+
 /** One file's goals query: the report it wrote, or why there is none. */
 export type InformalizationGoalsResult = { module: string; report: unknown } | { module: string; failure: string };
 
 /**
  * Attach each file's tactic goals to the smallest unit enclosing them. A unit of a file whose query failed has no goals;
- * a unit over the size budget keeps its outermost tactics first, so a long proof keeps its top-level steps.
+ * legacy requests keep outer tactics first, while compact requests retain branch and automation context.
  */
 export function attachInformalizationGoals(
   outline: InformalizationOutline,
   results: readonly InformalizationGoalsResult[],
-  input: { nonce: string; sources: readonly { module: string; text: string }[] },
+  input: { nonce: string; sources: readonly { module: string; text: string }[]; compactGoals?: boolean },
 ): InformalizationOutline {
   const failures: string[] = [],
     tactics = new Map<string, Map<InformalizationUnit, z.infer<typeof unitGoalsSchema>['tactics']>>();
@@ -689,13 +810,19 @@ export function attachInformalizationGoals(
   const units = outline.units.map(unit => {
     const records = tactics.get(unit.module)?.get(unit);
     if (!records) return unit;
-    // Outer tactics first by nesting depth, then source order; identical ranges (`t <;> s` runs s once per goal) once.
-    const ordered = records
-      .toSorted(
-        (a, b) =>
-          rangeOrder(a.range, b.range) || b.range.endLine - a.range.endLine || b.range.endColumn - a.range.endColumn,
-      )
-      .filter((item, index, all) => !index || rangeKey(all[index - 1]!.range) !== rangeKey(item.range));
+    const sorted = records.toSorted(
+      (a, b) =>
+        rangeOrder(a.range, b.range) || b.range.endLine - a.range.endLine || b.range.endColumn - a.range.endColumn,
+    );
+    if (input.compactGoals) {
+      const goals = budgetCompactGoals(sorted, stopped.has(unit.module));
+      truncated ||= goals.truncated;
+      return { ...unit, goals };
+    }
+    // Legacy policies keep outer tactics first, once per range.
+    const ordered = sorted.filter(
+      (item, index, all) => !index || rangeKey(all[index - 1]!.range) !== rangeKey(item.range),
+    );
     const stack: GoalRange[] = [],
       depth = ordered.map(item => {
         while (stack.length && !encloses(stack.at(-1)!, item.range)) stack.pop();
