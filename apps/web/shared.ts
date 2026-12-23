@@ -670,6 +670,7 @@ export type WebSession = {
     savedKeys?: WebSavedKey[];
   };
   providers: WebProvider[];
+  proofReading?: { providerId: string; model: string };
   customProviders?: boolean;
   environments: WebEnvironmentOption[];
   templates: WebTemplate[];

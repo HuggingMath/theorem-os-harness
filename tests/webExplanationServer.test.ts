@@ -227,6 +227,10 @@ describe('web proof explanation routes', () => {
       base = '/api/runs/' + id + '/explanations';
     await settle();
     expect(runner.runs).toHaveLength(0);
+    expect(alice.session.proofReading).toEqual({
+      providerId: runner.explains[0]!.input.provider.id,
+      model: runner.explains[0]!.input.model,
+    });
     expect(runner.explains[0]!.input).toMatchObject({
       ...body,
       exposition: true,

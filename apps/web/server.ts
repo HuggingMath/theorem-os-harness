@@ -607,6 +607,7 @@ export function createWebService(
       .filter(item => item.role === 'target')
       .map(item => ({ name: item.name, declarations }));
   };
+  const proofReading = { providerId: SUB2API_PROVIDER.id, model: SUB2API_PROVIDER.defaultModel };
   const proofReadingTargets = (proof: string) => {
     const declarations = inspectScopedLeanDeclarations(proof);
     return declarations
@@ -1424,6 +1425,7 @@ export function createWebService(
           touchSession(session);
           persistSession(session);
           const usage = usageOf(session);
+          const providers = providersFor(session);
           const body: WebSession = {
             draftOwner: crypto
               .createHash('sha256')
@@ -1464,7 +1466,8 @@ export function createWebService(
                   },
                 }
               : {}),
-            providers: providersFor(session).map(publicWebProvider),
+            providers: providers.map(publicWebProvider),
+            ...(runner.explain && providers.some(gatewayProvider) ? { proofReading } : {}),
             ...(session.account ? { customProviders: true } : {}),
             environments: getWebEnvironments(),
             templates: webTemplates,
@@ -2414,8 +2417,7 @@ export function createWebService(
             proof,
             environment,
             title: selection.target,
-            providerId: SUB2API_PROVIDER.id,
-            model: SUB2API_PROVIDER.defaultModel,
+            ...proofReading,
             effort: 'high',
           };
         }
