@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
   INFORMALIZATION_CONCISE_POLICY,
-  INFORMALIZATION_APPLICATION_POLICY,
+  INFORMALIZATION_CALCULATION_POLICY,
   INFORMALIZATION_ALIGNMENT,
   INFORMALIZATION_LAYERED_OUTLINE_POLICY,
   informalizationDigest,
@@ -227,7 +227,7 @@ async function main() {
       statement: null,
       ...(input.exposition
         ? {
-            explanationPolicy: INFORMALIZATION_APPLICATION_POLICY,
+            explanationPolicy: INFORMALIZATION_CALCULATION_POLICY,
             outlinePolicy: INFORMALIZATION_LAYERED_OUTLINE_POLICY,
             alignment: INFORMALIZATION_ALIGNMENT,
           }

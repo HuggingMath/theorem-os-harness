@@ -1083,6 +1083,10 @@ export type WebExplanationDocument = {
   mathlibRevision: string | null;
   overview: string;
   readerReviewed?: true;
+  /** Earlier paragraphs needed at each step of the main proof, numbered from one. */
+  paragraphDependencies?: number[][];
+  /** Verbatim conclusions keyed by the one-based paragraph that established them. */
+  paragraphResults?: Record<number, string>;
   /** One-based paragraphs in the target that introduce and apply its central idea. */
   motivationParagraphs?: { introduce: number; usedBy: number };
   /** References to the published sections and one-based application paragraphs in the target. */

@@ -4,8 +4,17 @@ import type { InformalizationOutline } from './informalizationExtraction';
 
 export const INFORMALIZATION_ARTICLE_POLICY = 'mathematical-exposition-v6';
 export const INFORMALIZATION_APPLICATION_POLICY = 'mathematical-exposition-v7';
+export const INFORMALIZATION_CONNECTION_POLICY = 'mathematical-exposition-v8';
+export const INFORMALIZATION_RESULT_POLICY = 'mathematical-exposition-v9';
+export const INFORMALIZATION_CALCULATION_POLICY = 'mathematical-exposition-v10';
+export const checksResults = (policy?: string) =>
+  policy === INFORMALIZATION_RESULT_POLICY || policy === INFORMALIZATION_CALCULATION_POLICY;
+export const checksConnections = (policy?: string) =>
+  policy === INFORMALIZATION_CONNECTION_POLICY || checksResults(policy);
+export const checksApplications = (policy?: string) =>
+  policy === INFORMALIZATION_APPLICATION_POLICY || checksConnections(policy);
 export const checksArticle = (policy?: string) =>
-  policy === INFORMALIZATION_ARTICLE_POLICY || policy === INFORMALIZATION_APPLICATION_POLICY;
+  policy === INFORMALIZATION_ARTICLE_POLICY || checksApplications(policy);
 
 const name = z.string().min(1);
 export const articleFields = {
@@ -79,9 +88,7 @@ export function articleContext(
     definitions,
     earlier,
     omitted,
-    ...(batch.final && policy === INFORMALIZATION_APPLICATION_POLICY && target.applications
-      ? { applications: target.applications }
-      : {}),
+    ...(batch.final && checksApplications(policy) && target.applications ? { applications: target.applications } : {}),
   };
 }
 

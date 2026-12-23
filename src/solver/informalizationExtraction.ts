@@ -18,9 +18,9 @@ import {
   type InformalizationGoalsResult,
   type InformalizationOutline,
 } from '../math/informalizationExtraction';
+import { checksApplications } from '../math/informalizationArticle';
 import {
   INFORMALIZATION_CONCISE_POLICY,
-  INFORMALIZATION_APPLICATION_POLICY,
   hasIndependentReader,
   type InformalizationRequest,
   type InformalizationSource,
@@ -72,7 +72,7 @@ export async function extractInformalizationOutline(
     nonce,
     rootModule: request.rootModule,
     modules: sources.map(source => source.module),
-    recordApplications: request.explanationPolicy === INFORMALIZATION_APPLICATION_POLICY,
+    recordApplications: checksApplications(request.explanationPolicy),
     target: request.target,
   });
   const rootFile = sources.at(-1)!.file;

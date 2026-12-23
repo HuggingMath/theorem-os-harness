@@ -138,7 +138,7 @@ const paragraphSchema = (aligned: boolean) => {
       replacements: z
         .array(z.object({ paragraph: z.number().int().positive(), step }).strict())
         .min(1)
-        .max(32),
+        .max(64),
     })
     .strict();
 };

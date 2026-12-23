@@ -348,7 +348,7 @@ describe('informalize offline CLI', () => {
       '--formalization must name an approved formalization run or its artifact',
     );
     await expect(invoke([...f.args, '--explanation-policy', 'unknown'])).rejects.toThrow(
-      '--explanation-policy must be mathematical-steps-v1, mathematical-steps-v2, mathematical-exposition-v1, mathematical-exposition-v2, mathematical-exposition-v3, mathematical-exposition-v4, mathematical-exposition-v5, mathematical-exposition-v6, mathematical-exposition-v7, none',
+      '--explanation-policy must be mathematical-steps-v1, mathematical-steps-v2, mathematical-exposition-v1, mathematical-exposition-v2, mathematical-exposition-v3, mathematical-exposition-v4, mathematical-exposition-v5, mathematical-exposition-v6, mathematical-exposition-v7, mathematical-exposition-v8, mathematical-exposition-v9, mathematical-exposition-v10, none',
     );
     expect(fs.existsSync(f.directory)).toBe(false);
   });
@@ -361,7 +361,7 @@ describe('informalize offline CLI', () => {
     try {
       await expect(invoke(args)).rejects.toThrow('interrupted');
       const { request } = readInformalizationRequest(f.directory);
-      expect(request.explanationPolicy).toBe('mathematical-exposition-v7');
+      expect(request.explanationPolicy).toBe('mathematical-exposition-v10');
       expect(request.outlinePolicy).toBe('proof-outline-v2');
       expect(request.auditors).toHaveLength(1);
       await expect(invoke(args)).rejects.toThrow('informalization_directory_exists');
@@ -383,7 +383,7 @@ describe('informalize offline CLI', () => {
       '--formalization DIR',
       'excludes --statement-file',
       '--alignment lean-phrase-alignment-v2|none',
-      '--explanation-policy mathematical-steps-v1|mathematical-steps-v2|mathematical-exposition-v1|mathematical-exposition-v2|mathematical-exposition-v3|mathematical-exposition-v4|mathematical-exposition-v5|mathematical-exposition-v6|mathematical-exposition-v7|none',
+      '--explanation-policy mathematical-steps-v1|mathematical-steps-v2|mathematical-exposition-v1|mathematical-exposition-v2|mathematical-exposition-v3|mathematical-exposition-v4|mathematical-exposition-v5|mathematical-exposition-v6|mathematical-exposition-v7|mathematical-exposition-v8|mathematical-exposition-v9|mathematical-exposition-v10|none',
       'report (offline): --output FILE.html',
       'not human-reviewed',
       'docs/informalization.md',

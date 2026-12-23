@@ -1,4 +1,4 @@
-import { proofArticleGuide, motivationParagraphs } from '../../src/math/informalizationReading';
+import { proofArticleGuide, motivationParagraphs, proofParagraphs } from '../../src/math/informalizationReading';
 import { getLeanTaskEnvironment } from '../../src/math/leanTaskEnvironment';
 import {
   assertInformalizationEvidence,
@@ -380,6 +380,7 @@ export function explanationDocument(
     ...(readerReviewed ? { readerReviewed: true as const } : {}),
     ...(motivation ? { motivationParagraphs: motivation } : {}),
     ...(articleGuide ? { articleGuide } : {}),
+    ...proofParagraphs(reading),
     axioms: evidence.outline.axioms,
     sections,
     metrics: {

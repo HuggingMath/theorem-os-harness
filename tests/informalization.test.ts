@@ -29,6 +29,9 @@ import {
   INFORMALIZATION_MOTIVATION_POLICY,
   INFORMALIZATION_ARTICLE_POLICY,
   INFORMALIZATION_APPLICATION_POLICY,
+  INFORMALIZATION_CONNECTION_POLICY,
+  INFORMALIZATION_RESULT_POLICY,
+  INFORMALIZATION_CALCULATION_POLICY,
   conciseWriterTurn,
   INFORMALIZATION_EXPLANATION_POLICY,
   INFORMALIZATION_OUTLINE_POLICY,
@@ -63,6 +66,9 @@ import {
 import { MODEL_SLOT_DIRECTORY_KEY, MODEL_SLOTS_KEY } from '../src/math/mathModelSlot';
 import {
   arrangeProof,
+  paragraphDependencies,
+  proofParagraphs,
+  proofReadingGaps,
   arrangementErrors,
   planErrors,
   proofPlanInput,
@@ -1958,6 +1964,93 @@ describe('explanations of closed calculations', () => {
     })),
   };
   const draft = { inputDigest: input.inputDigest, sections: [section], overview: 'Two identities.' };
+  it('checks intermediate rows even when the last one closes by rewriting, and only repairs an unexplained chain', () => {
+    const rows = [
+      'theorem t (x : ℕ) : x + x ≤ 2 * x := by',
+      '  calc',
+      '    _ = x * 2 := by ring',
+      '    _ ≤ 2 * x := by rw [Nat.mul_comm]',
+    ];
+    const block = tactic(11, 2, 'calc', '⊢ x + x ≤ 2 * x');
+    block.range.endLine = 13;
+    block.range.endColumn = rows[3]!.length;
+    const target = {
+      ...unit,
+      source: rows.join('\n'),
+      range: { ...unit.range, endColumn: rows[3]!.length },
+      goals: {
+        truncated: false,
+        tactics: [
+          block,
+          tactic(12, rows[2]!.indexOf('ring'), 'ring', '⊢ x + x = x * 2'),
+          tactic(13, rows[3]!.indexOf('rw'), 'rw [Nat.mul_comm]', '⊢ x * 2 ≤ 2 * x'),
+        ],
+      },
+    };
+    const config = {
+      ...context,
+      outline: { ...proof, units: [target] },
+      explanationPolicy: INFORMALIZATION_CALCULATION_POLICY,
+    };
+    const writer = informalizationWriterInput(config);
+    const relation = '$x+x=2x\\le 2x$';
+    const reason = 'Factor out x and commute the factors.';
+    const step = {
+      text: relation + ' ' + reason,
+      lean: [rows.slice(1).join('\n')],
+      uses: [],
+      links: [{ text: reason, lean: 'ring' }],
+    };
+    const main = { ...section, proof: [step] };
+    const output = { ...draft, sections: [main], inputDigest: writer.inputDigest };
+    for (const input of [
+      writer,
+      proofPlanInput(config),
+      informalizationAuditInput({ ...config, explanation: output }),
+    ]) {
+      expect(input.units[0]?.calculationChains).toMatchObject([{ block: 0, steps: [{ tactic: 1 }, { tactic: 2 }] }]);
+    }
+    expect(informalizationWriterRejections(writer, output)).toEqual([]);
+    const article = readingInput('en', main, 'Double x.', null, []);
+    const review = {
+      inputDigest: article.inputDigest,
+      obstacle: 'Bound',
+      idea: 'Collect terms',
+      argument: 'Commute',
+      gaps: [],
+      applications: [],
+      motivations: [],
+      connections: [],
+      results: [],
+      calculations: [{ paragraph: 1, relation, reason }],
+    };
+    const plan = {
+      inputDigest: article.inputDigest,
+      obstacle: 'Bound',
+      idea: 'Collect terms',
+      conclusion: 'Bound',
+      deductions: [{ kind: 'conclusion' as const, claim: 'Bound', reason, dependsOn: [], quote: 'ring' }],
+    };
+    expect(readingErrors(article, review, INFORMALIZATION_CALCULATION_POLICY)).toEqual([]);
+    expect(proofReadingGaps({ plan, review }, target, main)).toEqual([]);
+    expect(proofReadingGaps({ plan, review: { ...review, calculations: [] } }, target, main)).toMatchObject([
+      { paragraph: 1 },
+    ]);
+    for (const invalid of [
+      { relation: 'x+x', reason },
+      { relation, reason: relation },
+      { relation, reason: 'Missing' },
+      { relation, reason, paragraph: 2 },
+    ]) {
+      const bad = { ...review, calculations: [{ paragraph: 1, ...invalid }] };
+      expect(readingErrors(article, bad, INFORMALIZATION_CALCULATION_POLICY)).not.toEqual([]);
+    }
+    step.lean = [rows[2]!];
+    expect(informalizationWriterRejections(writer, output).join()).toContain('calculation at line 13');
+    const old = informalizationWriterInput({ ...config, explanationPolicy: INFORMALIZATION_RESULT_POLICY });
+    expect(old.units[0]).not.toHaveProperty('calculationChains');
+    expect(informalizationWriterRejections(old, { ...output, inputDigest: old.inputDigest })).toEqual([]);
+  });
   it('tracks separate occurrences and reuses compact execution indices for planning, writing and source review', () => {
     const sites = [
       { keyword: 'ring', start: source.indexOf('ring'), tactics: [1] },
@@ -2243,6 +2336,180 @@ describe('mathematical exposition with an independent reader', () => {
     expect(assertInformalizationEvidence(evidence).markdown).toContain('## 记号与关键引理');
     const reader = agent.calls.find(call => call.role === 'read')!.input;
     for (const key of ['article', 'articleGuide', 'plan']) expect(reader).not.toHaveProperty(key);
+  });
+  it('retains both sides of a case split without requiring a transitive restatement', () => {
+    const input = proofPlanInput({ outline, batch: batchesOf()[1]!, accepted: new Map(), language: 'en', ...article });
+    const plan = articlePlan(input);
+    const [end, start] = plan.deductions;
+    const graph = {
+      ...plan,
+      deductions: [
+        { ...end!, dependsOn: [2, 3, 4] },
+        { ...start!, kind: 'argument' as const },
+        { ...start!, kind: 'case' as const, dependsOn: [2] },
+        { ...start!, kind: 'case' as const, dependsOn: [2] },
+      ],
+    };
+    expect(paragraphDependencies(graph)).toEqual([[], [1], [1], [2, 3]]);
+    expect(paragraphDependencies(plan)).toEqual([[]]);
+    const main = explain(writerInput(1)).sections.at(-1)!;
+    const texts = [
+      'Fix $x$.',
+      'For $x>0$ use the bound.',
+      'For $x\\le0$ use the other bound.',
+      'Together the cases give $y>0$.',
+    ];
+    main.proof = texts.map(text => ({ text, lean: [], uses: [] }));
+    const prose = readingInput('en', main, 'Split into cases.', null, []);
+    const connections = [
+      { paragraph: 2, from: [1], use: texts[1]! },
+      { paragraph: 3, from: [1], use: texts[2]! },
+      { paragraph: 4, from: [2, 3], use: texts[3]! },
+    ];
+    const review = { ...read(prose), motivations: [], applications: [], connections };
+    expect(readingErrors(prose, review, INFORMALIZATION_CONNECTION_POLICY)).toEqual([]);
+    expect(readingErrors(prose, review, INFORMALIZATION_APPLICATION_POLICY)).not.toEqual([]);
+    for (const invalid of [
+      { paragraph: 4, from: [2, 2], use: texts[3]! },
+      { paragraph: 2, from: [3], use: texts[1]! },
+      { paragraph: 4, from: [3], use: 'y>0' },
+      { paragraph: 4, from: [2], use: texts[2]! },
+    ])
+      expect(
+        readingErrors(prose, { ...review, connections: [invalid] }, INFORMALIZATION_CONNECTION_POLICY),
+      ).not.toEqual([]);
+    const hidden = { ...graph, motivation: null, keyLemmas: [] };
+    expect(readingGaps({ plan: hidden, review })).toEqual([]);
+    const results = texts.slice(0, 3).map((quote, index) => ({ paragraph: index + 1, quote }));
+    const quoted = { ...review, results };
+    expect(readingErrors(prose, quoted, INFORMALIZATION_RESULT_POLICY)).toEqual([]);
+    expect(readingGaps({ plan: hidden, review: quoted })).toEqual([]);
+    for (const invalid of [
+      { paragraph: 1, quote: texts[0]! },
+      { paragraph: 2, quote: 'x>0' },
+      { paragraph: 2, quote: texts[2]! },
+      { paragraph: 4, quote: texts[3]! },
+    ]) {
+      const bad = { ...quoted, results: [results[0]!, invalid] };
+      expect(readingErrors(prose, bad, INFORMALIZATION_RESULT_POLICY)).not.toEqual([]);
+    }
+    const missing = { ...quoted, results: results.slice(1) };
+    expect(readingGaps({ plan: hidden, review: missing })).toEqual([{ paragraph: 1, reason: expect.any(String) }]);
+    connections[2]!.from = [1, 2, 3];
+    expect(proofParagraphs({ plan: hidden, review: quoted })?.paragraphDependencies).toEqual([[], [1], [1], [1, 2, 3]]);
+    expect(readingGaps({ plan: hidden, review })).toEqual([]);
+    connections[1]!.from = [1, 2];
+    expect(readingGaps({ plan: hidden, review })).toEqual([
+      { paragraph: 3, reason: expect.stringContaining('unrelated paragraph(s) 2') },
+    ]);
+    connections[1]!.from = [1];
+    connections[2]!.from = [2];
+    expect(readingGaps({ plan: hidden, review })).toEqual([{ paragraph: 4, reason: expect.stringContaining('3') }]);
+  });
+
+  it('repairs only the missing transition and binds the reader reconstruction to the exported proof', async () => {
+    const r = runner({ ...article, explanationPolicy: INFORMALIZATION_CONNECTION_POLICY });
+    const cue = 'The argument contains a zero',
+      move = 'remove it by addition neutrality';
+    const use = 'The simplified argument is $n$';
+    const result = 'The doubling identity gives $D_n=2n$.';
+    const agent = presetAgent({
+      plan: input => {
+        const plan = articlePlan(input);
+        return { ...plan, deductions: [plan.deductions[0], { ...plan.deductions[1], kind: 'argument' }] };
+      },
+      write: input =>
+        explain(input, sections => {
+          for (const section of sections) {
+            if (section.declaration === 'double') section.statement = definition.statement;
+            if (section.declaration === input.target)
+              section.proof = [
+                { text: cue + ', so ' + move + '.', lean: ['rw [lib_fact]'], uses: ['lib_fact'] },
+                { text: result, lean: ['exact double_eq n'], uses: ['double_eq'] },
+              ];
+          }
+        }),
+      read: (input, count) => {
+        expect(input).not.toHaveProperty('arrangement');
+        expect(input).not.toHaveProperty('plan');
+        return {
+          ...read(input),
+          motivations: [{ paragraph: 1, cue, move, purpose: 'Simplify.' }],
+          applications: [{ lemma: 1, paragraph: 2, conditions: null, result }],
+          connections: count === 1 ? [] : [{ paragraph: 2, from: [1], use }],
+        };
+      },
+      revise: input => {
+        expect(input.paragraphs).toEqual([2]);
+        const step = input.previousOutput!.sections.at(-1)!.proof[1]!;
+        return {
+          inputDigest: input.inputDigest,
+          replacements: [{ paragraph: 2, step: { ...step, text: use + '. ' + result } }],
+        };
+      },
+    });
+    expect(await r.run(agent)).toMatchObject({ status: 'approved' });
+    const evidence = readInformalizationArtifact(path.join(r.directory, 'artifact'));
+    const doc = explanationDocument(evidence, informalizationSources()[1]!.text);
+    expect(doc.paragraphDependencies).toEqual([[], [1]]);
+    const { markdown } = assertInformalizationEvidence(evidence);
+    expect(markdown.indexOf(use)).toBeLessThan(markdown.indexOf('<details><summary>记号与关键引理'));
+    expect(markdown).toContain('**代入结果** ' + result);
+    const review = evidence.batches.at(-1)!.reading!.review;
+    if (!('connections' in review)) throw new Error('missing connections');
+    review.connections = [];
+    expect(() => assertInformalizationEvidence(evidence)).toThrow('informalization_evidence_invalid');
+  });
+  it('repairs an implicit source result and exports the exact replacement in the consuming paragraph', async () => {
+    const r = runner({ ...article, explanationPolicy: INFORMALIZATION_RESULT_POLICY });
+    const cue = 'The argument contains a zero';
+    const move = 'remove it by addition neutrality';
+    const quote = 'Hence $n+0=n$.';
+    const result = 'The doubling identity gives $D_n=2n$.';
+    const use = 'Substitute the simplified argument $n$.';
+    const agent = presetAgent({
+      plan: input => {
+        const plan = articlePlan(input);
+        return { ...plan, deductions: [plan.deductions[0], { ...plan.deductions[1], kind: 'argument' }] };
+      },
+      write: input =>
+        explain(input, sections => {
+          for (const section of sections) {
+            if (section.declaration === 'double') section.statement = definition.statement;
+            if (section.declaration === input.target)
+              section.proof = [
+                { text: cue + ', so ' + move + '.', lean: ['rw [lib_fact]'], uses: ['lib_fact'] },
+                { text: use + ' ' + result, lean: ['exact double_eq n'], uses: ['double_eq'] },
+              ];
+          }
+        }),
+      read: (input, count) => ({
+        ...read(input),
+        motivations: [{ paragraph: 1, cue, move, purpose: 'Simplify.' }],
+        applications: [{ lemma: 1, paragraph: 2, conditions: null, result }],
+        connections: [{ paragraph: 2, from: [1], use }],
+        results: count === 1 ? [] : [{ paragraph: 1, quote }],
+      }),
+      revise: input => {
+        expect(input.paragraphs).toEqual([1]);
+        const step = input.previousOutput!.sections.at(-1)!.proof[0]!;
+        return {
+          inputDigest: input.inputDigest,
+          replacements: [{ paragraph: 1, step: { ...step, text: step.text + ' ' + quote } }],
+        };
+      },
+    });
+    expect(await r.run(agent)).toMatchObject({ status: 'approved' });
+    const evidence = readInformalizationArtifact(path.join(r.directory, 'artifact'));
+    const doc = explanationDocument(evidence, informalizationSources()[1]!.text);
+    expect(doc.paragraphResults).toEqual({ 1: quote });
+    expect(doc.paragraphDependencies).toEqual([[], [1]]);
+    const { markdown } = assertInformalizationEvidence(evidence);
+    expect(markdown.split('<details><summary>用到的前文结论</summary>')[1]).toContain('**第 1 段**\n\n' + quote);
+    const review = evidence.batches.at(-1)!.reading!.review;
+    if (!('results' in review)) throw Error('missing source result');
+    review.results[0]!.quote = 'Invented claim.';
+    expect(() => assertInformalizationEvidence(evidence)).toThrow('informalization_evidence_invalid');
   });
   const applicationPolicy = INFORMALIZATION_APPLICATION_POLICY;
   it('binds readable lemma statements and complete, ordered quotation pairs without exposing the plan', () => {

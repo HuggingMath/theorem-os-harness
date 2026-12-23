@@ -1,5 +1,8 @@
 import {
-  INFORMALIZATION_APPLICATION_POLICY,
+  INFORMALIZATION_CALCULATION_POLICY,
+  checksResults,
+  checksConnections,
+  checksApplications,
   applicationInstructions,
   checksArticle,
   articleInstructions,
@@ -89,15 +92,17 @@ import { deriveFormalizationRoleOutputJsonSchema } from '../math/formalizationRo
 import {
   checksMotivation,
   articlePlanSchema,
-  applicationReviewSchema,
+  connectionInstructions,
+  resultInstructions,
+  calculationInstructions,
+  reviewSchema,
   readerLemmas,
   checksAutomation,
   motivationPlanInstructions,
   motivationReaderInstructions,
   motivationWriterInstructions,
   motivatedPlanSchema,
-  motivatedReviewSchema,
-  readingGaps,
+  proofReadingGaps,
   automationInstructions,
   automationWriterInstructions,
   dependencyPlanInstructions,
@@ -108,7 +113,6 @@ import {
   proofPlanInput,
   readingInstructions,
   readingEvidenceSchema,
-  readingReviewSchema,
   readingInput,
   readingErrors,
   readingFeedback,
@@ -179,7 +183,7 @@ export const stateSchema = z
           unboundWrites: z.number().int().positive().optional(),
           bestProblems: z.number().int().positive().optional(),
           reviseSections: z.array(z.string()).min(1).max(64).optional(),
-          readerParagraphs: z.array(z.number().int().positive()).min(1).max(32).optional(),
+          readerParagraphs: z.array(z.number().int().positive()).min(1).max(64).optional(),
           stalledWrites: z.number().int().positive().optional(),
           previous: writerOutput.optional(),
           accepted: z
@@ -470,7 +474,10 @@ export async function runInformalization(directory: string, root: string, option
           const contract = () => {
             const motivated = checksMotivation(request.explanationPolicy);
             const article = checksArticle(request.explanationPolicy);
-            const applications = request.explanationPolicy === INFORMALIZATION_APPLICATION_POLICY;
+            const applications = checksApplications(request.explanationPolicy);
+            const connections = checksConnections(request.explanationPolicy);
+            const results = checksResults(request.explanationPolicy);
+            const calculations = request.explanationPolicy === INFORMALIZATION_CALCULATION_POLICY;
             const automation = checksAutomation(request.explanationPolicy);
             if (
               input.schema === 'theorem-os.informalization-plan.v2' ||
@@ -486,6 +493,9 @@ export async function runInformalization(directory: string, root: string, option
               if (motivated) guide.push(motivationPlanInstructions);
               if (article) guide.push(articleInstructions.plan);
               if (applications) guide.push(applicationInstructions.plan);
+              if (connections) guide.push(connectionInstructions.plan);
+              if (results) guide.push(resultInstructions.plan);
+              if (calculations) guide.push(calculationInstructions.plan);
               return [
                 guide.join('\n'),
                 deriveFormalizationRoleOutputJsonSchema(
@@ -495,26 +505,28 @@ export async function runInformalization(directory: string, root: string, option
             }
             if (slot.role === 'plan')
               return [planInstructions, deriveFormalizationRoleOutputJsonSchema(planSchema)] as const;
-            if (slot.role === 'read')
-              return motivated
-                ? ([
-                    [
-                      readingInstructions,
-                      motivationReaderInstructions,
-                      ...(article ? [articleInstructions.read] : []),
-                      ...(applications ? [applicationInstructions.read] : []),
-                    ].join('\n'),
-                    deriveFormalizationRoleOutputJsonSchema(
-                      applications ? applicationReviewSchema : motivatedReviewSchema,
-                    ),
-                  ] as const)
-                : ([readingInstructions, deriveFormalizationRoleOutputJsonSchema(readingReviewSchema)] as const);
+            if (slot.role === 'read') {
+              const guide = [readingInstructions];
+              if (motivated) guide.push(motivationReaderInstructions);
+              if (article) guide.push(articleInstructions.read);
+              if (applications) guide.push(applicationInstructions.read);
+              if (connections) guide.push(connectionInstructions.read);
+              if (results) guide.push(resultInstructions.read);
+              if (calculations) guide.push(calculationInstructions.read);
+              return [
+                guide.join('\n'),
+                deriveFormalizationRoleOutputJsonSchema(reviewSchema(request.explanationPolicy)),
+              ] as const;
+            }
             if (input.schema === 'theorem-os.informalization-paragraphs.v1') {
               const guide = [paragraphRevisionInstructions];
               if (automation) guide.push(automationWriterInstructions);
               if (motivated) guide.push(motivationWriterInstructions);
               if (article) guide.push(articleInstructions.write);
               if (applications) guide.push(applicationInstructions.write);
+              if (connections) guide.push(connectionInstructions.write);
+              if (results) guide.push(resultInstructions.write);
+              if (calculations) guide.push(calculationInstructions.write);
               return [guide.join('\n'), paragraphRevisionSchema(!!request.alignment)] as const;
             }
             if (isRepair(input)) return [citationRepairInstructions, citationRepairSchema] as const;
@@ -1010,7 +1022,9 @@ export async function runInformalization(directory: string, root: string, option
               delete record.stalledWrites;
               delete record.reviseSections;
               delete record.readerParagraphs;
-              const gaps = reading ? readingGaps(reading, context.outline.units.at(-1)?.applications) : [];
+              const gaps = reading
+                ? proofReadingGaps(reading, context.outline.units.at(-1)!, explanation.sections.at(-1)!)
+                : [];
               if (sourceApproved && !gaps.length) {
                 record.status = 'approved';
                 record.open = false;

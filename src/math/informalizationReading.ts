@@ -1,7 +1,11 @@
 import {
   checksArticle,
   applicationQuotes,
-  INFORMALIZATION_APPLICATION_POLICY,
+  checksApplications,
+  INFORMALIZATION_CONNECTION_POLICY,
+  INFORMALIZATION_RESULT_POLICY,
+  INFORMALIZATION_CALCULATION_POLICY,
+  proseFormulas,
   type ArticleGuide,
   articleContext,
   articleFields,
@@ -12,7 +16,7 @@ import { z } from 'zod';
 import { canonicalMathJson, mathDigest } from './mathRuntimeIo';
 import type { InformalizationBatch, InformalizationSection, InformalizationRoute } from './informalization';
 import { compactUnitGoals, type InformalizationOutline, type InformalizationUnit } from './informalizationExtraction';
-import { lineEnds, placeExcerpts, tacticOffset } from './informalizationAlignment';
+import { codeOnly, lineEnds, placeExcerpts, tacticOffset } from './informalizationAlignment';
 
 export const INFORMALIZATION_RECONSTRUCTION_POLICY = 'mathematical-exposition-v3';
 export const INFORMALIZATION_AUTOMATION_POLICY = 'mathematical-exposition-v4';
@@ -89,7 +93,7 @@ export function readerLemmas(
   sections: readonly InformalizationSection[],
   accepted: ReadonlyMap<string, InformalizationSection>,
 ) {
-  if (policy !== INFORMALIZATION_APPLICATION_POLICY) return;
+  if (!checksApplications(policy)) return;
   return lemmaNames(plan).map(name => {
     const section = sections.find(item => item.declaration === name) ?? accepted.get(name);
     if (!section) throw new Error('informalization_evidence_invalid');
@@ -159,6 +163,25 @@ export function arrangeProof(plan: DependencyPlan) {
   return paragraphs;
 }
 
+/** Paragraphs are already topologically sorted. If B uses A, citing B need not repeat A. */
+function paragraphInputs(plan: DependencyPlan) {
+  const inputs: { direct: number[]; ancestors: Set<number> }[] = [];
+  for (const { dependsOn } of arrangeProof(plan)) {
+    const ancestors = new Set<number>();
+    for (const id of dependsOn) {
+      for (const earlier of inputs[id - 1]!.ancestors) ancestors.add(earlier);
+    }
+    const direct = dependsOn.filter(id => !ancestors.has(id));
+    for (const id of direct) ancestors.add(id);
+    inputs.push({ direct, ancestors });
+  }
+  return inputs;
+}
+
+export function paragraphDependencies(plan: DependencyPlan) {
+  return paragraphInputs(plan).map(input => input.direct);
+}
+
 /** A choice may be used at once, or in a later deduction that actually depends on it.
  * Use graph reachability here: array order is arbitrary and two siblings may share a paragraph. */
 function motivationErrors(plan: z.infer<typeof motivatedPlanSchema>) {
@@ -202,12 +225,47 @@ type AutomationSite = { keyword: string; start: number; tactics: number[] };
 const automationHead =
   /^(n?linarith!?|omega|ring(?:_nf)?!?|field_simp|positivity|aesop|grind|norm_num|(?:native_)?decide|simp(?:_all)?!?)(?=\s|$|\[|\()/u;
 
+/** The first goal after each explicit `:= by` records the relation with Lean's placeholders filled in.
+ * Keep the tactic indices, not a second copy of the hypotheses. A rewrite followed by ring is one row. */
+function calculationChains(
+  table: ReturnType<typeof compactUnitGoals>,
+  source: string,
+  offset: ReturnType<typeof tacticOffset>,
+) {
+  if (!table.tactics.some(tactic => tactic.tactic === 'calc')) return [];
+  const code = codeOnly(source);
+  const ranges = table.tactics.map(({ range }) => ({
+    start: offset(range.line, range.column),
+    end: offset(range.endLine, range.endColumn),
+  }));
+  type Row = { tactic: number; start: number; end: number };
+  const chains: { block: number; steps: Row[] }[] = [];
+  for (const [block, parent] of table.tactics.entries()) {
+    if (parent.tactic !== 'calc') continue;
+    const { start, end } = ranges[block]!;
+    if (!code.startsWith('calc', start)) continue;
+    const steps: Row[] = [];
+    let covered = start;
+    for (const [index, range] of ranges.entries()) {
+      if (range.start <= start || range.start < covered || range.end > end || range.end <= range.start) continue;
+      // An inner calculation has its own block. Only its head belongs to the enclosing proof.
+      const beginsRow = /:=\s*by\s*$/u.test(code.slice(covered, range.start));
+      covered = range.end;
+      if (!table.tactics[index]!.before.length || !beginsRow) continue;
+      steps.push({ tactic: index, ...range });
+    }
+    if (steps.length >= 2) chains.push({ block, steps });
+  }
+  return chains;
+}
+
 export function readingGoals(
   unit: InformalizationUnit,
   policy?: string,
 ): {
   goalTable?: ReturnType<typeof compactUnitGoals>;
   automation?: AutomationSite[];
+  calculationChains?: ReturnType<typeof calculationChains>;
 } {
   if (!unit.goals) return {};
   const goalTable = compactUnitGoals(unit.goals);
@@ -234,7 +292,12 @@ export function readingGoals(
     .sort((a, b) => routine(a) - routine(b) || (laterUses ? b.start - a.start : 0))
     .slice(0, 8)
     .sort((a, b) => a.start - b.start);
-  return { goalTable, ...(automation.length ? { automation } : {}) };
+  const chains = policy === INFORMALIZATION_CALCULATION_POLICY ? calculationChains(goalTable, source, offset) : [];
+  return {
+    goalTable,
+    ...(automation.length ? { automation } : {}),
+    ...(chains.length ? { calculationChains: chains } : {}),
+  };
 }
 
 export const automationInstructions = [
@@ -369,13 +432,61 @@ export const applicationReviewSchema = motivatedReviewSchema.extend({
     )
     .max(64),
 });
+const connectionReviewSchema = applicationReviewSchema.extend({
+  gaps: z.array(readingReviewSchema.shape.gaps.element).max(64),
+  connections: z
+    .array(
+      z
+        .object({
+          paragraph: z.number().int().positive(),
+          from: z.array(z.number().int().positive()).min(1).max(63),
+          use: prose,
+        })
+        .strict(),
+    )
+    .max(63),
+});
+const resultReviewSchema = connectionReviewSchema.extend({
+  results: z.array(z.object({ paragraph: z.number().int().positive(), quote: prose }).strict()).max(63),
+});
+const calculationReviewSchema = resultReviewSchema.extend({
+  calculations: z
+    .array(z.object({ paragraph: z.number().int().positive(), relation: prose, reason: prose }).strict())
+    .max(64),
+});
+export function reviewSchema(policy?: string) {
+  if (policy === INFORMALIZATION_CALCULATION_POLICY) return calculationReviewSchema;
+  if (policy === INFORMALIZATION_RESULT_POLICY) return resultReviewSchema;
+  if (policy === INFORMALIZATION_CONNECTION_POLICY) return connectionReviewSchema;
+  if (checksApplications(policy)) return applicationReviewSchema;
+  return checksMotivation(policy) ? motivatedReviewSchema : readingReviewSchema;
+}
 export const readingEvidenceSchema = z
   .object({
     plan: z.union([planSchema, dependencyPlanSchema, motivatedPlanSchema, articlePlanSchema]),
-    review: z.union([readingReviewSchema, motivatedReviewSchema, applicationReviewSchema]),
+    review: z.union([
+      readingReviewSchema,
+      motivatedReviewSchema,
+      applicationReviewSchema,
+      connectionReviewSchema,
+      resultReviewSchema,
+      calculationReviewSchema,
+    ]),
   })
   .strict();
 export type ReadingEvidence = z.infer<typeof readingEvidenceSchema>;
+
+/** Use the same approved source quotations in the web reader and the Markdown export. */
+export function proofParagraphs(reading?: ReadingEvidence) {
+  if (!reading || !('connections' in reading.review) || !('deductions' in reading.plan)) return;
+  const { review } = reading;
+  if (!('results' in review)) return { paragraphDependencies: paragraphDependencies(reading.plan) };
+  // A later inference may use both an intermediate result and its original premise.
+  const dependencies = arrangeProof(reading.plan).map((): number[] => []);
+  for (const { paragraph, from } of review.connections) dependencies[paragraph - 1] = [...from].sort((a, b) => a - b);
+  const paragraphResults = Object.fromEntries(review.results.map(({ paragraph, quote }) => [paragraph, quote]));
+  return { paragraphDependencies: dependencies, paragraphResults };
+}
 
 /** A positive list of reader-visible fields. Never spread a writer output into this input. */
 export function readingInput(
@@ -414,12 +525,7 @@ export function bindReadingArticle(article: {
 }
 export type ReadingInput = ReturnType<typeof readingInput>;
 export function readingErrors(input: ReadingInput, value: unknown, policy?: string): string[] {
-  const schema: z.ZodType<ReadingEvidence['review']> =
-    policy === INFORMALIZATION_APPLICATION_POLICY
-      ? applicationReviewSchema
-      : checksMotivation(policy)
-        ? motivatedReviewSchema
-        : readingReviewSchema;
+  const schema: z.ZodType<ReadingEvidence['review']> = reviewSchema(policy);
   const parsed = schema.safeParse(value);
   if (!parsed.success || parsed.data.inputDigest !== input.inputDigest)
     return ['Return a complete reading review bound to INPUT.inputDigest.'];
@@ -444,6 +550,44 @@ export function readingErrors(input: ReadingInput, value: unknown, policy?: stri
           'Quote the conditions and result verbatim, including whole formulas, in order from paragraph ' +
             paragraph +
             ' or report a gap.',
+        ];
+    }
+  }
+  if ('connections' in parsed.data) {
+    const seen = new Set<number>();
+    for (const { paragraph, from, use } of parsed.data.connections) {
+      const text = input.paragraphs[paragraph - 1];
+      if (!text || seen.has(paragraph) || new Set(from).size !== from.length || from.some(id => id >= paragraph))
+        return ['List each dependent paragraph once and cite only distinct earlier paragraphs.'];
+      seen.add(paragraph);
+      if (!applicationQuotes(text, null, use))
+        return [
+          'Quote the inference verbatim, with complete formulas, from paragraph ' + paragraph + ' or report a gap.',
+        ];
+    }
+  }
+  if ('results' in parsed.data) {
+    const sources = new Set(parsed.data.connections.flatMap(item => item.from));
+    for (const { paragraph, quote } of parsed.data.results) {
+      if (!sources.delete(paragraph)) return ['Quote each cited source paragraph at most once.'];
+      if (!applicationQuotes(input.paragraphs[paragraph - 1]!, null, quote))
+        return ['Copy the result verbatim from paragraph ' + paragraph + ' with complete formulas, or report a gap.'];
+    }
+  }
+  if ('calculations' in parsed.data) {
+    const seen = new Set<number>();
+    for (const { paragraph, relation, reason } of parsed.data.calculations) {
+      const text = input.paragraphs[paragraph - 1];
+      if (!text || seen.has(paragraph)) return ['Use each existing calculation paragraph at most once.'];
+      seen.add(paragraph);
+      if (
+        !proseFormulas(relation).length ||
+        !(applicationQuotes(text, reason, relation) || applicationQuotes(text, relation, reason))
+      )
+        return [
+          'Quote the complete formula and its separate mathematical reason verbatim in paragraph ' +
+            paragraph +
+            ', or report a gap.',
         ];
     }
   }
@@ -479,8 +623,98 @@ export function readingGaps({ plan, review }: ReadingEvidence, instances: Inform
       }
     }
   }
+  if ('connections' in review && 'deductions' in plan) {
+    const recovered = new Map(review.connections.map(item => [item.paragraph, item.from]));
+    if ('results' in review) {
+      const quoted = new Set(review.results.map(item => item.paragraph));
+      for (const paragraph of new Set(review.connections.flatMap(item => item.from))) {
+        if (!quoted.has(paragraph))
+          gaps.push({
+            paragraph,
+            reason:
+              'State the result used later in a short passage with its hypotheses, scope and conclusion together. Keep the proof in place.',
+          });
+      }
+    }
+    for (const [index, { direct, ancestors }] of paragraphInputs(plan).entries()) {
+      const cited = recovered.get(index + 1) ?? [];
+      const missing = direct.filter(id => !cited.includes(id));
+      const unrelated = cited.filter(id => !ancestors.has(id));
+      if (unrelated.length)
+        gaps.push({
+          paragraph: index + 1,
+          reason:
+            'The reader inferred a dependency on unrelated paragraph(s) ' +
+            unrelated.join(', ') +
+            '. Check the scope of the hypotheses against Lean and make clear which facts justify this inference.',
+        });
+      if (missing.length)
+        gaps.push({
+          paragraph: index + 1,
+          reason:
+            'The reader could not trace the use of the result from paragraph(s) ' +
+            missing.join(', ') +
+            '. Show which fact is being used and the inference it permits here. Give the actual calculation or case argument, without repeating the earlier proof.',
+        });
+    }
+  }
   return gaps;
 }
+
+/** Only the host sees the Lean calculations. Match them after the independent reader has returned. */
+export function proofReadingGaps(reading: ReadingEvidence, target: InformalizationUnit, main: InformalizationSection) {
+  const gaps = readingGaps(reading, target.applications);
+  if (reading.review.gaps.length || !('calculations' in reading.review)) return gaps;
+  const { calculationChains } = readingGoals(target, INFORMALIZATION_CALCULATION_POLICY);
+  if (!calculationChains) return gaps;
+  const { places } = placeExcerpts(
+    lineEnds(target.source),
+    main.proof.map(step => step.lean),
+  );
+  const explained = new Set(reading.review.calculations.map(item => item.paragraph));
+  for (const [index, excerpts] of places.entries()) {
+    if (explained.has(index + 1)) continue;
+    const combined = calculationChains.some(
+      chain =>
+        chain.steps.filter(step => excerpts.some(range => range.start <= step.start && step.end <= range.end)).length >=
+        2,
+    );
+    if (combined)
+      gaps.push({
+        paragraph: index + 1,
+        reason:
+          'The reader could not recover the calculation. Show the intermediate relation in a formula and give the mathematical reason for the decisive transition in the surrounding prose. Preserve inequality directions and side conditions.',
+      });
+  }
+  return gaps;
+}
+
+export const calculationInstructions = {
+  plan: 'For units with calculationChains, block and steps[].tactic are zero-based indices in goalTable.tactics. The before state of each step gives a relation in the chain, with implicit expressions filled in. Use these to identify the decisive intermediate expression and the reason for choosing it. Routine rewrites can stay together. Records may be partial.',
+  write:
+    'Write as in a short mathematical paper. Let each calculation answer a specific question. Use units[].calculationChains when present. Each steps[].tactic indexes the first recorded goal of a calculation row in goalTable.tactics. Recover the actual expressions, including any implicit left side. Cite the row proofs in lean. Show the intermediate expressions in ordinary formulas, using an aligned display for a long chain. State in nearby prose which identity, substitution or bound explains each nontrivial change, with the sign or domain condition where needed. For a key auxiliary lemma include the decisive mathematical idea at first use and keep its longer proof in the lemma. Omit a second verbal reading of the equations.',
+  audit:
+    'Compare each calculationChains entry against the explanation. Read the before state of each steps[].tactic in goalTable.tactics. Verify the intermediate expressions, substitutions, signs, domains and reasons, including transitions that merely rewrite a term. Flag a missing substantive equality or unjustified change of inequality as a gap. Accept mathematically equivalent notation and concise routine arithmetic.',
+  read: 'For each paragraph containing a multi-step calculation, give one calculations entry with its one-based paragraph number. For relation quote a complete formula or display showing the intermediate expression. For reason copy a separate, non-overlapping passage in the same paragraph explaining the decisive substitution, identity or bound. Both are verbatim excerpts with whole formula delimiters and may appear in either order. Check every transition. If the chain is unexplained or a sign condition is missing, omit the entry and report a gap there. Return [] when there are no such calculations.',
+};
+
+export const connectionInstructions = {
+  plan: 'For each nontrivial inference list its immediate mathematical inputs. A fact used only through an intermediate result need not be listed again. Independent cases only meet at their common conclusion. A direct proof can have one deduction.',
+  write:
+    'Write a continuous proof a mathematician can read without the overview or outline. At each use of an earlier result, give its mathematical content in the form needed and show the new inference. A substitution, short chain of equalities or named bound can suffice. When combining cases explain how they exhaust the possibilities. Use the induction hypothesis at its actual argument. Omit paragraph numbers, backward pointers with no mathematical content and repeated derivations. Let the overview explain the idea in one or two sentences, leaving the derivation to the proof.',
+  audit:
+    'Read the body without its outline. At every transition check that the earlier result is available with the required hypotheses, signs and scope. Check the calculation, case combination or specialization that advances the proof. Report any missing inference at the paragraph using it.',
+  read: 'Reconstruct the connections using only paragraphs. For each paragraph that directly uses earlier results, give one connections entry. Set paragraph to its one-based number, from to the distinct earlier paragraph numbers supplying those results, and use to a short verbatim passage in the consuming paragraph showing the inference, including complete formula delimiters. Do not infer connections from adjacency or headings. If the inference is missing, report a gap at the consuming paragraph. Omit independent paragraphs. Return [] for a single paragraph.',
+};
+
+export const resultInstructions = {
+  plan: 'Establish shared definitions and hypotheses before splitting cases. Give each branch its own conditional conclusion so the final step can use both results without importing an assumption from the other branch.',
+  write:
+    'When a result is used later, make it easy to recover in place. Write its hypotheses and conclusion together in one short sentence or displayed relation. In a case split keep the case condition with the outcome. For induction state the range of the hypothesis. Prefer the actual equation or bound to a reference like “the desired estimate”. Integrate it once into the argument, with no labels, repeated summaries or added headings.',
+  audit:
+    'Check the scope of every intermediate conclusion the proof reuses. Read it in isolation: can a mathematician tell which variables and case conditions it holds for? Flag overgeneralized case conclusions and missing hypotheses in the paragraph establishing the result.',
+  read: 'In results, for each distinct paragraph cited in connections.from, copy one short contiguous verbatim quote from that earlier paragraph giving the fact used later. Include its hypotheses, case condition and conclusion together and keep complete formula delimiters. A shared result needs only one quote. If the fact is implicit or ambiguous, omit its quote and report a gap in the paragraph establishing it. Use [] if no earlier results are cited.',
+};
 
 export const motivationPlanInstructions =
   'Choose the central mathematical move. In motivation, introduce names its deduction and usedBy names a deduction that uses it, directly or transitively (the same index for an immediate use). Both indices start at 1. In cue identify a feature of the goal or a fact already available that suggests the move. In purpose identify the specific difficulty this resolves. Use null only for a single direct inference with no substantive choice. Avoid speculation about discovery.';

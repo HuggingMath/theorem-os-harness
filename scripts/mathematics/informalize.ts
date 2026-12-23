@@ -9,7 +9,7 @@ import {
   INFORMALIZATION_ALIGNMENT,
   INFORMALIZATION_EXPLANATION_POLICIES,
   INFORMALIZATION_EXPLANATION_POLICY,
-  INFORMALIZATION_APPLICATION_POLICY,
+  INFORMALIZATION_CALCULATION_POLICY,
   hasIndependentReader,
   INFORMALIZATION_OUTLINE_POLICY,
   INFORMALIZATION_LAYERED_OUTLINE_POLICY,
@@ -145,7 +145,7 @@ function prepare(flags: ReadonlyMap<string, string>, directory: string) {
   if (alignment !== INFORMALIZATION_ALIGNMENT && alignment !== 'none')
     throw new Error(`--alignment must be ${INFORMALIZATION_ALIGNMENT} or none`);
   const defaultPolicy =
-    flags.get('phase') === 'explain' ? INFORMALIZATION_APPLICATION_POLICY : INFORMALIZATION_EXPLANATION_POLICY;
+    flags.get('phase') === 'explain' ? INFORMALIZATION_CALCULATION_POLICY : INFORMALIZATION_EXPLANATION_POLICY;
   const policyFlag = flags.get('explanation-policy') ?? defaultPolicy;
   const policy = informalizationRequestSchema.shape.explanationPolicy.safeParse(
     policyFlag === 'none' ? undefined : policyFlag,
@@ -339,7 +339,7 @@ export async function informalize(argv: string[]): Promise<number> {
   if (flags.has('help')) {
     console.log(
       'Usage: theorem-os informalize --phase explain|prepare|run|inspect|report --directory DIR [options]\n' +
-        'explain: prepare and run a new proof with the options below. Defaults to mathematical-exposition-v7 with one source auditor and a separate prose-only reader. Resume with run.\n' +
+        'explain: prepare and run a new proof with the options below. Defaults to mathematical-exposition-v10 with one source auditor and a separate prose-only reader. Resume with run.\n' +
         'prepare (offline): --proof-file FILE --target NAME --build-manifest FILE\n' +
         '  [--project-root DIR] (default: the proof file directory; its local imports are frozen too)\n' +
         '  [--proof-id ID] [--environment mathlib|standard] [--statement-file FILE] (writer vocabulary only; auditors never see it)\n' +
@@ -347,8 +347,8 @@ export async function informalize(argv: string[]): Promise<number> {
         '    the proof must keep its declarations; excludes --statement-file)\n' +
         `  [--alignment ${INFORMALIZATION_ALIGNMENT}|none] (default ${INFORMALIZATION_ALIGNMENT}: phrases paired with Lean, steps checked against goals)\n` +
         '  [--language zh|en] [--model deepseek-flash] [--effort max] [--profile DIR] [--codex FILE] [--harness codex --harness-profile DIR --harness-executable FILE] [--auditors 2] (source reviews, default 1 for exposition v2)\n' +
-        '  [--explanation-policy mathematical-steps-v1|mathematical-steps-v2|mathematical-exposition-v1|mathematical-exposition-v2|mathematical-exposition-v3|mathematical-exposition-v4|mathematical-exposition-v5|mathematical-exposition-v6|mathematical-exposition-v7|none] (prepare default mathematical-steps-v2: connected reasoning in ordinary mathematical notation)\n' +
-        '  [--outline-policy proof-outline-v1|proof-outline-v2|none] (v2 for mathematical-exposition-v2/v3, v1 otherwise)\n' +
+        '  [--explanation-policy mathematical-steps-v1|mathematical-steps-v2|mathematical-exposition-v1|mathematical-exposition-v2|mathematical-exposition-v3|mathematical-exposition-v4|mathematical-exposition-v5|mathematical-exposition-v6|mathematical-exposition-v7|mathematical-exposition-v8|mathematical-exposition-v9|mathematical-exposition-v10|none] (prepare default mathematical-steps-v2: connected reasoning in ordinary mathematical notation)\n' +
+        '  [--outline-policy proof-outline-v1|proof-outline-v2|none] (v2 for mathematical-exposition-v2 through v10, v1 otherwise)\n' +
         '  [--max-rounds-per-batch 6] [--max-units-per-batch 12] [--max-batch-source-bytes 60000]\n' +
         '  [--max-run-seconds 0] [--max-turn-seconds 0] [--max-compile-seconds 0] [--max-total-tokens 0] (0 = unlimited)\n' +
         'run: compile the frozen proof in the pinned environment, extract its declarations, then write and audit the explanation batch by batch.\n' +

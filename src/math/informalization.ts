@@ -1,7 +1,13 @@
 import {
   INFORMALIZATION_ARTICLE_POLICY,
   INFORMALIZATION_APPLICATION_POLICY,
+  INFORMALIZATION_CONNECTION_POLICY,
+  INFORMALIZATION_RESULT_POLICY,
+  INFORMALIZATION_CALCULATION_POLICY,
   applicationInstructions,
+  checksApplications,
+  checksConnections,
+  checksResults,
   checksArticle,
   articleContext,
   articleInstructions,
@@ -15,10 +21,14 @@ import {
   INFORMALIZATION_AUTOMATION_POLICY,
   INFORMALIZATION_MOTIVATION_POLICY,
   motivationWriterInstructions,
+  connectionInstructions,
+  resultInstructions,
+  calculationInstructions,
+  proofParagraphs,
   checksMotivation,
   proofArticleGuide,
   motivationParagraphs,
-  readingGaps,
+  proofReadingGaps,
   checksAutomation,
   automationInstructions,
   automationWriterInstructions,
@@ -100,6 +110,9 @@ export {
   INFORMALIZATION_MOTIVATION_POLICY,
   INFORMALIZATION_ARTICLE_POLICY,
   INFORMALIZATION_APPLICATION_POLICY,
+  INFORMALIZATION_CONNECTION_POLICY,
+  INFORMALIZATION_RESULT_POLICY,
+  INFORMALIZATION_CALCULATION_POLICY,
 };
 export const hasIndependentReader = (policy?: string) =>
   policy === INFORMALIZATION_READER_POLICY || usesDependencyPlan(policy);
@@ -113,6 +126,9 @@ export const INFORMALIZATION_EXPLANATION_POLICIES = [
   INFORMALIZATION_MOTIVATION_POLICY,
   INFORMALIZATION_ARTICLE_POLICY,
   INFORMALIZATION_APPLICATION_POLICY,
+  INFORMALIZATION_CONNECTION_POLICY,
+  INFORMALIZATION_RESULT_POLICY,
+  INFORMALIZATION_CALCULATION_POLICY,
 ] as const;
 export const INFORMALIZATION_EXPLANATION_POLICY = INFORMALIZATION_EXPLANATION_POLICIES[1];
 export const INFORMALIZATION_CONCISE_POLICY = 'concise-proof-v1';
@@ -1001,7 +1017,7 @@ export function informalizationWriterRejections(
       problems.push(`${where}: the Lean proof uses ${missing.join(', ')}; cite each in the step that uses it`);
     if (input.alignment)
       problems.push(...linkRejections(unit, section as InformalizationAlignedSection, index, citations));
-    else if (unit.automation) {
+    else if (unit.automation || unit.calculationChains) {
       const { places } = placeExcerpts(
         lineEnds(unit.source),
         section.proof.map(step => step.lean),
@@ -1095,8 +1111,21 @@ function missingCalculations(
   unit: InformalizationWriterInput['units'][number],
   regions: SourceOffsets[],
   aligned: boolean,
+  excerpts = regions,
 ) {
   const problems: string[] = [];
+  for (const chain of unit.calculationChains ?? []) {
+    for (const step of chain.steps) {
+      if (excerpts.some(span => span.start <= step.start && step.end <= span.end)) continue;
+      const line = unit.goalTable!.tactics[step.tactic]!.range.line;
+      problems.push(
+        unit.declaration +
+          ': Include the Lean proof of the calculation at line ' +
+          line +
+          ' and explain the intermediate relation.',
+      );
+    }
+  }
   for (const site of unit.automation ?? []) {
     if (regions.some(region => region.start <= site.start && site.start + site.keyword.length <= region.end)) continue;
     const range = unit.goalTable!.tactics[site.tactics[0]!]!.range;
@@ -1160,7 +1189,8 @@ function linkRejections(
     step.links.forEach((link, linkIndex) => check(index, linkIndex, link, step.text, places[index]!));
   });
   // A malformed citation is repaired first. The assembled draft is checked again before audit.
-  if (!problems.length && unit.automation) problems.push(...missingCalculations(unit, linked, true));
+  if (!problems.length && (unit.automation || unit.calculationChains))
+    problems.push(...missingCalculations(unit, linked, true, places.flat()));
   return problems;
 }
 
@@ -1400,6 +1430,7 @@ export type InformalizationRenderInput = {
   sections: readonly InformalizationSection[];
   overview: string;
   articleGuide?: ArticleGuide;
+  paragraphs?: ReturnType<typeof proofParagraphs>;
   /** The audited route of an outlined explanation; absent otherwise, and the Markdown is then as before. */ route?: InformalizationRoute | null;
   provenance: {
     sources: readonly Pick<InformalizationRequest['sources'][number], 'origin' | 'sha256'>[];
@@ -1444,6 +1475,17 @@ export function renderInformalization(input: InformalizationRenderInput): string
     'startParagraph' in stage
       ? '**' + line(stage.title) + '** · ' + line(stage.claim) + ' ' + line(stage.reason)
       : line(stage.claim);
+  const earlierResults = (index: number) => {
+    const { paragraphResults, paragraphDependencies } = input.paragraphs ?? {};
+    const earlier = paragraphDependencies?.[index];
+    if (!paragraphResults || !earlier?.length) return [];
+    const zh = input.language === 'zh';
+    return [
+      '<details><summary>' + (zh ? '用到的前文结论' : 'Earlier results used here') + '</summary>',
+      ...earlier.map(id => '**' + (zh ? '第 ' + id + ' 段' : 'Paragraph ' + id) + '**\n\n' + paragraphResults[id]),
+      '</details>',
+    ];
+  };
   const steps = (section: InformalizationSection) =>
     section.proof
       .map((step, index) => {
@@ -1454,6 +1496,7 @@ export function renderInformalization(input: InformalizationRenderInput): string
           return [
             ...(heading ? ['### ' + heading] : []),
             step.text.trim(),
+            ...(section.declaration === target.name ? earlierResults(index) : []),
             '<details><summary>Lean · ' + label.basis + '</summary>',
             ...sources,
             '</details>',
@@ -1497,6 +1540,7 @@ export function renderInformalization(input: InformalizationRenderInput): string
     label.stop;
   if (exposition) {
     const guide = input.articleGuide;
+    const connected = checksConnections(input.explanationPolicy);
     const zh = input.language === 'zh';
     const notes = guide
       ? [
@@ -1519,11 +1563,21 @@ export function renderInformalization(input: InformalizationRenderInput): string
                   (zh ? '代入结果' : 'Consequence') +
                   '** ' +
                   line(application.result)
-                : '')
+                : connected && application
+                  ? '\n  - **' + (zh ? '代入结果' : 'Consequence') + '** ' + line(application.result)
+                  : '')
             );
           }),
         ]
       : [];
+    const guideTitle = zh ? '记号与关键引理' : 'Notation and key lemmas';
+    const route = input.route?.map(stage => '- ' + routeText(stage)).join('\n');
+    const referenceBlock = (title: string, body: string) =>
+      connected ? ['<details><summary>' + title + '</summary>', body, '</details>'] : ['## ' + title, body];
+    const references = [
+      ...(notes.length ? referenceBlock(guideTitle, notes.join('\n')) : []),
+      ...(route ? referenceBlock(label.route, route) : []),
+    ];
     return (
       [
         '# ' + line(main.title),
@@ -1531,12 +1585,10 @@ export function renderInformalization(input: InformalizationRenderInput): string
         main.statement.trim(),
         '## ' + label.overview,
         input.overview.trim(),
-        ...(notes.length ? [zh ? '## 记号与关键引理' : '## Notation and key lemmas', notes.join('\n')] : []),
-        ...(input.route?.length
-          ? ['## ' + label.route, input.route.map(stage => '- ' + routeText(stage)).join('\n')]
-          : []),
+        ...(!connected ? references : []),
         '## ' + label.proof,
         steps(main),
+        ...(connected ? references : []),
         ...(ordered.length ? ['## ' + label.definitions, ...ordered.map(block)] : []),
         '---',
         '> ' + label.notice,
@@ -1723,7 +1775,7 @@ export function assertInformalizationEvidence(value: unknown): { evidence: Infor
       if (
         planErrors(planInput, plan).length ||
         readingErrors(reader, review, evidence.explanationPolicy).length ||
-        readingGaps(record.reading, outline.units.at(-1)?.applications).length ||
+        proofReadingGaps(record.reading, outline.units.at(-1)!, record.writer.sections.at(-1)!).length ||
         !submitted('plan', 1, plan) ||
         !submitted('read', record.rounds, review)
       )
@@ -1771,6 +1823,7 @@ export function assertInformalizationEvidence(value: unknown): { evidence: Infor
     sections,
     overview: evidence.batches.at(-1)!.writer.overview!,
     route: routeOf(evidence.batches.at(-1)!.writer),
+    paragraphs: proofParagraphs(evidence.batches.at(-1)?.reading),
     articleGuide: proofArticleGuide(evidence.batches.at(-1)?.reading?.plan, evidence.batches.at(-1)?.reading?.review),
     provenance: { sources: evidence.sources, toolchain: evidence.toolchain, mathlibRevision: evidence.mathlibRevision },
   });
@@ -1794,6 +1847,7 @@ export function informalizationEvidence(input: {
     sections,
     overview,
     route: routeOf(input.batches.at(-1)!.writer),
+    paragraphs: proofParagraphs(input.batches.at(-1)?.reading),
     articleGuide: proofArticleGuide(input.batches.at(-1)?.reading?.plan, input.batches.at(-1)?.reading?.review),
     provenance: { sources: request.sources, toolchain: request.toolchain, mathlibRevision: request.mathlibRevision },
   });
@@ -2017,7 +2071,14 @@ export const informalizationRoleInstructions = (
   const additional = hasIndependentReader(explanationPolicy)
     ? [
         goalTableInstructions,
-        ...(explanationPolicy === INFORMALIZATION_APPLICATION_POLICY
+        ...(explanationPolicy === INFORMALIZATION_CALCULATION_POLICY
+          ? [writing ? calculationInstructions.write : calculationInstructions.audit]
+          : []),
+        ...(checksResults(explanationPolicy) ? [writing ? resultInstructions.write : resultInstructions.audit] : []),
+        ...(checksConnections(explanationPolicy)
+          ? [writing ? connectionInstructions.write : connectionInstructions.audit]
+          : []),
+        ...(checksApplications(explanationPolicy)
           ? [writing ? applicationInstructions.write : applicationInstructions.audit]
           : []),
         ...(checksArticle(explanationPolicy) ? [writing ? articleInstructions.write : articleInstructions.audit] : []),
