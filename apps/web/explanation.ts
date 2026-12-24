@@ -14,6 +14,7 @@ import {
   informalizationOutputRoute,
   informalizationSectionSummary,
   informalizationStepGoalsOptions,
+  type InformalizationAlignedSection,
   type InformalizationEvidence,
   type InformalizationSection,
 } from '../../src/math/informalization';
@@ -333,9 +334,11 @@ export function explanationDocument(
           : unit.external.includes('of_decide_eq_true')
             ? ('kernel' as const)
             : undefined;
-    const statementLinks = linked(section.statement, 'statementLinks' in section ? section.statementLinks : undefined, [
-      statementRegion(unit),
-    ]);
+    const statementLinks = linked(
+      section.statement,
+      'statementLinks' in section ? (section as InformalizationAlignedSection).statementLinks : undefined,
+      [statementRegion(unit)],
+    );
     // A theorem's statement explains its signature and the steps its body; any other declaration is all statement.
     const split = unit.kind === 'theorem' || unit.isProof ? signatureEnd(code) : -1;
     const signature = split < 0 ? lines : { start: lines.start, end: position(split).line };
