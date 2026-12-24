@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lessonSource, resolveLesson, lessonPassage } from '../../src/math/definitionLesson';
 import { parseFlags, required } from './arguments';
 import { withWorkflowHarness, workflowHarnessFlags } from './workflowHarness';
 import {
@@ -15,6 +16,7 @@ import {
   INFORMALIZATION_LAYERED_OUTLINE_POLICY,
   informalizationDigest,
   prepareInformalization,
+  renderApprovedInformalization,
   readInformalizationArtifact,
   readInformalizationRequest,
   informalizationRequestSchema,
@@ -293,7 +295,7 @@ function inspect(directory: string) {
  * Validate each range in its frozen module before projecting it onto a single read-only source pane.
  * Root first keeps the original-problem links at their original positions.
  */
-function writeReport(directory: string, output: string) {
+function writeReport(directory: string, output: string, lessonFile?: string) {
   const { request, sources, formalization } = readInformalizationRequest(directory),
     requestDigest = informalizationDigest(request);
   const artifactDirectory = path.join(directory, 'artifact');
@@ -343,12 +345,28 @@ function writeReport(directory: string, output: string) {
     };
     return { ...unit, range: shift(unit.range), ...(goals ? { goals } : {}), ...(localProofs ? { localProofs } : {}) };
   });
-  const document = explanationDocument({ ...evidence, outline: { ...evidence.outline, units } }, proof, formalization);
+  let revision: ReturnType<typeof resolveLesson> = {};
+  if (lessonFile) {
+    try {
+      revision = resolveLesson(lessonSource(evidence), JSON.parse(readMathText(path.resolve(lessonFile), 32_000_000)));
+    } catch (error) {
+      revision = { failure: errorText(error) };
+    }
+  }
+  const addition = revision.addition && lessonPassage(revision.addition);
+  const document = explanationDocument(
+    { ...evidence, outline: { ...evidence.outline, units } },
+    proof,
+    formalization,
+    addition,
+  );
   if (sources.length > 1)
     document.sourceFiles = [...files.values()]
       .map(({ file, offset }) => ({ file, offset }))
       .sort((a, b) => a.offset - b.offset);
-  const markdown = readMathText(path.join(artifactDirectory, 'proof.md'), 32_000_000);
+  const markdown = addition
+    ? renderApprovedInformalization(evidence, addition)
+    : readMathText(path.join(artifactDirectory, 'proof.md'), 32_000_000);
   const file = writeStaticReport(root, output, {
     page: 'explain',
     data: {
@@ -364,6 +382,13 @@ function writeReport(directory: string, output: string) {
   return {
     schema: 'theorem-os.informalization-cli.v1',
     phase: 'report',
+    ...(lessonFile
+      ? {
+          definitionLesson: addition?.lessonDigest ?? null,
+          fallback: revision.failure,
+          markdownDigest: mathDigest(markdown),
+        }
+      : {}),
     directory,
     modelInvoked: false,
     requestDigest,
@@ -375,7 +400,7 @@ function writeReport(directory: string, output: string) {
 }
 
 export async function informalize(argv: string[]): Promise<number> {
-  const flags = parseFlags(argv, ['phase', 'directory', 'output', 'reuse-from', ...configurationFlags]);
+  const flags = parseFlags(argv, ['phase', 'directory', 'output', 'lesson', 'reuse-from', ...configurationFlags]);
   if (flags.has('help')) {
     console.log(
       'Usage: theorem-os informalize --phase explain|prepare|run|inspect|report --directory DIR [options]\n' +
@@ -394,7 +419,7 @@ export async function informalize(argv: string[]): Promise<number> {
         '  [--reuse-from DIR] (explain or run: reuse reviewed sections from a previous approved run after compiling)\n' +
         'run: compile the frozen proof in the pinned environment, extract its declarations, then write and audit the explanation batch by batch.\n' +
         'inspect (offline): read a bounded summary and validate the approved artifact; never starts or resumes a run.\n' +
-        'report (offline): --output FILE.html; the approved explanation as one self-contained page (needs bun run build:web).\n' +
+        'report (offline): --output FILE.html [--lesson FILE]; the approved explanation as one self-contained page (needs bun run build:web).\n' +
         'The artifact is artifact/proof.md with artifact/informalization.json. The prose is model-written and model-audited, not human-reviewed.\n' +
         'All directories must be outside the source repository. See docs/informalization.md.',
     );
@@ -406,7 +431,7 @@ export async function informalize(argv: string[]): Promise<number> {
     prepare: configurationFlags,
     run: ['reuse-from'],
     inspect: [],
-    report: ['output'],
+    report: ['output', 'lesson'],
   };
   if (!Object.hasOwn(phases, phase)) throw new Error('Unknown informalization phase.');
   for (const name of flags.keys())
@@ -416,7 +441,7 @@ export async function informalize(argv: string[]): Promise<number> {
   let report: unknown,
     code = 0;
   if (phase === 'prepare') report = prepare(flags, directory);
-  else if (phase === 'report') report = writeReport(directory, required(flags, 'output'));
+  else if (phase === 'report') report = writeReport(directory, required(flags, 'output'), flags.get('lesson'));
   else if (phase === 'inspect') {
     const result = inspect(directory);
     report = result;

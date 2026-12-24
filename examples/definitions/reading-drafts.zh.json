@@ -1,0 +1,29 @@
+{
+  "schema": "theorem-os.reading-drafts.v1",
+  "source": "Transfer.lean",
+  "target": "DefinitionTransfer.factorsOnImage",
+  "baseline": {
+    "language": "zh",
+    "title": "什么时候只看保留下来的信息就够了？",
+    "statement": "给定函数 $q:X\\to Y$ 和 $F:X\\to Z$。$q(X)$ 表示 $q$ 的像。证明存在函数 $h:q(X)\\to Z$ 使得对每个 $x\\in X$ 都有 $F(x)=h(q(x))$，当且仅当 $F$ 在 $q$ 的每条非空纤维上取常值。",
+    "overview": "",
+    "route": [],
+    "paragraphs": [
+      "对每个 $t\\in q(X)$，集合 $\\{x\\in X:q(x)=t\\}$ 称为 $t$ 上的纤维。$F$ 在每条非空纤维上取常值，按定义就是对任意 $x,x'\\in X$，若 $q(x)=q(x')$，则 $F(x)=F(x')$。下文用这个条件证明两个方向。",
+      "先假设这个条件成立。对任意 $t\\in q(X)$，选一个满足 $q(x)=t$ 的 $x$，令 $h(t)=F(x)$。如果改选 $x'$，就有 $q(x')=t=q(x)$，因此 $F(x')=F(x)$。这说明 $h(t)$ 与选择无关，也就有 $h(q(x))=F(x)$。",
+      "反过来，若这样的 $h$ 存在，任取 $q(x)=q(x')$ 的两个输入，就有 $F(x)=h(q(x))=h(q(x'))=F(x')$。"
+    ]
+  },
+  "candidate": {
+    "language": "zh",
+    "title": "什么时候只看保留下来的信息就够了？",
+    "statement": "给定函数 $q:X\\to Y$ 和 $F:X\\to Z$。$q(X)$ 表示 $q$ 的像。证明存在函数 $h:q(X)\\to Z$ 使得对每个 $x\\in X$ 都有 $F(x)=h(q(x))$，当且仅当 $F$ 在 $q$ 的每条非空纤维上取常值。",
+    "overview": "",
+    "route": [],
+    "paragraphs": [
+      "只给你 $t=q(x)$，原来的 $x$ 可能有好几个。所有给出这个 $t$ 的输入组成一条纤维。函数 $h$ 对同一个 $t$ 只能给出一个值，因而这些输入的 $F$ 值必须相同。这就是在每条非空纤维上取常值，即 $q(x)=q(x')\\Rightarrow F(x)=F(x')$。",
+      "先假设这个条件成立。对任意 $t\\in q(X)$，选一个满足 $q(x)=t$ 的 $x$，令 $h(t)=F(x)$。如果改选 $x'$，就有 $q(x')=t=q(x)$，因此 $F(x')=F(x)$。这说明 $h(t)$ 与选择无关，也就有 $h(q(x))=F(x)$。",
+      "反过来，若这样的 $h$ 存在，任取 $q(x)=q(x')$ 的两个输入，就有 $F(x)=h(q(x))=h(q(x'))=F(x')$。"
+    ]
+  }
+}

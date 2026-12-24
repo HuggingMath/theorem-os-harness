@@ -1732,7 +1732,18 @@ const indented = (value: string, indent: string) =>
     .split('\n')
     .map(line => (line.trim() ? indent + line : ''))
     .join('\n');
+export type DefinitionPassage = {
+  name: string;
+  firstMention: number;
+  paragraph: number;
+  applicationQuote: string;
+  sentences: string[];
+  exercise: { question: string; answer: string } | null;
+  lessonDigest: string;
+  source: string;
+};
 export type InformalizationRenderInput = {
+  addition?: DefinitionPassage;
   locals?: readonly LocalRecord[];
   explanationPolicy?: ExplanationPolicy;
   language: InformalizationRequest['language'];
@@ -1803,12 +1814,32 @@ export function renderInformalization(input: InformalizationRenderInput): string
     section.proof
       .map((step, index) => {
         const heading = section.declaration === target.name ? headings.get(index + 1) : undefined;
+        const lesson = section.declaration === target.name ? input.addition : undefined;
+        const prefixText = lesson
+          ? [
+              '**' + (input.language === 'zh' ? '第 ' + (index + 1) + ' 段' : 'Paragraph ' + (index + 1)) + '**',
+              ...(lesson.paragraph === index + 1 ? lesson.sentences : []),
+            ]
+          : [];
+        const tail =
+          lesson?.paragraph === index + 1 && lesson.exercise
+            ? [
+                '<details><summary>' +
+                  (input.language === 'zh' ? '读完再问' : 'Check your understanding') +
+                  '</summary>',
+                lesson.exercise.question,
+                lesson.exercise.answer,
+                '</details>',
+              ]
+            : [];
         if (exposition) {
           const sources = step.lean.map(excerpt => leanBlock(excerpt, ''));
           if (step.uses.length) sources.unshift(step.uses.map(reference).join(label.separator));
           return [
             ...(heading ? ['### ' + heading] : []),
+            ...prefixText,
             step.text.trim(),
+            ...tail,
             ...(section.declaration === target.name ? earlierResults(index) : []),
             '<details><summary>Lean · ' + label.basis + '</summary>',
             ...sources,
@@ -1817,7 +1848,7 @@ export function renderInformalization(input: InformalizationRenderInput): string
         }
         const prefix = `${index + 1}. `,
           indent = ' '.repeat(prefix.length);
-        const body = [prefix + indented(step.text, indent).trimStart()];
+        const body = [prefix + indented([...prefixText, step.text, ...tail].join('\n\n'), indent).trimStart()];
         if (step.uses.length)
           body.push(indent + `*${label.basis}*${label.colon}` + step.uses.map(reference).join(label.separator));
         const inline = step.lean.filter(item => !item.includes('\n') && item.length <= 120);
@@ -1888,7 +1919,21 @@ export function renderInformalization(input: InformalizationRenderInput): string
     return parts.join('\n\n');
   };
   const main = sections.get(target.name)!;
+  const lesson = input.addition;
+  const lessonSource = lesson
+    ? (input.language === 'zh' ? '定义应用' : 'Definition applied') +
+      ' · ' +
+      line(lesson.name) +
+      ' · ' +
+      code(lesson.source) +
+      ' ¶' +
+      lesson.paragraph +
+      ' · ' +
+      code(lesson.lessonDigest) +
+      '\n\n'
+    : '';
   const footer =
+    lessonSource +
     `${label.source}${label.colon}` +
     input.provenance.sources.map(item => `${code(item.origin)} (sha256 ${item.sha256})`).join(label.separator) +
     `${label.separator}Lean ${input.provenance.toolchain}` +
@@ -2340,7 +2385,15 @@ export function assertInformalizationEvidence(value: unknown): { evidence: Infor
   const sections = evidence.batches.flatMap(batch => batch.writer.sections);
   if (canonicalMathJson(evidenceMetrics(outline, sections)) !== canonicalMathJson(evidence.metrics))
     throw new Error('informalization_evidence_invalid');
-  const markdown = renderInformalization({
+  const markdown = renderApprovedInformalization(evidence);
+  if (mathDigest(markdown) !== evidence.proofMarkdownSha256) throw new Error('informalization_evidence_invalid');
+  return { evidence, markdown };
+}
+export function renderApprovedInformalization(evidence: InformalizationEvidence, addition?: DefinitionPassage) {
+  const outline = evidence.outline;
+  const sections = evidence.batches.flatMap(batch => batch.writer.sections);
+  return renderInformalization({
+    addition,
     language: evidence.language,
     explanationPolicy: evidence.explanationPolicy,
     outline,
@@ -2353,8 +2406,6 @@ export function assertInformalizationEvidence(value: unknown): { evidence: Infor
     articleGuide: proofArticleGuide(evidence.batches.at(-1)?.reading?.plan, evidence.batches.at(-1)?.reading?.review),
     provenance: { sources: evidence.sources, toolchain: evidence.toolchain, mathlibRevision: evidence.mathlibRevision },
   });
-  if (mathDigest(markdown) !== evidence.proofMarkdownSha256) throw new Error('informalization_evidence_invalid');
-  return { evidence, markdown };
 }
 export function informalizationEvidence(input: {
   request: InformalizationRequest;

@@ -45,6 +45,17 @@ type Link = {
 };
 type Position = { declaration: string; paragraph: number; prerequisite: string };
 
+/** Proof citations are independent of a signature's first mention (paragraph zero). */
+export function firstProofApplications(section: InformalizationSection, direct: ReadonlySet<string>) {
+  const citations = new Map<string, number>();
+  for (const [i, step] of section.proof.entries()) {
+    for (const name of step.uses) {
+      if (direct.has(name) && !citations.has(name)) citations.set(name, i + 1);
+    }
+  }
+  return citations;
+}
+
 /** One first application per direct, written dependency. Preserve the source and caller
  * passages whole, even when a single pair exceeds the soft packet size. */
 export function continuityPackets(
@@ -69,10 +80,8 @@ export function continuityPackets(
       const definition = units.get(name);
       if (definition?.kind === 'definition' && !definition.isProof) citations.set(name, 0);
     }
-    for (const [i, step] of section.proof.entries()) {
-      for (const name of step.uses) {
-        if (direct.has(name) && !citations.has(name)) citations.set(name, i + 1);
-      }
+    for (const [name, paragraph] of firstProofApplications(section, direct)) {
+      if (!citations.has(name)) citations.set(name, paragraph);
     }
     for (const [name, paragraph] of citations) {
       const earlier = written.get(name);

@@ -41,6 +41,8 @@ const commands: Readonly<Record<string, string>> = {
   compare: 'scripts/mathematics/compareMathRuns.ts',
   'sample-putnam': 'scripts/mathematics/samplePutnamRuns.ts',
   'first-proof': 'scripts/mathematics/firstProof.ts',
+  definitions: 'scripts/mathematics/definitions.ts',
+  'evaluate-definitions': 'scripts/mathematics/evaluateDefinitions.ts',
   formalize: 'scripts/mathematics/formalize.ts',
   informalize: 'scripts/mathematics/informalize.ts',
   'evaluate-informalization': 'scripts/mathematics/evaluateInformalization.ts',

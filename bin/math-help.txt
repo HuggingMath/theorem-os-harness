@@ -13,6 +13,8 @@ theorem-os <command> [arguments]
   search-lean          Find declarations in verified local Lean packages
   declarations         Search saved owned declarations with bounded type previews
   knowledge            Build and query previously checked theorem sources
+  evaluate-definitions Prepare blinded reading, transfer and solver trials and score independent reviews
+  definitions          Extract reusable definitions from worked solutions and apply them to a new problem
   hub                  Export frozen results and import private HuggingMath drafts
   check-lean           Check changed Lean files with bounded diagnostics
   tactic-probe         Try local Lean tactics against one warm goal (requires Pantograph)

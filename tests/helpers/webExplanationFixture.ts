@@ -28,6 +28,8 @@ export type FixtureUnit = {
   kind: 'theorem' | 'definition';
   snippet: string;
   uses?: string[];
+  statementUses?: string[];
+  title?: string;
   /** Library constants the declaration's terms use. */ external?: string[];
   /** Steps as excerpts of the snippet; default one step quoting the whole snippet (theorems only). */ steps?: string[][];
   /** Prose of each step; default `Step i of name.` */ texts?: string[];
@@ -49,6 +51,7 @@ const preset = { model: 'deepseek-flash', effort: 'max', profile: '/preset-only'
  */
 export function webExplanationEvidence(input: {
   proof: string;
+  overview?: string;
   target: string;
   units: FixtureUnit[];
   language?: WebExplanationLanguage;
@@ -92,7 +95,7 @@ export function webExplanationEvidence(input: {
       module: 'Submission',
       range: sourceRange(input.proof, unit.snippet),
       signature: unit.snippet.split(' :=')[0]!,
-      statementDependencies: [],
+      statementDependencies: unit.statementUses ?? [],
       proofDependencies: unit.uses ?? [],
       external: unit.external ?? [],
       externalTruncated: false,
@@ -223,7 +226,7 @@ export function webExplanationEvidence(input: {
       const links = (items: Link[] | undefined) => (alignment ? { links: items ?? [] } : {});
       return {
         declaration: unit.declaration,
-        title: 'Title of ' + unit.declaration,
+        title: fixture.title ?? 'Title of ' + unit.declaration,
         statement: fixture.statement ?? 'Statement of ' + unit.declaration,
         ...(outlinePolicy ? { summary: 'Summary of ' + unit.declaration + '.' } : {}),
         ...(alignment ? { statementLinks: fixture.statementLinks ?? [] } : {}),
@@ -257,7 +260,7 @@ export function webExplanationEvidence(input: {
     const writer = {
       inputDigest: writerInput.inputDigest,
       sections,
-      overview: batch.final ? 'Combine the lemmas.' : null,
+      overview: batch.final ? (input.overview ?? 'Combine the lemmas.') : null,
       ...(outlinePolicy ? { route } : {}),
     };
     const auditInput = informalizationAuditInput({ ...context, explanation: writer });

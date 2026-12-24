@@ -1,0 +1,58 @@
+{
+  "inputDigest": "cb948f28daf1c4f6bde14ee8460074bac90529a7219782ca279335750eb54bde",
+  "cards": [
+    {
+      "name": "在同一纤维上取常值",
+      "parameters": [
+        {
+          "symbol": "q",
+          "meaning": "q:X→Y，保留下来的信息"
+        },
+        {
+          "symbol": "F",
+          "meaning": "F:X→Z，希望通过这些信息确定的量"
+        }
+      ],
+      "definition": "对任意 x,x′∈X，若 q(x)=q(x′)，则 F(x)=F(x′)。即 F 在 q 的每个非空纤维上取常值。",
+      "cue": "题目问能否只根据 q(x) 决定 F(x)，或能否把 F 写成另一个函数与 q 的复合。",
+      "firstMove": "先取 q(x)=q(x′) 的任意两个输入，比较 F(x) 与 F(x′)。若总相等，就可在 q 的像上定义 h(q(x))=F(x)，取哪个原像都给出同一个值。",
+      "boundary": "若有两个输入保留的信息相同但所求量不同，这一对就能否定分解。若要求 h 还连续或可微，还需另证相应性质。",
+      "evidence": [
+        {
+          "id": "even",
+          "origin": "implicit",
+          "problemQuote": "f(x)=h(x²)",
+          "solutionQuote": "因为 x 与 −x 的函数值相等",
+          "bindings": [
+            {
+              "symbol": "q",
+              "value": "x↦x²"
+            },
+            {
+              "symbol": "F",
+              "value": "x↦f(x)"
+            }
+          ],
+          "effect": "实数平方相同意味着两数相等或互为相反数。偶性保证选正根与负根得到同一函数值。"
+        },
+        {
+          "id": "period",
+          "origin": "implicit",
+          "problemQuote": "只凭 n 除以 3 的余数确定 a(n)",
+          "solutionQuote": "反复使用递推式便有 a(3k+r)=a(r)",
+          "bindings": [
+            {
+              "symbol": "q",
+              "value": "n↦n mod 3"
+            },
+            {
+              "symbol": "F",
+              "value": "n↦a(n)"
+            }
+          ],
+          "effect": "同一余数的任意两项都等于该余数对应的首项。"
+        }
+      ]
+    }
+  ]
+}
