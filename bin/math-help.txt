@@ -33,6 +33,7 @@ theorem-os <command> [arguments]
   first-proof          Audit and prepare the First Proof Batch 3 Lean adaptation offline
   formalize            Formalize an informal problem and review its Lean statement
   informalize          Explain a checked Lean proof in natural language, step by step with audits
+  evaluate-informalization Prepare blind reading exercises and score returned reviews
   evaluate-formalization Prepare, review and score blind formalization candidates
   summarize           Summarize saved proof-run receipts
 

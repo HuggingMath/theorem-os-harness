@@ -2,7 +2,11 @@ import { getLeanTaskEnvironment } from '../../src/math/leanTaskEnvironment';
 import { formalizationDigest, type FormalizationEvidence } from '../../src/math/formalization';
 import {
   INFORMALIZATION_ALIGNMENT,
+  INFORMALIZATION_READER_POLICY,
+  INFORMALIZATION_RECONSTRUCTION_POLICY,
+  informalizationDigest,
   INFORMALIZATION_OUTLINE_POLICY,
+  INFORMALIZATION_LAYERED_OUTLINE_POLICY,
   informalizationAuditInput,
   informalizationBatches,
   informalizationEvidence,
@@ -14,6 +18,7 @@ import {
 import { attachInformalizationGoals, informalizationOutline } from '../../src/math/informalizationExtraction';
 import { mathDigest } from '../../src/math/mathRuntimeIo';
 import type { WebEnvironment, WebExplanationLanguage } from '../../apps/web/shared';
+import { proofPlanInput, readingInput } from '../../src/math/informalizationReading';
 import { sourceRange } from './informalizationFixture';
 
 // Synthetic approved evidence for one-file web proofs: preset prose and audits, never model or benchmark output.
@@ -53,15 +58,20 @@ export function webExplanationEvidence(input: {
   formalization?: FormalizationEvidence;
   /** Written with the outline policy: a summary per declaration and a two-stage route (the lemmas, then the target). */
   outlined?: boolean;
+  exposition?: boolean;
+  layered?: boolean;
+  reconstruction?: boolean;
 }): InformalizationEvidence {
   const language = input.language ?? 'zh',
     environment = getLeanTaskEnvironment(input.environment ?? 'standard');
   const { formalization } = input;
-  const alignment = input.aligned === true ? INFORMALIZATION_ALIGNMENT : input.aligned || undefined;
+  const alignment = input.exposition || input.aligned === true ? INFORMALIZATION_ALIGNMENT : input.aligned || undefined;
   const sources = [{ module: 'Submission', file: 'Submission.lean', text: input.proof }];
-  const outlinePolicy = input.outlined
-    ? (INFORMALIZATION_OUTLINE_POLICY as typeof INFORMALIZATION_OUTLINE_POLICY)
-    : undefined;
+  const outlinePolicy: InformalizationRequest['outlinePolicy'] = input.layered
+    ? INFORMALIZATION_LAYERED_OUTLINE_POLICY
+    : input.exposition || input.outlined
+      ? INFORMALIZATION_OUTLINE_POLICY
+      : undefined;
   // Every external constant is a library theorem, except the ones Lean's evaluation leaves.
   const library = [...new Set(input.units.flatMap(unit => unit.external ?? []))].sort().map(name => ({
     name,
@@ -115,7 +125,13 @@ export function webExplanationEvidence(input: {
       { nonce: NONCE, sources },
     );
   const statement = formalization?.request.statement ?? null;
+  const policy: Pick<InformalizationRequest, 'explanationPolicy'> = input.exposition
+    ? {
+        explanationPolicy: input.reconstruction ? INFORMALIZATION_RECONSTRUCTION_POLICY : INFORMALIZATION_READER_POLICY,
+      }
+    : {};
   const request = {
+    ...policy,
     language,
     toolchain: environment.toolchain,
     mathlibRevision: environment.mathlibRevision ?? null,
@@ -154,6 +170,7 @@ export function webExplanationEvidence(input: {
     batches: InformalizationEvidence['batches'] = [];
   for (const batch of informalizationBatches(outline, request.batching)) {
     const context = {
+      ...policy,
       outline,
       batch,
       accepted,
@@ -162,7 +179,38 @@ export function webExplanationEvidence(input: {
       ...(alignment ? { alignment } : {}),
       ...(outlinePolicy ? { outlinePolicy } : {}),
     };
+    const target = outline.units.at(-1)!;
+    const plan =
+      input.exposition && batch.final
+        ? {
+            inputDigest: proofPlanInput(context).inputDigest,
+            obstacle: 'Given hypothesis',
+            idea: 'Apply the lemma',
+            ...(input.reconstruction
+              ? {
+                  deductions: byName.get(target.name)!.steps!.map((step, index, steps) => ({
+                    kind: index === steps.length - 1 ? ('conclusion' as const) : ('argument' as const),
+                    dependsOn: index ? [index] : [],
+                    claim: 'Conclusion',
+                    reason: 'Lemma',
+                    quote: step[0]!,
+                  })),
+                }
+              : {
+                  inferences: [
+                    {
+                      claim: 'Conclusion',
+                      reason: 'Lemma',
+                      declaration: target.name,
+                      quote: target.source.split('\n').at(-1)!,
+                    },
+                  ],
+                }),
+            conclusion: 'Conclusion',
+          }
+        : undefined;
     const writerInput = informalizationWriterInput({
+      plan,
       ...context,
       round: 1,
       problemStatement: statement,
@@ -190,12 +238,22 @@ export function webExplanationEvidence(input: {
     const others = outline.units.slice(0, -1).map(unit => unit.name);
     const route = !batch.final
       ? null
-      : [
-          ...(others.length
-            ? [{ claim: 'First the lemmas.', declarations: others }]
-            : [{ claim: 'State the target.', declarations: [input.target] }]),
-          { claim: 'Then the target follows.', declarations: [input.target] },
-        ];
+      : input.layered
+        ? [
+            {
+              title: 'Apply the lemma',
+              claim: 'The identity follows.',
+              reason: 'Its hypotheses hold.',
+              declarations: [input.target, ...others],
+              startParagraph: 1,
+            },
+          ]
+        : [
+            ...(others.length
+              ? [{ claim: 'First the lemmas.', declarations: others }]
+              : [{ claim: 'State the target.', declarations: [input.target] }]),
+            { claim: 'Then the target follows.', declarations: [input.target] },
+          ];
     const writer = {
       inputDigest: writerInput.inputDigest,
       sections,
@@ -235,7 +293,20 @@ export function webExplanationEvidence(input: {
         summary: 'No problems.',
       },
     });
+    const reading = plan
+      ? {
+          plan,
+          review: {
+            inputDigest: readingInput(language, sections.at(-1)!, writer.overview!, route).inputDigest,
+            obstacle: 'Hypotheses',
+            idea: 'Lemma',
+            argument: 'Conclusion',
+            gaps: [],
+          },
+        }
+      : undefined;
     batches.push({
+      ...(reading ? { reading } : {}),
       index: batch.index,
       declarations: batch.declarations,
       rounds: 1,
@@ -245,7 +316,7 @@ export function webExplanationEvidence(input: {
     });
     for (const section of sections) accepted.set(section.declaration, section);
   }
-  const sessions = batches.flatMap(batch =>
+  const sessions: InformalizationEvidence['sessions'] = batches.flatMap(batch =>
     (['write', 'audit'] as const).map(role => ({
       role,
       batch: batch.index,
@@ -258,5 +329,18 @@ export function webExplanationEvidence(input: {
       usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 },
     })),
   );
+  const final = batches.at(-1)!;
+  if (final.reading) {
+    for (const role of ['plan', 'read'] as const) {
+      const output = role === 'plan' ? final.reading.plan : final.reading.review;
+      sessions.push({
+        ...sessions.at(-1)!,
+        role,
+        turnId: 'test-' + role,
+        inputDigest: output.inputDigest,
+        outputDigest: informalizationDigest(output),
+      });
+    }
+  }
   return informalizationEvidence({ request, outline, batches, sessions });
 }

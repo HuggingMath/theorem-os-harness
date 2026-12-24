@@ -1,5 +1,15 @@
 /** Error messages from the server: request checks, session and login, runs, the run environment, explanations, plans and knowledge. */
 export const errors: Record<string, string> = {
+  '找不到这份证明。': 'Could not find this proof.',
+  '请先取消正在生成的讲解。': 'Cancel the explanation in progress first.',
+  '请检查证明文件、目标定理、语言与 API Key。': 'Check the proof file, target theorem, language and API key.',
+  '源码中没有找到这条定理。': 'Could not find this theorem in the source.',
+  '证明不存在或不属于当前会话。': 'This proof is unavailable in the current session.',
+  '已达到证明文件保存上限，请先删除旧文件。': 'You have reached the limit for saved proofs. Delete an old file first.',
+  '请检查段落、问题与 API Key。': 'Check the paragraph, question and API key.',
+  '这份讲解暂时无法在线提问。': 'Online questions are temporarily unavailable for this explanation.',
+  '原讲解已更新或无法核验，请刷新页面。': 'The explanation has changed or could not be verified. Refresh the page.',
+  '原讲解已更新，请刷新页面。': 'The explanation has changed. Refresh the page.',
   '请附上手稿。': 'Attach your manuscript.',
   '请提供有效的 arXiv 编号。': 'Enter a valid arXiv ID.',
   'arXiv 未找到该论文，请核对编号。': 'Paper not found on arXiv. Check the ID.',

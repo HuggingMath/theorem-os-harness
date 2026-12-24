@@ -18,8 +18,12 @@ import {
   type InformalizationGoalsResult,
   type InformalizationOutline,
 } from '../math/informalizationExtraction';
+import { articleUnits, checksApplications, checksCalculations } from '../math/informalizationArticle';
+import { localProofThreshold } from '../math/informalizationLocal';
 import {
   INFORMALIZATION_CONCISE_POLICY,
+  INFORMALIZATION_MAINLINE_POLICY,
+  hasIndependentReader,
   type InformalizationRequest,
   type InformalizationSource,
 } from '../math/informalization';
@@ -70,6 +74,8 @@ export async function extractInformalizationOutline(
     nonce,
     rootModule: request.rootModule,
     modules: sources.map(source => source.module),
+    recordApplications: checksApplications(request.explanationPolicy),
+    recordProofs: request.explanationPolicy === INFORMALIZATION_MAINLINE_POLICY,
     target: request.target,
   });
   const rootFile = sources.at(-1)!.file;
@@ -139,7 +145,20 @@ export async function extractInformalizationOutline(
         ? cause
         : new Error('informalization_extraction_failed: ' + message);
     }
+    if (request.explanationPolicy === INFORMALIZATION_MAINLINE_POLICY) outline.proofContext = 'paths-v7';
+    const mainline =
+      request.explanationPolicy === INFORMALIZATION_MAINLINE_POLICY
+        ? articleUnits(outline, request.explanationPolicy)
+        : undefined;
+    const longProofs = checksCalculations(request.explanationPolicy)
+      ? (mainline ?? outline.units).filter(
+          unit => (unit.kind === 'theorem' || unit.isProof) && Buffer.byteLength(unit.source) > localProofThreshold,
+        )
+      : [];
     const goals = async (source: InformalizationSource, index: number): Promise<InformalizationGoalsResult> => {
+      const ranges = mainline?.filter(unit => unit.module === source.module).map(unit => unit.range);
+      if (ranges && !ranges.length)
+        return { module: source.module, report: { nonce, module: source.module, tactics: [], truncated: true } };
       const failed = (reason: string) => ({ module: source.module, failure: [...reason].slice(0, 2000).join('') });
       const timeoutMs = Math.min(GOALS_TIMEOUT_MS, deadlineAt - Date.now());
       if (timeoutMs < 1000) return failed('informalization_goals_timeout');
@@ -149,6 +168,8 @@ export async function extractInformalizationOutline(
           module: source.module,
           file: source.file,
           index,
+          ranges,
+          localProofs: longProofs.some(unit => unit.module === source.module),
         });
         writeMathFrozen(path.join(project, goalsQueryFile(index)), text);
         const diagnostics = await runLeanDiagnostics({
@@ -181,7 +202,13 @@ export async function extractInformalizationOutline(
     if (request.explanationPolicy !== INFORMALIZATION_CONCISE_POLICY) {
       const results: InformalizationGoalsResult[] = [];
       for (const [index, source] of sources.entries()) results.push(await goals(source, index));
-      outline = attachInformalizationGoals(outline, results, { nonce, sources });
+      outline = attachInformalizationGoals(outline, results, {
+        nonce,
+        sources,
+        compactGoals: hasIndependentReader(request.explanationPolicy),
+        selected: mainline && new Set(mainline.map(unit => unit.name)),
+        localProofs: new Set(longProofs.map(unit => unit.name)),
+      });
     }
     frozenJson(path.join(directory, 'outline.json'), outline);
     return outline;

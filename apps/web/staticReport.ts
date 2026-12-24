@@ -61,7 +61,7 @@ function stylesheet(web: string): string {
   return css;
 }
 
-function mathStylesheet(web: string): string {
+export function mathStylesheet(web: string): string {
   const directory = path.join(web, 'assets/katex');
   // Modern browsers use woff2; keep offline formula fonts inside the report's single file.
   const css = read(path.join(directory, 'katex.min.css')).replace(

@@ -41,6 +41,9 @@ import {
   type WebContinuation,
   type WebExplanationLanguage,
   type WebExplanationOverview,
+  type WebProofReading,
+  proofReadingId,
+  proofReadingMaxBytes,
   type WebProvider,
   type WebRun,
   type WebRunInput,
@@ -96,6 +99,7 @@ import {
 } from './explain';
 import { explanationMarkdownFilename, verifyExplanationEvidence } from './explanation';
 import { explanationKey, WebExplanations } from './explanations';
+import { citedAnswer, explanationQuestion } from './explanationQuestions';
 import { WebFormalizations } from './formalizations';
 import {
   webFormalizationDefaults,
@@ -244,6 +248,12 @@ const explainSchema = z
       .default(''),
   })
   .strict();
+const proofQuestionSchema = explainSchema.pick({ apiKey: true, question: true }).extend({
+  explanationId: z.string().uuid(),
+  section: z.number().int().nonnegative(),
+  step: z.number().int().nonnegative(),
+  turns: z.array(explainSchema.shape.turns.removeDefault().element).max(3).default([]),
+});
 const precheckSchema = z
   .object({
     project: projectSchema.optional(),
@@ -275,6 +285,14 @@ const explanationSchema = z
       .default(''),
   })
   .strict();
+const proofReadingSchema = explanationSchema.extend({
+  proof: z
+    .string()
+    .min(1)
+    .max(proofReadingMaxBytes)
+    .refine(value => Buffer.byteLength(value) <= proofReadingMaxBytes && !value.includes('\0')),
+  environment: z.enum(['standard', 'mathlib']),
+});
 const formalizationSchema = z
   .object({
     requestId: inputSchema.shape.requestId,
@@ -597,13 +615,23 @@ export function createWebService(
       .filter(item => item.role === 'target')
       .map(item => ({ name: item.name, declarations }));
   };
+  const proofReading = { providerId: SUB2API_PROVIDER.id, model: SUB2API_PROVIDER.defaultModel };
+  const proofReadingTargets = (proof: string) => {
+    const declarations = inspectScopedLeanDeclarations(proof);
+    return declarations
+      .filter(item => item.kind === 'theorem')
+      .map(item => ({ name: item.qualifiedName, declarations: declarations.length }));
+  };
   const explanationGeneration = (
     session: Session,
-    run: WebRun,
+    run: WebRun | WebProofReading,
     isSample: boolean,
   ): WebExplanationOverview['generation'] => {
     if (isSample) return { available: false, reason: 'sample' };
-    if (run.status !== 'completed' || run.result?.status !== 'evaluated_passed' || !isStatementReviewed(run))
+    if (
+      !('proof' in run) &&
+      (run.status !== 'completed' || run.result?.status !== 'evaluated_passed' || !isStatementReviewed(run))
+    )
       return { available: false, reason: 'not_accepted' };
     const provider = providersFor(session).find(item => item.id === run.providerId);
     if (!gatewayProvider(provider)) return { available: false, reason: 'provider' };
@@ -617,7 +645,7 @@ export function createWebService(
     return {
       available: true,
       model: run.model,
-      effort: webExplanationLimits.effort,
+      effort: 'proof' in run ? 'high' : webExplanationLimits.effort,
       key,
       maxRunSeconds: webExplanationLimits.maxRunSeconds,
       maxTotalTokens: webExplanationLimits.maxTotalTokens,
@@ -1405,6 +1433,7 @@ export function createWebService(
           touchSession(session);
           persistSession(session);
           const usage = usageOf(session);
+          const providers = providersFor(session);
           const body: WebSession = {
             draftOwner: crypto
               .createHash('sha256')
@@ -1445,7 +1474,8 @@ export function createWebService(
                   },
                 }
               : {}),
-            providers: providersFor(session).map(publicWebProvider),
+            providers: providers.map(publicWebProvider),
+            ...(runner.explain && providers.some(gatewayProvider) ? { proofReading } : {}),
             ...(session.account ? { customProviders: true } : {}),
             environments: getWebEnvironments(),
             templates: webTemplates,
@@ -1489,6 +1519,7 @@ export function createWebService(
         };
         const readBody = async () => {
           let maxBytes: number | undefined;
+          if (url.pathname === '/api/proof-readings') maxBytes = proofReadingMaxBytes * 6 + 16_384;
           if (url.pathname === '/api/precheck') maxBytes = 2 * projectLimits.bytes + 1024 * 1024;
           if (request.method === 'PUT' && url.pathname === '/api/research/profile') maxBytes = 512 * 1024;
           const body = await readJson(request, maxBytes);
@@ -1820,8 +1851,8 @@ export function createWebService(
         }
         const newWork =
           request.method === 'POST' &&
-          (['/api/runs', '/api/formalizations', '/api/precheck'].includes(url.pathname) ||
-            /^\/api\/runs\/[^/]+\/(?:explain|explanations|paper|recap|resume)$/u.test(url.pathname) ||
+          (['/api/runs', '/api/formalizations', '/api/precheck', '/api/proof-readings'].includes(url.pathname) ||
+            /^\/api\/runs\/[^/]+\/(?:explain|explanations(?:\/ask)?|paper|recap|resume)$/u.test(url.pathname) ||
             /^\/api\/formalizations\/[^/]+\/research$/u.test(url.pathname));
         // Body reads and readiness checks yield. Recheck admission immediately before dispatch so a pending
         // submission cannot start work after logout, suspension, account deletion or maintenance activation.
@@ -2354,8 +2385,55 @@ export function createWebService(
           json(response, result.status, result.body);
           return;
         }
-        const match = /^\/api\/runs\/([a-f0-9-]{36})(?:\/(.*))?$/.exec(url.pathname);
-        if (!match) throw new HttpError(404, '页面或运行不存在。');
+        if (url.pathname === '/api/proof-readings' && request.method === 'GET') {
+          const readings = storage.proofReadingIds(owner).flatMap(id => {
+            const source = storage.proofReading(owner, id);
+            return source
+              ? [
+                  {
+                    id,
+                    title: source.title,
+                    environment: source.environment,
+                    explanations: explanations.list(owner, id),
+                  },
+                ]
+              : [];
+          });
+          json(response, 200, { readings });
+          return;
+        }
+        const deletion = /^\/api\/proof-readings\/(lean-[a-f0-9]{64})$/u.exec(url.pathname);
+        if (deletion && request.method === 'DELETE') {
+          const id = deletion[1]!;
+          if (!storage.proofReading(owner, id)) throw new HttpError(404, '找不到这份证明。');
+          if (explanations.active(owner, id)) throw new HttpError(409, '请先取消正在生成的讲解。');
+          storage.deleteProofReading(owner, id);
+          json(response, 200, { deleted: true });
+          return;
+        }
+        let upload: WebProofReading | undefined;
+        let firstRequest: z.infer<typeof explanationSchema> | undefined;
+        if (url.pathname === '/api/proof-readings' && request.method === 'POST') {
+          const body = proofReadingSchema.safeParse(await readBody());
+          if (!body.success) throw new HttpError(400, '请检查证明文件、目标定理、语言与 API Key。');
+          const { proof, environment, ...selection } = body.data;
+          const id = 'lean-' + mathDigest(environment + '\n' + proof);
+          firstRequest = selection;
+          upload = {
+            id,
+            origin: 'upload',
+            proof,
+            environment,
+            title: selection.target,
+            ...proofReading,
+            effort: 'high',
+          };
+        }
+        const match = upload
+          ? ['', upload.id, 'explanations']
+          : /^\/api\/runs\/([a-f0-9-]{36}|lean-[a-f0-9]{64})(?:\/(.*))?$/.exec(url.pathname);
+        if (!match || (proofReadingId.test(match[1]) && !/^explanations(?:\/|$)/u.test(match[2] ?? '')))
+          throw new HttpError(404, '页面或运行不存在。');
         // Derived from the finished proof alone, so the sample answers the same way as an owned run.
         if (['outline', 'verification-kit'].includes(match[2] ?? '')) {
           if (request.method !== 'GET') throw new HttpError(405, '请求方法不受支持。');
@@ -2379,10 +2457,16 @@ export function createWebService(
         }
         if (match[2] === 'explanations' || match[2]?.startsWith('explanations/')) {
           const isSample = Boolean(sample && match[1] === webSampleRunId);
-          const run = isSample ? sample!.run : jobs.get(owner, match[1]);
+          const standalone = proofReadingId.test(match[1]);
+          const run = standalone
+            ? (storage.proofReading(owner, match[1]) ?? upload)
+            : isSample
+              ? sample!.run
+              : jobs.get(owner, match[1]);
           if (!run) throw new HttpError(404, '运行不存在或不属于当前会话。');
-          if (!run.result?.proof) throw new HttpError(409, '这次运行没有可讲解的候选证明。');
-          const targets = explanationTargets(run);
+          const proof = 'proof' in run ? run.proof : run.result?.proof;
+          if (!proof) throw new HttpError(409, '这次运行没有可讲解的候选证明。');
+          const targets = 'proof' in run ? proofReadingTargets(proof) : explanationTargets(run);
           if (match[2] === 'explanations' && request.method === 'GET') {
             const overview: WebExplanationOverview = {
               run: {
@@ -2392,7 +2476,7 @@ export function createWebService(
                 providerId: run.providerId,
                 model: run.model,
                 effort: run.effort,
-                proof: run.result.proof,
+                proof,
               },
               targets,
               explanations: isSample ? [] : explanations.list(owner, run.id),
@@ -2402,8 +2486,19 @@ export function createWebService(
             return;
           }
           if (match[2] === 'explanations' && request.method === 'POST') {
-            const parsed = explanationSchema.safeParse(await readBody());
+            const parsed = explanationSchema.safeParse(firstRequest ?? (await readBody()));
             if (!parsed.success) throw new HttpError(400, '请检查讲解的目标定理、语言与 API Key。');
+            const { target, language } = parsed.data;
+            if (!targets.some(item => item.name === target))
+              throw new HttpError(400, standalone ? '源码中没有找到这条定理。' : '目标定理不在原题中。');
+            const reuseUpload = () => {
+              if (!upload) return false;
+              const existing = explanations.get(owner, run.id, target, language);
+              if (!existing || !['queued', 'running', 'approved'].includes(existing.status)) return false;
+              json(response, 200, { explanation: existing });
+              return true;
+            };
+            if (reuseUpload()) return;
             const generation = explanationGeneration(session, run, isSample);
             if ('reason' in generation)
               throw new HttpError(
@@ -2416,38 +2511,40 @@ export function createWebService(
                   runtime: '当前服务不提供证明讲解。',
                 }[generation.reason],
               );
-            if (!targets.some(item => item.name === parsed.data.target))
-              throw new HttpError(400, '目标定理不在原题中。');
             const provider = providersFor(session).find(item => item.id === run.providerId)!;
-            let apiKey = parsed.data.apiKey;
-            if (!apiKey) {
-              const saved =
-                vault && session.account ? vault.get(session.account.id, provider.id, provider.baseUrl) : undefined;
-              const held =
-                saved ?? (serverKeysFor(session)?.includes(provider.id) ? config.adminKeys![provider.id] : undefined);
-              if (!held) throw new HttpError(400, '请填写 API Key。');
-              apiKey = held;
-            }
+            const apiKey = parsed.data.apiKey || heldKey(session, provider);
+            if (!apiKey) throw new HttpError(400, '请填写 API Key。');
             if (!(await runner.readiness()).ready) throw new HttpError(503, '运行环境尚未就绪，请先构建 worker 镜像。');
             admitWork();
+            // A concurrent POST may have queued the same upload while readiness was pending.
+            if (reuseUpload()) return;
             // The owned run may have been deleted while its body or readiness was awaited.
-            if (!jobs.get(owner, run.id)) throw new HttpError(404, '运行不存在或不属于当前会话。');
+            const existingSource = standalone ? storage.proofReading(owner, run.id) : jobs.get(owner, run.id);
+            if (!existingSource && !upload) throw new HttpError(404, '证明不存在或不属于当前会话。');
             const refund = spend(session, 'explanations');
+            let saved = false;
+            let explanation;
             try {
-              json(response, 201, {
-                explanation: explanations.create(owner, run, {
-                  target: parsed.data.target,
-                  language: parsed.data.language as WebExplanationLanguage,
-                  apiKey,
-                  provider,
-                  model: generation.model,
-                  effort: generation.effort,
-                }),
+              if (upload && !existingSource) {
+                if (storage.proofReadingIds(owner).length >= webLimits.maxRuns)
+                  throw new HttpError(409, '已达到证明文件保存上限，请先删除旧文件。');
+                storage.saveProofReading(owner, upload);
+                saved = true;
+              }
+              explanation = explanations.create(owner, run, {
+                target,
+                language,
+                apiKey,
+                provider,
+                model: generation.model,
+                effort: generation.effort,
               });
             } catch (error) {
               refund();
+              if (saved) storage.deleteProofReading(owner, run.id);
               throw error;
             }
+            json(response, 201, { explanation });
             return;
           }
           const target = url.searchParams.get('target') ?? '';
@@ -2455,6 +2552,41 @@ export function createWebService(
           if (!language.success || !targets.some(item => item.name === target))
             throw new HttpError(400, '请检查讲解的目标定理与语言。');
           const lang = language.data as WebExplanationLanguage;
+          if (match[2] === 'explanations/ask' && request.method === 'POST') {
+            const gone = new AbortController();
+            response.once('close', () => {
+              if (!response.writableFinished) gone.abort();
+            });
+            const parsed = proofQuestionSchema.safeParse(await readBody());
+            if (!parsed.success) throw new HttpError(400, '请检查段落、问题与 API Key。');
+            const generation = explanationGeneration(session, run, isSample);
+            if (!generation.available) throw new HttpError(409, '这份讲解暂时无法在线提问。');
+            const provider = providersFor(session).find(item => item.id === run.providerId)!;
+            const apiKey = parsed.data.apiKey || heldKey(session, provider);
+            if (!apiKey) throw new HttpError(400, '请填写 API Key。');
+            const explanation = explanations.read(owner, run, target, lang);
+            if (!explanation?.document || explanation.id !== parsed.data.explanationId)
+              throw new HttpError(409, '原讲解已更新或无法核验，请刷新页面。');
+            admitWork();
+            try {
+              const { sources, call } = explanationQuestion(explanation.document, proof, parsed.data);
+              const reply = await explainer.ask(
+                owner,
+                { ...call, baseUrl: provider.baseUrl, apiKey, model: generation.model },
+                gone.signal,
+                run.title,
+              );
+              requireSession();
+              if (explanations.get(owner, run.id, target, lang)?.id !== explanation.id)
+                throw new HttpError(409, '原讲解已更新，请刷新页面。');
+              json(response, 200, citedAnswer(reply, sources));
+            } catch (error) {
+              if (gone.signal.aborted) return;
+              if (error instanceof WebExplainError) throw new HttpError(error.status, error.message);
+              throw error;
+            }
+            return;
+          }
           if (match[2] === 'explanations/item' && request.method === 'GET') {
             const explanation = isSample ? undefined : explanations.read(owner, run, target, lang);
             if (!explanation) throw new HttpError(404, '这份讲解还没有生成。');
@@ -2485,10 +2617,11 @@ export function createWebService(
             // Checked again on every download: the evidence must still match this run's proof and environment.
             try {
               ({ markdown } = verifyExplanationEvidence(evidence, {
-                proof: run.result.proof,
+                proof,
                 target,
                 language: lang,
                 environment: run.environment,
+                exposition: standalone,
               }));
             } catch {
               throw new HttpError(409, '已保存的讲解与这次运行的证明不一致。');

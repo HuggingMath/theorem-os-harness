@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { INFORMALIZATION_CONCISE_POLICY, readInformalizationRequest } from '../src/math/informalization';
+import {
+  INFORMALIZATION_CONCISE_POLICY,
+  INFORMALIZATION_MAINLINE_POLICY,
+  readInformalizationRequest,
+} from '../src/math/informalization';
 import { MATH_PROOF_ENVIRONMENT_ENV } from '../src/math/mathProofEnvironment';
 import { extractInformalizationOutline } from '../src/solver/informalizationExtraction';
 import {
@@ -112,6 +116,13 @@ describe('informalization extraction harness', () => {
     await expect(extraction({ explanationPolicy: INFORMALIZATION_CONCISE_POLICY }).extract()).rejects.toThrow(
       /sorry/iu,
     );
+  });
+
+  it('records the proof path context on newly extracted mainline outlines', async () => {
+    const fixture = extraction({ explanationPolicy: INFORMALIZATION_MAINLINE_POLICY });
+    const graph = await fixture.extract();
+    expect(graph.proofContext).toBe('paths-v7');
+    expect(JSON.parse(fs.readFileSync(path.join(fixture.out, 'outline.json'), 'utf8')).proofContext).toBe('paths-v7');
   });
 
   it('compiles the proof before the query exists, then reads the nonce-bound report', async () => {

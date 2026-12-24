@@ -348,16 +348,54 @@ describe('informalize offline CLI', () => {
       '--formalization must name an approved formalization run or its artifact',
     );
     await expect(invoke([...f.args, '--explanation-policy', 'unknown'])).rejects.toThrow(
-      '--explanation-policy must be mathematical-steps-v1, mathematical-steps-v2, none',
+      '--explanation-policy must be mathematical-steps-v1, mathematical-steps-v2, mathematical-exposition-v1, mathematical-exposition-v2, mathematical-exposition-v3, mathematical-exposition-v4, mathematical-exposition-v5, mathematical-exposition-v6, mathematical-exposition-v7, mathematical-exposition-v8, mathematical-exposition-v9, mathematical-exposition-v10, mathematical-exposition-v11, none',
     );
     expect(fs.existsSync(f.directory)).toBe(false);
   });
+
+  it('freezes a new exposition before execution and rejects reusing the directory', async () => {
+    const f = fixture();
+    const args = f.args.map(value => (value === 'prepare' ? 'explain' : value));
+    const solver = await import('../src/solver/informalization');
+    const run = vi.spyOn(solver, 'runInformalization').mockRejectedValue(new Error('interrupted'));
+    try {
+      await expect(invoke(args)).rejects.toThrow('interrupted');
+      const { request } = readInformalizationRequest(f.directory);
+      expect(request.explanationPolicy).toBe('mathematical-exposition-v10');
+      expect(request.outlinePolicy).toBe('proof-outline-v2');
+      expect(request.auditors).toHaveLength(1);
+      await expect(invoke(args)).rejects.toThrow('informalization_directory_exists');
+      expect(run).toHaveBeenCalledOnce();
+    } finally {
+      run.mockRestore();
+    }
+  });
+
+  it.each([undefined, 'mathematical-exposition-v10'])(
+    'counts local imports for automatic mainline selection, explicit policy %s',
+    async policy => {
+      const f = fixture();
+      fs.appendFileSync(path.join(f.project, 'Lib.lean'), '--' + '数'.repeat(45_000));
+      const args = f.args.map(value => (value === 'prepare' ? 'explain' : value));
+      if (policy) args.push('--explanation-policy', policy);
+      const solver = await import('../src/solver/informalization');
+      const run = vi.spyOn(solver, 'runInformalization').mockRejectedValue(new Error('interrupted'));
+      try {
+        await expect(invoke(args)).rejects.toThrow('interrupted');
+        expect(readInformalizationRequest(f.directory).request.explanationPolicy).toBe(
+          policy ?? 'mathematical-exposition-v11',
+        );
+      } finally {
+        run.mockRestore();
+      }
+    },
+  );
 
   it('prints help without inputs', async () => {
     const result = await invoke(['--help']);
     expect(result.code).toBe(0);
     for (const text of [
-      'prepare|run|inspect|report',
+      'explain|prepare|run|inspect|report',
       '--max-rounds-per-batch 6',
       '--max-units-per-batch 12',
       '--auditors 2',
@@ -365,7 +403,7 @@ describe('informalize offline CLI', () => {
       '--formalization DIR',
       'excludes --statement-file',
       '--alignment lean-phrase-alignment-v2|none',
-      '--explanation-policy mathematical-steps-v1|mathematical-steps-v2|none',
+      '--explanation-policy mathematical-steps-v1|mathematical-steps-v2|mathematical-exposition-v1|mathematical-exposition-v2|mathematical-exposition-v3|mathematical-exposition-v4|mathematical-exposition-v5|mathematical-exposition-v6|mathematical-exposition-v7|mathematical-exposition-v8|mathematical-exposition-v9|mathematical-exposition-v10|mathematical-exposition-v11|none',
       'report (offline): --output FILE.html',
       'not human-reviewed',
       'docs/informalization.md',

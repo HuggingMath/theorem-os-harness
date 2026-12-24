@@ -90,6 +90,8 @@ const explanationSteps: Record<WebExplanationPhase, string> = {
   waiting_review: '等待陈述复核',
   preparing: '准备讲解',
   extracting: '提取证明步骤',
+  planning: '梳理证明思路',
+  reading: '复核正文推理',
   writing: '撰写讲解',
   auditing: '审核讲解',
   revising: '修订讲解',
