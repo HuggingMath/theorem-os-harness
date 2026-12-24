@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>数学阅读试点 · TheoremOS</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f8f8f4;
+      color: #172e32;
+      font:
+        17px/1.85 system-ui,
+        sans-serif;
+    }
+    main {
+      width: min(100% - 36px, 710px);
+      margin: 7vh auto 50px;
+    }
+    header,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      color: #346860;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #ccd8d5;
+      font-size: 15px;
+    }
+    h1 {
+      line-height: 1.6;
+      font-size: clamp(21px, 4vw, 28px);
+      margin: 30px 0 20px;
+      font-family: 'STIX Two Text', 'Songti SC', serif;
+    }
+    h1:focus {
+      outline: none;
+    }
+    progress {
+      width: 115px;
+      height: 7px;
+      accent-color: #286257;
+    }
+    textarea {
+      width: 100%;
+      display: block;
+      resize: vertical;
+      padding: 10px;
+      background: white;
+      border-radius: 6px;
+      border: 1px solid #9eb1ac;
+      font: inherit;
+      line-height: 1.45;
+    }
+    label {
+      display: block;
+      margin-bottom: 16px;
+    }
+    button,
+    a {
+      border: 0;
+      font: inherit;
+      border-radius: 7px;
+      color: white;
+      background: #14594e;
+      padding: 8px 24px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    footer {
+      margin-top: 28px;
+    }
+    #skip {
+      background: transparent;
+      color: #375652;
+      padding-left: 0;
+    }
+    :focus-visible {
+      outline: 3px solid #b88733;
+      outline-offset: 3px;
+    }
+  </style>
+  <main>
+    <header><span id="stage"></span><progress value="0"></progress></header>
+    <h1 tabindex="-1"></h1>
+    <form>
+      <section></section>
+      <footer><button type="button" id="skip" hidden>跳过此题</button><button id="next">开始</button></footer>
+    </form>
+    <noscript>请在启用 JavaScript 的浏览器中打开此文件。</noscript>
+  </main>
+  <script id="data" type="application/json">
+    /*PACKET*/
+  </script>
+  <script>
+    const { phase, packet, items } = JSON.parse(document.getElementById('data').textContent);
+    const reading = phase === 'reading';
+    const titles = { reading: '阅读讲解', recall: '回忆解法', transfer: '独立解题' };
+    const notes = {
+      reading: '逐题阅读题目和讲解。点下一题后，当前讲解会收起。',
+      recall: '请先关闭讲解，凭记忆作答。实在想不起来时可以跳过。',
+      transfer: '请关闭之前的材料，独立完成以下新题。遇到困难时可以跳过。',
+    };
+    const prompts = {
+      recall: {
+        obstacle: '解这道题时，最需要克服什么困难？',
+        condition: '哪条条件解决了这个困难？',
+        reconstruction: '请尽量复述解题过程（选填）',
+      },
+      transfer: {
+        cue: '题目中的哪些信息影响了你的选择？',
+        firstMove: '你会先做哪一步？',
+        reason: '这样做的理由是什么？',
+      },
+    };
+    const title = document.querySelector('h1');
+    const stage = document.getElementById('stage');
+    const progress = document.querySelector('progress');
+    const content = document.querySelector('section');
+    const next = document.getElementById('next');
+    const skip = document.getElementById('skip');
+    const form = document.querySelector('form');
+    const rows = [];
+    let current = -1;
+    let started;
+    function paragraph(text) {
+      const p = document.createElement('p');
+      p.textContent = text;
+      content.append(p);
+    }
+    progress.max = items.length;
+    stage.textContent = 'TheoremOS · 数学阅读试点';
+    title.textContent = titles[phase] + ' · 共 ' + items.length + ' 题';
+    paragraph(notes[phase]);
+    paragraph('点击开始后逐题计时。完成时请下载记录并交回组织者。刷新或关闭页面会丢失本次进度。');
+    function advance(omit) {
+      if (current >= 0 && !omit) {
+        const { key, problem } = items[current];
+        rows.push({
+          key,
+          problem,
+          ...Object.fromEntries(new FormData(form)),
+          elapsedMs: Math.round(performance.now() - started),
+        });
+      }
+      current++;
+      progress.value = current;
+      content.replaceChildren();
+      if (current === items.length) {
+        title.textContent = '本阶段完成';
+        stage.textContent = titles[phase];
+        paragraph(
+          '已记录 ' +
+            rows.length +
+            ' 题，跳过 ' +
+            (items.length - rows.length) +
+            ' 题。请将下载的文件交回组织者，随后关闭此页面。',
+        );
+        const link = document.createElement('a');
+        link.textContent = '下载记录';
+        link.download = packet + '-' + phase + '.json';
+        link.href = URL.createObjectURL(
+          new Blob([JSON.stringify({ phase, packet, rows })], { type: 'application/json' }),
+        );
+        document.querySelector('footer').replaceChildren(link);
+      } else {
+        stage.textContent = titles[phase] + ' · ' + (current + 1) + ' / ' + items.length;
+        title.textContent = items[current].problem;
+        if (reading) items[current].paragraphs.forEach(paragraph);
+        else
+          for (const [name, text] of Object.entries(prompts[phase])) {
+            const label = document.createElement('label');
+            label.textContent = text;
+            const input = document.createElement('textarea');
+            input.name = name;
+            input.rows = 2;
+            input.maxLength = 16000;
+            input.required = name !== 'reconstruction';
+            input.oninput = () =>
+              input.setCustomValidity(input.required && !input.value.trim() ? '请填写内容或选择跳过。' : '');
+            label.append(input);
+            content.append(label);
+          }
+        skip.hidden = reading;
+        next.textContent = current === items.length - 1 ? '完成' : '下一题';
+        started = performance.now();
+      }
+      title.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+    form.onsubmit = event => {
+      event.preventDefault();
+      advance(false);
+    };
+    skip.onclick = () => advance(true);
+  </script>
+</html>

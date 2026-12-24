@@ -1,0 +1,29 @@
+{
+  "inputDigest": "9c3a4511e20ea13568254ca7c0ee6a1a121eaf31ded0b2b84659292f87d515f1",
+  "suggestions": [
+    {
+      "name": "在同一纤维上取常值",
+      "conceptId": "1bd81c85d2f96850f414fff13461c71cc358fa194d797618554a174d46f624f1",
+      "questionQuote": "确定它们的积",
+      "bindings": [
+        {
+          "symbol": "q",
+          "value": "(a,b)↦a+b"
+        },
+        {
+          "symbol": "F",
+          "value": "(a,b)↦ab"
+        }
+      ],
+      "applicability": "applicable",
+      "conclusion": "refuted",
+      "missing": [],
+      "justification": "同一和可能对应多种数对，比较同一纤维上的乘积即可。",
+      "firstMove": "固定和为 4，比较 (1,3) 与 (2,2)。",
+      "evidence": {
+        "kind": "counterexample",
+        "argument": "1+3=2+2=4，1×3=3，而 2×2=4。"
+      }
+    }
+  ]
+}

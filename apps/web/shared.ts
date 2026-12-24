@@ -1104,6 +1104,17 @@ export type WebExplanationDocument = {
   paragraphResults?: Record<number, string>;
   /** One-based paragraphs in the target that introduce and apply its central idea. */
   motivationParagraphs?: { introduce: number; usedBy: number };
+  definitionSites?: { declaration: string; firstMention?: number; paragraph?: number }[];
+  definitionLesson?: {
+    name: string;
+    firstMention: number;
+    paragraph: number;
+    applicationQuote: string;
+    sentences: string[];
+    exercise: { question: string; answer: string } | null;
+    lessonDigest: string;
+    source: string;
+  };
   /** References to the published sections and one-based application paragraphs in the target. */
   articleGuide?: {
     definitions: string[];

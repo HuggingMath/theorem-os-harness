@@ -1,3 +1,4 @@
+import { firstProofApplications } from '../../src/math/informalizationContinuity';
 import { localNotes } from '../../src/math/informalizationLocal';
 import {
   guidePassages,
@@ -203,6 +204,7 @@ export function explanationDocument(
   evidence: InformalizationEvidence,
   proof: string,
   formalization?: FormalizationEvidence,
+  definitionLesson?: WebExplanationDocument['definitionLesson'],
 ): WebExplanationDocument {
   if (
     Boolean(formalization) !== Boolean(evidence.formalization) ||
@@ -219,7 +221,24 @@ export function explanationDocument(
   const reading = evidence.batches.at(-1)?.reading;
   const readerReviewed = hasIndependentReader(evidence.explanationPolicy) && !!reading;
   const motivation = reading && motivationParagraphs(reading.plan);
-  const articleGuide = proofArticleGuide(reading?.plan, reading?.review);
+  const guideSelection = proofArticleGuide(reading?.plan, reading?.review);
+  const citations = firstProofApplications(
+    written.get(target.name)!.section,
+    new Set([...target.proofDependencies, ...target.statementDependencies]),
+  );
+  const definitions = guideSelection?.definitions ?? unitsForDefinitions();
+  function unitsForDefinitions() {
+    return evidence.outline.units
+      .filter(unit => unit.kind === 'definition' && !unit.isProof && written.has(unit.name) && citations.has(unit.name))
+      .map(unit => unit.name)
+      .slice(0, 8);
+  }
+  const definitionSites = definitions.map(declaration => {
+    const paragraph = citations.get(declaration);
+    const firstMention = target.statementDependencies.includes(declaration) ? 0 : paragraph;
+    return { declaration, firstMention, paragraph };
+  });
+  const articleGuide = guideSelection ?? (definitions.length ? { definitions, lemmas: [] } : undefined);
   const overview = evidence.batches.at(-1)!.writer.overview!;
   const guide = guidePassages(overview, reading?.guide);
   const units = evidence.outline.units
@@ -424,7 +443,8 @@ export function explanationDocument(
     ...(guide ? { guide } : {}),
     ...(readerReviewed ? { readerReviewed: true as const } : {}),
     ...(motivation ? { motivationParagraphs: motivation } : {}),
-    ...(articleGuide ? { articleGuide } : {}),
+    ...(articleGuide ? { articleGuide, definitionSites } : {}),
+    ...(definitionLesson ? { definitionLesson } : {}),
     ...proofParagraphs(reading),
     axioms: evidence.outline.axioms,
     ...(evidence.explanationPolicy === INFORMALIZATION_MAINLINE_POLICY || evidence.sources.length > 1

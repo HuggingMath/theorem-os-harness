@@ -71,7 +71,7 @@ export function readReadingPacket(file: string) {
     throw new Error('reading_packet_changed');
   return packet;
 }
-function shuffle<T>(items: T[]) {
+export function shuffle<T>(items: T[]) {
   for (let i = items.length - 1; i > 0; i--) {
     const j = randomInt(i + 1);
     [items[i], items[j]] = [items[j], items[i]];

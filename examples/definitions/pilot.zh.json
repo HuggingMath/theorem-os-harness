@@ -1,0 +1,293 @@
+{
+  "schema": "theorem-os.definition-pilot.v1",
+  "groups": [
+    {
+      "topic": "fibers",
+      "hint": {
+        "definition": "对映射 q:X→Y 与 F:X→Z，若任意 x,y∈X 满足 q(x)=q(y) 时都有 F(x)=F(y)，则称 F 在 q 的每条非空纤维上取常值。",
+        "cue": "保留下来的信息可能合并不同输入，所求量须由这些信息唯一确定。",
+        "firstMove": "取保留信息相同的任意两个输入，比较所求量。若相同可在像上定义函数，若不同给出这一对输入。"
+      },
+      "sources": [
+        {
+          "id": "absolute",
+          "family": "absolute",
+          "problem": "设实函数 f 为偶函数，能否写成 f(x)=h(x²)，其中 h 定义在非负实数上？",
+          "baseline": "令 q(x)=x²，F(x)=f(x)。在同一纤维上取常值指 q(x)=q(y) 蕴含 F(x)=F(y)。",
+          "candidate": "平方抹去了符号，要让 h 的值唯一，两个根必须给出相同函数值。令 q(x)=x²，F(x)=f(x)。这就要求在同一纤维上取常值，即 q(x)=q(y) 蕴含 F(x)=F(y)。",
+          "solution": "若 x²=y²，则 y=±x。偶性给出 f(y)=f(x)，故取 h(t)=f(√t) 即可。",
+          "rubric": [
+            "平方丢失符号",
+            "同平方的两点函数值相同"
+          ],
+          "equivalent": "按正负根分类",
+          "error": "把平方根当成唯一原像"
+        },
+        {
+          "id": "periodic",
+          "family": "periodic",
+          "problem": "实数列满足 a(n+3)=a(n)，n≥0 为整数。仅凭 n 除以 3 的余数能否恢复 a(n)？",
+          "baseline": "令 q(n) 为余数，F(n)=a(n)。在同一纤维上取常值指余数相同的下标给出相同项。",
+          "candidate": "同一余数对应无穷多个下标，若它能确定一项，这些下标的项就要一致。令 q(n) 为余数，F(n)=a(n)。这正是 F 在 q 的同一纤维上取常值。",
+          "solution": "写 n=3k+r，0≤r<3。反复使用递推式得 a(n)=a(r)，故可以恢复。",
+          "rubric": [
+            "多个下标对应同一余数",
+            "同余项相等"
+          ],
+          "equivalent": "对商归纳",
+          "error": "只验证开头两项"
+        }
+      ],
+      "held": [
+        {
+          "id": "level",
+          "family": "level",
+          "kind": "direct",
+          "mode": "prove",
+          "problem": "设 X 为非空集合，u:X→ℝ，v:X→ℝ。若 u(x)≤u(y) 总能推出 v(x)≤v(y)，证明 v 可写成 u 的像上的函数与 u 的复合。",
+          "rubric": [
+            "u 相等意味着双向不等式",
+            "对 u(x)=u(y) 分别应用两次假设",
+            "得 v(x)=v(y)，在像上定义函数"
+          ],
+          "equivalent": "按水平集取代表元",
+          "error": "默认 u 可逆"
+        },
+        {
+          "id": "ledger",
+          "family": "ledger",
+          "kind": "context",
+          "mode": "decide",
+          "problem": "仓库把每件货物的重量记录为向下取整后的千克数。重量为非负实数，运费为重量除以 5 后向下取整的元数。仅凭记录能确定运费吗？",
+          "rubric": [
+            "一个整数记录表示一个半开区间",
+            "令记录 k=5m+r，0≤r<5",
+            "整个区间 [k,k+1) 都落在 [5m,5m+5)，费用为 m"
+          ],
+          "equivalent": "使用取整复合恒等式",
+          "error": "忽略右端点不取"
+        },
+        {
+          "id": "radial",
+          "family": "radial",
+          "kind": "boundary",
+          "mode": "decide",
+          "problem": "平面上仅保存点到原点的距离，能从中恢复该点的横坐标吗？",
+          "rubric": [
+            "同圆上的点有相同记录",
+            "取 (1,0) 和 (0,1)",
+            "距离相同，横坐标不同"
+          ],
+          "equivalent": "任选同圆异横坐标两点",
+          "error": "只考察正半轴"
+        },
+        {
+          "id": "series",
+          "family": "series",
+          "kind": "irrelevant",
+          "mode": "decide",
+          "problem": "求数列 a(n)=2n+1 从 n=1 到 n=10 的前十项之和。",
+          "rubric": [
+            "每项已给出",
+            "用等差求和",
+            "首末项为 3 与 21，和为 120"
+          ],
+          "equivalent": "逐项相加",
+          "error": "引入无关的等值比较"
+        }
+      ]
+    },
+    {
+      "topic": "invariants",
+      "hint": {
+        "definition": "状态量 I 在每个允许的操作 s→t 下满足 I(s)=I(t)，就称它为不变量。",
+        "cue": "题目关心多次允许操作后的可达性。",
+        "firstMove": "检查每一类单步变化，再比较起点和终点的量。数值一致只给出必要条件。"
+      },
+      "sources": [
+        {
+          "id": "tokens",
+          "family": "tokens",
+          "problem": "一排五枚白棋子，每次把两枚棋子同时翻色，能只剩一枚黑棋子吗？",
+          "baseline": "每一步都保持不变的量称为不变量。考虑黑棋子数的奇偶性。",
+          "candidate": "操作次数未知，逐步枚举难以穷尽。一次翻两枚可能令黑棋子数增减，但增减都为偶数。考察每步保持的量，即黑棋子数的奇偶性这个不变量。",
+          "solution": "黑棋子数每步变化为 −2、0 或 2，故始终为偶数，不可能等于 1。",
+          "rubric": [
+            "操作次数任意",
+            "黑子数模二保持"
+          ],
+          "equivalent": "用颜色乘积",
+          "error": "漏掉异色互换"
+        },
+        {
+          "id": "pour",
+          "family": "pour",
+          "problem": "甲乙两桶水分别为 3 升和 4 升，只允许桶间倒水且无损耗。能同时达到各 4 升吗？",
+          "baseline": "操作前后不变的量称为不变量。令 I 为两桶总量。",
+          "candidate": "倒法任意，难以列举过程。倒出的水全进入另一桶，把两桶相加能抵消变化。令 I 为两桶总量，这个每步保持的量称为不变量。",
+          "solution": "任一方向倒出 t 升时，总量变化 −t+t=0，始终为 7 升，目标需要 8 升，故不可能。",
+          "rubric": [
+            "倾倒顺序不定",
+            "总量每步保持"
+          ],
+          "equivalent": "守恒方程",
+          "error": "只讨论单个桶"
+        }
+      ],
+      "held": [
+        {
+          "id": "lattice",
+          "family": "lattice",
+          "kind": "direct",
+          "mode": "decide",
+          "problem": "从整数点 (0,0) 出发，每步加 (2,1) 或 (1,2)，能到达 (4,4) 吗？",
+          "rubric": [
+            "坐标和每次增加相同",
+            "考察坐标和模 3",
+            "每步加 3，目标和为 8，不可达"
+          ],
+          "equivalent": "列步数方程",
+          "error": "只看一种步法"
+        },
+        {
+          "id": "braid",
+          "family": "braid",
+          "kind": "context",
+          "mode": "decide",
+          "problem": "一摞编号 1 至 6 的卡片初始递增。每次任选连续三张作循环移位，能只互换最上面两张吗？",
+          "rubric": [
+            "三循环是偶置换",
+            "一次循环等于两次交换",
+            "排列奇偶性保持，目标是奇置换"
+          ],
+          "equivalent": "计算逆序数模二",
+          "error": "把循环当一次交换"
+        },
+        {
+          "id": "oneway",
+          "family": "oneway",
+          "kind": "boundary",
+          "mode": "decide",
+          "problem": "整数从 0 出发，每步只能加 4 或加 6。目标与起点奇偶性相同是否足以保证可以到达目标？",
+          "rubric": [
+            "保留奇偶性仅是必要条件",
+            "试取正偶数 2",
+            "非空路径至少到 4，2 不可达"
+          ],
+          "equivalent": "举负偶数反例",
+          "error": "把守恒当充分条件"
+        },
+        {
+          "id": "rect",
+          "family": "rect",
+          "kind": "irrelevant",
+          "mode": "decide",
+          "problem": "长方形长为 8 厘米，宽为 5 厘米，求周长。",
+          "rubric": [
+            "静态尺寸已给",
+            "用周长公式",
+            "2(8+5)=26 厘米"
+          ],
+          "equivalent": "四边相加",
+          "error": "虚构操作过程"
+        }
+      ]
+    },
+    {
+      "topic": "strict",
+      "hint": {
+        "definition": "在有序定义域内，对任意 x<y 都有 f(x)<f(y)，称 f 严格递增。",
+        "cue": "需要比较不同输入的输出，或由输出恢复输入次序和判定唯一性。",
+        "firstMove": "固定域内两个有序输入，证明输出差严格为正。若只能得到非负，检查相等情形。"
+      },
+      "sources": [
+        {
+          "id": "cubic",
+          "family": "cubic",
+          "problem": "证明方程 x³+x=7 在实数上至多有一个解。",
+          "baseline": "对任意 x<y 都有 f(x)<f(y) 就称 f 严格递增。取 f(x)=x³+x。",
+          "candidate": "若有两根，它们有先后次序，输出却相等。要排除这种情形，可证明 f(x)=x³+x 严格递增，即任取 x<y 都有 f(x)<f(y)。",
+          "solution": "当 x<y 时 x³≤y³ 且 x<y，两式相加得 f(x)<f(y)，故两根不能不同。",
+          "rubric": [
+            "两个输入可能有相同输出",
+            "严格递增排除相等输出"
+          ],
+          "equivalent": "导数恒正",
+          "error": "把非减当作单射"
+        },
+        {
+          "id": "partial",
+          "family": "partial",
+          "problem": "数列各项均为正，证明不同长度的前缀和互不相同。",
+          "baseline": "令 S(n) 为前 n 项和。严格递增指 m<n 时 S(m)<S(n)。",
+          "candidate": "前缀大量重叠，比较长度时先抵消公共部分。记前 n 项和为 S(n)，只需证明严格递增，即 m<n 时 S(m)<S(n)。",
+          "solution": "取 m<n，S(n)−S(m) 等于从 m+1 到 n 的正项之和，严格为正。",
+          "rubric": [
+            "两个前缀有重叠",
+            "额外项之和严格为正"
+          ],
+          "equivalent": "逐项递推",
+          "error": "未说明至少多一项"
+        }
+      ],
+      "held": [
+        {
+          "id": "ratio",
+          "family": "ratio",
+          "kind": "direct",
+          "mode": "prove",
+          "problem": "在 x>0 上，若 x/(1+x)=y/(1+y) 且 y>0，证明 x=y。",
+          "rubric": [
+            "分母为正",
+            "假设 x<y，比较两式",
+            "差为 (y−x)/((1+x)(1+y))>0，交换同理"
+          ],
+          "equivalent": "直接交叉相乘",
+          "error": "漏掉分母符号或另一方向"
+        },
+        {
+          "id": "sensor",
+          "family": "sensor",
+          "kind": "context",
+          "mode": "decide",
+          "problem": "某仪器在温度 t∈[0,1] 下显示 t+√t。精确显示值能否唯一确定温度？",
+          "rubric": [
+            "不同温度能排序",
+            "取 s<t，比较两项",
+            "线性项严格增加，根号项非减，故唯一"
+          ],
+          "equivalent": "令 u=√t 求逆",
+          "error": "没有证明严格性"
+        },
+        {
+          "id": "flat",
+          "family": "flat",
+          "kind": "boundary",
+          "mode": "decide",
+          "problem": "连续非减函数 g:[0,1]→ℝ 的每个函数值是否都只对应一个输入？",
+          "rubric": [
+            "非减允许平台",
+            "取 g 恒为 0",
+            "0 与 1 同值，连续性仍成立"
+          ],
+          "equivalent": "给出连续分段平台",
+          "error": "把连续当作严格递增"
+        },
+        {
+          "id": "sample",
+          "family": "sample",
+          "kind": "irrelevant",
+          "mode": "decide",
+          "problem": "函数 f(x)=3x−2，在 x=4 处的值是多少？",
+          "rubric": [
+            "只需单点代入",
+            "计算 3×4−2",
+            "结果为 10"
+          ],
+          "equivalent": "直接口算",
+          "error": "用单调性代替计算"
+        }
+      ]
+    }
+  ]
+}
