@@ -1,20 +1,202 @@
 import { z } from 'zod';
+import { codeOnly } from './informalizationAlignment';
 import type { InformalizationBatch, InformalizationRoute, InformalizationSection } from './informalization';
-import type { InformalizationOutline } from './informalizationExtraction';
+import type { InformalizationOutline, InformalizationUnit } from './informalizationExtraction';
 
 export const INFORMALIZATION_ARTICLE_POLICY = 'mathematical-exposition-v6';
 export const INFORMALIZATION_APPLICATION_POLICY = 'mathematical-exposition-v7';
 export const INFORMALIZATION_CONNECTION_POLICY = 'mathematical-exposition-v8';
 export const INFORMALIZATION_RESULT_POLICY = 'mathematical-exposition-v9';
 export const INFORMALIZATION_CALCULATION_POLICY = 'mathematical-exposition-v10';
+export const INFORMALIZATION_MAINLINE_POLICY = 'mathematical-exposition-v11';
+export const checksCalculations = (policy?: string) =>
+  policy === INFORMALIZATION_CALCULATION_POLICY || policy === INFORMALIZATION_MAINLINE_POLICY;
 export const checksResults = (policy?: string) =>
-  policy === INFORMALIZATION_RESULT_POLICY || policy === INFORMALIZATION_CALCULATION_POLICY;
+  policy === INFORMALIZATION_RESULT_POLICY || checksCalculations(policy);
 export const checksConnections = (policy?: string) =>
   policy === INFORMALIZATION_CONNECTION_POLICY || checksResults(policy);
 export const checksApplications = (policy?: string) =>
   policy === INFORMALIZATION_APPLICATION_POLICY || checksConnections(policy);
 export const checksArticle = (policy?: string) =>
   policy === INFORMALIZATION_ARTICLE_POLICY || checksApplications(policy);
+
+// Reward distinct mathematical moves, counting each kind only once per proof. This runs before Lean goal extraction.
+function derivationScore(source: string) {
+  const code = codeOnly(source);
+  const construction = /^[ \t]*let\s/mu.test(code);
+  const witness = /^[ \t]*obtain\s/mu.test(code);
+  const bound = /^[ \t]*have[ \t]+[^:\n]+:[^:\n]*[≤≥<>]/mu.test(code);
+  const calculation = /^[ \t]*calc\b/mu.test(code);
+  return Number(construction) + Number(witness) + Number(bound) + (calculation ? (construction ? 3 : 2) : 0);
+}
+
+/** Reserve at most half the article for complete derivations. Follow proof edges only, even when a shorter
+ * route through the statement exists. A second pass adds neighbouring estimates to the chosen arguments. */
+function derivationUnits(
+  target: InformalizationUnit,
+  byName: ReadonlyMap<string, InformalizationUnit>,
+  repeated: Set<string>,
+  available: number,
+) {
+  const seen = new Set([target.name]);
+  const paths = [{ unit: target, steps: [] as InformalizationUnit[], bytes: 0, score: 0, priority: 0 }];
+  let remaining = Math.min(48_000, available);
+  for (const path of paths) {
+    if (path.steps.length >= 10) continue;
+    for (const name of path.unit.proofDependencies) {
+      if (seen.has(name)) continue;
+      const unit = byName.get(name);
+      if (!unit || (unit.kind !== 'theorem' && !unit.isProof)) continue;
+      const bytes = path.bytes + Buffer.byteLength(unit.source);
+      if (bytes > Math.min(36_000, remaining)) continue;
+      seen.add(name);
+      const score = repeated.has(name) ? 0 : derivationScore(unit.source);
+      paths.push({ unit, steps: [...path.steps, unit], bytes, score: path.score + score, priority: score });
+    }
+  }
+  // Discount long detours while allowing several substantive steps to outweigh a single short calculation.
+  const rank = (path: (typeof paths)[number]) => path.score / (30_000 + path.bytes);
+  const candidates = paths.filter(path => path.priority && path.score >= 2).sort((a, b) => rank(b) - rank(a));
+  const branches = new Set<string>();
+  const chosen = new Set<InformalizationUnit>();
+  for (const path of candidates) {
+    const branch = path.steps[0]!.name;
+    if (branches.has(branch) || path.bytes > remaining || chosen.size + path.steps.length > 18) continue;
+    branches.add(branch);
+    remaining -= path.bytes;
+    for (const step of path.steps) chosen.add(step);
+  }
+  // Short paths near the target often supply a separate premise of a delegated proof.
+  const nearby = candidates.filter(
+    path => path.steps.length <= 4 && path.priority >= 2 && !chosen.has(path.steps[1] ?? path.unit),
+  );
+  for (const path of [...nearby, ...candidates]) {
+    if (chosen.size === 18) break;
+    if (chosen.has(path.unit)) continue;
+    const extra = path.steps.filter(step => !chosen.has(step));
+    if (path.steps.length > 4 && (extra.length > 1 || path.priority < 3)) continue;
+    if (chosen.size + extra.length > 18) continue;
+    const cost = extra.reduce((sum, unit) => sum + Buffer.byteLength(unit.source), 0);
+    if (cost > remaining) continue;
+    for (const unit of extra) chosen.add(unit);
+    remaining -= cost;
+  }
+  return chosen;
+}
+
+/** Only these nodes get prose, in dependency order. Retain the complete graph for citations and verification. */
+export function articleUnits(outline: InformalizationOutline, policy?: string) {
+  const { units } = outline;
+  if (policy !== INFORMALIZATION_MAINLINE_POLICY) return units;
+  const maxSections = 36;
+  let bytes = 96_000;
+  if (units.length <= maxSections && units.reduce((sum, unit) => sum + Buffer.byteLength(unit.source), 0) <= bytes)
+    return units;
+
+  const byName = new Map(units.map(unit => [unit.name, unit]));
+  const target = byName.get(outline.target)!;
+  const selected = new Set([target.name]);
+  bytes -= Buffer.byteLength(target.source);
+  const parent = new Map<string, InformalizationUnit>();
+  const proofs = [target];
+  const repeated: InformalizationUnit[] = [];
+  const data: InformalizationUnit[] = [];
+  // Group numbered siblings only for prioritization. Their actual edges and citations stay distinct.
+  const family = (name: string) => name.replace(/\d+$/u, '#');
+  // Follow even deferred branches to find the proof rules they share.
+  const pending = [target];
+  for (const unit of pending) {
+    const counts = new Map<string, number>();
+    for (const name of unit.proofDependencies) {
+      const key = family(name);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    for (const name of [...unit.proofDependencies, ...unit.statementDependencies]) {
+      if (name === target.name || parent.has(name)) continue;
+      const next = byName.get(name);
+      if (!next) throw new Error('informalization_evidence_invalid');
+      parent.set(name, unit);
+      if (!next.isProof && next.kind !== 'theorem') data.push(next);
+      else {
+        pending.push(next);
+        if ((counts.get(family(name)) ?? 0) >= 4) repeated.push(next);
+        else proofs.push(next);
+      }
+    }
+  }
+  function include(unit: InformalizationUnit) {
+    if (selected.has(unit.name) || selected.size >= maxSections) return;
+    const cost = Buffer.byteLength(unit.source);
+    if (cost > bytes) return;
+    selected.add(unit.name);
+    bytes -= cost;
+  }
+  if (outline.proofContext && outline.proofContext !== 'paths-v1') {
+    const siblings = new Set(repeated.map(unit => unit.name));
+    for (const unit of derivationUnits(target, byName, siblings, bytes)) include(unit);
+  }
+  // A long chain of forwarding lemmas needs its starting fact and intermediate steps as well as its end.
+  const chain: InformalizationUnit[] = [];
+  for (let node = proofs.at(-1); node; node = parent.get(node.name)) chain.push(node);
+  if (chain.length > maxSections) {
+    for (let i = 0; i < 6; i++) include(chain[Math.floor((i * chain.length) / 6)]!);
+  }
+  for (const unit of proofs) include(unit);
+  for (const unit of repeated) include(unit);
+  // Traverse data dependencies only if space remains after the proof and its immediate vocabulary.
+  for (const unit of data) {
+    if (selected.size >= maxSections) break;
+    include(unit);
+    for (const name of [...unit.statementDependencies, ...unit.proofDependencies]) {
+      if (name === target.name || parent.has(name)) continue;
+      const next = byName.get(name);
+      if (!next) throw new Error('informalization_evidence_invalid');
+      parent.set(name, unit);
+      data.push(next);
+    }
+  }
+  return units.filter(unit => selected.has(unit.name));
+}
+
+/** Direct uses in the article, including later batches whose prose has not been written yet. */
+export function articleProofUses(outline: InformalizationOutline, batch: InformalizationBatch) {
+  const members = new Set(batch.declarations);
+  const callers = articleUnits(outline, INFORMALIZATION_MAINLINE_POLICY);
+  const uses: { declaration: string; file: string; line: number; prerequisites: string[]; signature?: string }[] = [];
+  let remaining = 12_000;
+  // Start at the main theorem. Keep lookup locations even when a signature is too large.
+  for (const unit of callers.toReversed()) {
+    if (unit.kind !== 'theorem' && !unit.isProof) continue;
+    const prerequisites = unit.proofDependencies.filter(name => name !== unit.name && members.has(name));
+    if (!prerequisites.length) continue;
+    const cost = Buffer.byteLength(JSON.stringify(unit.signature));
+    const include = cost <= remaining;
+    if (include) remaining -= cost;
+    uses.push({
+      declaration: unit.name,
+      file: unit.file,
+      line: unit.range.line,
+      prerequisites,
+      ...(include ? { signature: unit.signature } : {}),
+    });
+  }
+  return uses;
+}
+
+/** Include whole signatures for unexpanded prerequisites, with source locations for every lookup. */
+export function articleSourceDependencies(units: InformalizationUnit[]) {
+  let remaining = 24_000;
+  const proof = (unit: InformalizationUnit) => Number(unit.kind === 'theorem' || !!unit.isProof);
+  return units
+    .toSorted((a, b) => proof(b) - proof(a))
+    .map(unit => {
+      const location = { name: unit.name, file: unit.file, line: unit.range.line };
+      const bytes = Buffer.byteLength(JSON.stringify(unit.signature));
+      if (bytes > remaining) return location;
+      remaining -= bytes;
+      return { ...location, signature: unit.signature };
+    });
+}
 
 const name = z.string().min(1);
 export const articleFields = {
@@ -29,6 +211,47 @@ export const articleFields = {
 };
 const selection = z.object(articleFields);
 type Selection = z.infer<typeof selection>;
+
+/** One shortest proof path per lemma, starting at the target. Keep a whole reviewed
+ * paragraph that explains the use when the caller was written in an earlier batch. */
+function proofPaths(
+  target: InformalizationUnit,
+  byName: ReadonlyMap<string, InformalizationUnit>,
+  batch: InformalizationBatch,
+  accepted: ReadonlyMap<string, InformalizationSection>,
+) {
+  const members = new Set(batch.declarations);
+  const seen = new Set([target.name]);
+  const queue = [target];
+  const edges: { caller: string; lemma: string; file: string; line: number; reason?: string }[] = [];
+  const reasons = new Set<string>();
+  let remaining = 24_000;
+  for (const caller of queue) {
+    for (const name of caller.proofDependencies) {
+      if (seen.has(name) || (!members.has(name) && !accepted.has(name))) continue;
+      const lemma = byName.get(name);
+      if (!lemma || (lemma.kind !== 'theorem' && !lemma.isProof)) continue;
+      seen.add(name);
+      const edge = { caller: caller.name, lemma: name, file: lemma.file, line: lemma.range.line };
+      const size = Buffer.byteLength(JSON.stringify(edge)) + 1;
+      if (size > remaining) continue;
+      remaining -= size;
+      edges.push(edge);
+      queue.push(lemma);
+    }
+  }
+  // Give lookup locations priority over prose. Repeated uses in one paragraph share its explanation.
+  for (const edge of edges) {
+    const reason = accepted.get(edge.caller)?.proof.find(step => step.uses.includes(edge.lemma))?.text;
+    if (!reason || reasons.has(reason)) continue;
+    const size = Buffer.byteLength(JSON.stringify({ reason }));
+    if (size > remaining) continue;
+    remaining -= size;
+    edge.reason = reason;
+    reasons.add(reason);
+  }
+  return edges;
+}
 
 /** Traverse both signature and proof edges for vocabulary. Only proof edges can justify applications. */
 export function articleContext(
@@ -52,7 +275,12 @@ export function articleContext(
   );
   const target = byName.get(outline.target)!;
   const candidates = batch.final
-    ? target.proofDependencies.filter(dep => dep !== target.name && byName.get(dep)?.kind === 'theorem')
+    ? target.proofDependencies.filter(dep => {
+        const unit = byName.get(dep);
+        if (!unit || dep === target.name) return false;
+        if (policy !== INFORMALIZATION_MAINLINE_POLICY) return unit.kind === 'theorem';
+        return (unit.kind === 'theorem' || unit.isProof) && (accepted.has(dep) || batch.declarations.includes(dep));
+      })
     : [];
   const definitions: string[] = [];
   const earlier: { declaration: string; title: string; text: string }[] = [];
@@ -60,14 +288,15 @@ export function articleContext(
   let omitted = 0;
   // Keep whole statements, giving definitions priority over more distant lemma summaries.
   const prior = [...reachable].filter(dep => accepted.has(dep));
-  const theorem = (dep: string) => byName.get(dep)?.kind === 'theorem';
+  const theorem = (dep: string) =>
+    byName.get(dep)?.kind === 'theorem' || (policy === INFORMALIZATION_MAINLINE_POLICY && !!byName.get(dep)?.isProof);
   for (const declaration of prior.sort((a, b) => Number(theorem(a)) - Number(theorem(b)))) {
     const item = accepted.get(declaration)!;
     // Direct statements are supplied in dependencies.
     const summary =
       theorem(declaration) && 'summary' in item && typeof item.summary === 'string' ? item.summary : undefined;
     if (direct.has(declaration) && !summary) {
-      if (byName.get(declaration)?.kind === 'definition') definitions.push(declaration);
+      if (!theorem(declaration) && byName.get(declaration)?.kind === 'definition') definitions.push(declaration);
       continue;
     }
     const text = summary ?? item.statement;
@@ -79,15 +308,18 @@ export function articleContext(
     }
     remaining -= cost;
     earlier.push(row);
-    if (byName.get(declaration)?.kind === 'definition') definitions.push(declaration);
+    if (!theorem(declaration) && byName.get(declaration)?.kind === 'definition') definitions.push(declaration);
   }
   for (const declaration of batch.declarations)
-    if (byName.get(declaration)?.kind === 'definition') definitions.push(declaration);
+    if (!theorem(declaration) && byName.get(declaration)?.kind === 'definition') definitions.push(declaration);
   return {
     candidates,
     definitions,
     earlier,
     omitted,
+    ...(batch.final && policy === INFORMALIZATION_MAINLINE_POLICY && outline.proofContext
+      ? { proofPaths: proofPaths(target, byName, batch, accepted) }
+      : {}),
     ...(batch.final && checksApplications(policy) && target.applications ? { applications: target.applications } : {}),
   };
 }

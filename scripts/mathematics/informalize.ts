@@ -20,7 +20,7 @@ import {
   informalizationRequestSchema,
   type InformalizationRequest,
 } from '../../src/math/informalization';
-import { leanSourceSlice } from '../../src/math/informalizationExtraction';
+import { leanSourceIndex } from '../../src/math/informalizationExtraction';
 import { lineEnds } from '../../src/math/informalizationAlignment';
 import { readMathBuildManifest } from '../../src/math/mathBuildManifest';
 import { mathDigest, readMathText } from '../../src/math/mathRuntimeIo';
@@ -190,6 +190,7 @@ function prepare(flags: ReadonlyMap<string, string>, directory: string) {
     statement,
     language,
     writer,
+    autoMainline: flags.get('phase') === 'explain' && !flags.has('explanation-policy'),
     ...(explanationPolicy ? { explanationPolicy } : {}),
     ...(outlinePolicy === 'none' ? {} : { outlinePolicy }),
     ...(flags.has('formalization')
@@ -246,6 +247,7 @@ function inspect(directory: string) {
         index: batch.index,
         status: batch.status,
         rounds: batch.rounds,
+        ...(batch.reused ? { reused: batch.reused } : {}),
         declarations: Array.isArray(batch.declarations) ? batch.declarations.length : 0,
       })),
       sessionCount: Array.isArray(record.sessions) ? record.sessions.length : 0,
@@ -288,8 +290,8 @@ function inspect(directory: string) {
 }
 
 /**
- * The approved explanation as one offline HTML page (Lean on the left, prose on the right). Its line numbers are the
- * root file's, so every explained declaration must be written there; the formalization, when recorded, adds 原题.
+ * Validate each range in its frozen module before projecting it onto a single read-only source pane.
+ * Root first keeps the original-problem links at their original positions.
  */
 function writeReport(directory: string, output: string) {
   const { request, sources, formalization } = readInformalizationRequest(directory),
@@ -302,12 +304,50 @@ function writeReport(directory: string, output: string) {
   const environment = request.environment;
   if (environment !== 'standard' && environment !== 'mathlib')
     throw new Error('informalization_report_environment_unsupported');
-  const proof = sources.at(-1)!;
-  for (const unit of evidence.outline.units) {
-    if (unit.file !== proof.file) throw new Error('informalization_report_multiple_files: ' + unit.name);
-    if (lineEnds(leanSourceSlice(proof.text, unit.range)) !== lineEnds(unit.source))
-      throw new Error('informalization_artifact_changed');
+  const rootSource = sources.at(-1)!;
+  let proof = rootSource.text;
+  const files = new Map(
+    sources.map(source => [
+      source.module,
+      {
+        file: source.file,
+        slice: leanSourceIndex(source.text),
+        offset: 0,
+      },
+    ]),
+  );
+  let nextLine = lineEnds(proof).split('\n').length;
+  for (const source of sources.slice(0, -1)) {
+    const header = '\n-- ' + source.file + '\n';
+    files.get(source.module)!.offset = nextLine + 1;
+    proof += header + source.text;
+    nextLine += 1 + lineEnds(source.text).split('\n').length;
   }
+  const units = evidence.outline.units.map(unit => {
+    const file = files.get(unit.module);
+    if (!file || unit.file !== file.file || lineEnds(file.slice(unit.range)) !== lineEnds(unit.source))
+      throw new Error('informalization_artifact_changed');
+    if (!file.offset) return unit;
+    const shift = (range: typeof unit.range) => ({
+      ...range,
+      line: range.line + file.offset,
+      endLine: range.endLine + file.offset,
+    });
+    const goals = unit.goals && {
+      ...unit.goals,
+      tactics: unit.goals.tactics.map(tactic => ({ ...tactic, range: shift(tactic.range) })),
+    };
+    const localProofs = unit.localProofs && {
+      ...unit.localProofs,
+      blocks: unit.localProofs.blocks.map(block => ({ ...block, range: shift(block.range) })),
+    };
+    return { ...unit, range: shift(unit.range), ...(goals ? { goals } : {}), ...(localProofs ? { localProofs } : {}) };
+  });
+  const document = explanationDocument({ ...evidence, outline: { ...evidence.outline, units } }, proof, formalization);
+  if (sources.length > 1)
+    document.sourceFiles = [...files.values()]
+      .map(({ file, offset }) => ({ file, offset }))
+      .sort((a, b) => a.offset - b.offset);
   const markdown = readMathText(path.join(artifactDirectory, 'proof.md'), 32_000_000);
   const file = writeStaticReport(root, output, {
     page: 'explain',
@@ -315,8 +355,8 @@ function writeReport(directory: string, output: string) {
       schema: 'theorem-os.web-explanation-report.v1',
       title: request.proofId,
       environment,
-      proof: proof.text,
-      document: explanationDocument(evidence, proof.text, formalization),
+      proof,
+      document,
       markdown,
       filename: path.basename(output).replace(/\.html$/u, '.md'),
     },
@@ -335,11 +375,11 @@ function writeReport(directory: string, output: string) {
 }
 
 export async function informalize(argv: string[]): Promise<number> {
-  const flags = parseFlags(argv, ['phase', 'directory', 'output', ...configurationFlags]);
+  const flags = parseFlags(argv, ['phase', 'directory', 'output', 'reuse-from', ...configurationFlags]);
   if (flags.has('help')) {
     console.log(
       'Usage: theorem-os informalize --phase explain|prepare|run|inspect|report --directory DIR [options]\n' +
-        'explain: prepare and run a new proof with the options below. Defaults to mathematical-exposition-v10 with one source auditor and a separate prose-only reader. Resume with run.\n' +
+        'explain: prepare and run a new proof with the options below. Defaults to mathematical-exposition-v10 (v11 above 128 KiB of local sources) with one source auditor and a separate prose-only reader. Resume with run.\n' +
         'prepare (offline): --proof-file FILE --target NAME --build-manifest FILE\n' +
         '  [--project-root DIR] (default: the proof file directory; its local imports are frozen too)\n' +
         '  [--proof-id ID] [--environment mathlib|standard] [--statement-file FILE] (writer vocabulary only; auditors never see it)\n' +
@@ -347,10 +387,11 @@ export async function informalize(argv: string[]): Promise<number> {
         '    the proof must keep its declarations; excludes --statement-file)\n' +
         `  [--alignment ${INFORMALIZATION_ALIGNMENT}|none] (default ${INFORMALIZATION_ALIGNMENT}: phrases paired with Lean, steps checked against goals)\n` +
         '  [--language zh|en] [--model deepseek-flash] [--effort max] [--profile DIR] [--codex FILE] [--harness codex --harness-profile DIR --harness-executable FILE] [--auditors 2] (source reviews, default 1 for exposition v2)\n' +
-        '  [--explanation-policy mathematical-steps-v1|mathematical-steps-v2|mathematical-exposition-v1|mathematical-exposition-v2|mathematical-exposition-v3|mathematical-exposition-v4|mathematical-exposition-v5|mathematical-exposition-v6|mathematical-exposition-v7|mathematical-exposition-v8|mathematical-exposition-v9|mathematical-exposition-v10|none] (prepare default mathematical-steps-v2: connected reasoning in ordinary mathematical notation)\n' +
-        '  [--outline-policy proof-outline-v1|proof-outline-v2|none] (v2 for mathematical-exposition-v2 through v10, v1 otherwise)\n' +
+        '  [--explanation-policy mathematical-steps-v1|mathematical-steps-v2|mathematical-exposition-v1|mathematical-exposition-v2|mathematical-exposition-v3|mathematical-exposition-v4|mathematical-exposition-v5|mathematical-exposition-v6|mathematical-exposition-v7|mathematical-exposition-v8|mathematical-exposition-v9|mathematical-exposition-v10|mathematical-exposition-v11|none] (prepare default mathematical-steps-v2: connected reasoning in ordinary mathematical notation)\n' +
+        '  [--outline-policy proof-outline-v1|proof-outline-v2|none] (v2 for mathematical-exposition-v2 through v11, v1 otherwise)\n' +
         '  [--max-rounds-per-batch 6] [--max-units-per-batch 12] [--max-batch-source-bytes 60000]\n' +
         '  [--max-run-seconds 0] [--max-turn-seconds 0] [--max-compile-seconds 0] [--max-total-tokens 0] (0 = unlimited)\n' +
+        '  [--reuse-from DIR] (explain or run: reuse reviewed sections from a previous approved run after compiling)\n' +
         'run: compile the frozen proof in the pinned environment, extract its declarations, then write and audit the explanation batch by batch.\n' +
         'inspect (offline): read a bounded summary and validate the approved artifact; never starts or resumes a run.\n' +
         'report (offline): --output FILE.html; the approved explanation as one self-contained page (needs bun run build:web).\n' +
@@ -361,9 +402,9 @@ export async function informalize(argv: string[]): Promise<number> {
   }
   const phase = required(flags, 'phase');
   const phases: Record<string, readonly string[]> = {
-    explain: configurationFlags,
+    explain: [...configurationFlags, 'reuse-from'],
     prepare: configurationFlags,
-    run: [],
+    run: ['reuse-from'],
     inspect: [],
     report: ['output'],
   };
@@ -381,6 +422,7 @@ export async function informalize(argv: string[]): Promise<number> {
     report = result;
     if (result.artifact.status === 'invalid') code = 2;
   } else {
+    const reuseFrom = flags.has('reuse-from') ? externalDirectory(required(flags, 'reuse-from')) : undefined;
     if (phase === 'explain') prepare(flags, directory);
     const { request } = readInformalizationRequest(directory);
     const manifest = buildManifest(request.buildManifestRef);
@@ -392,7 +434,7 @@ export async function informalize(argv: string[]): Promise<number> {
     process.once('SIGTERM', interrupt);
     try {
       const { runInformalization } = await import('../../src/solver/informalization');
-      const result = await runInformalization(directory, root, { signal: controller.signal });
+      const result = await runInformalization(directory, root, { signal: controller.signal, reuseFrom });
       report = result;
       if (result.status !== 'approved') code = 2;
     } finally {

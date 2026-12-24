@@ -125,7 +125,7 @@ export function webExplanationEvidence(input: {
       { nonce: NONCE, sources },
     );
   const statement = formalization?.request.statement ?? null;
-  const policy = input.exposition
+  const policy: Pick<InformalizationRequest, 'explanationPolicy'> = input.exposition
     ? {
         explanationPolicy: input.reconstruction ? INFORMALIZATION_RECONSTRUCTION_POLICY : INFORMALIZATION_READER_POLICY,
       }

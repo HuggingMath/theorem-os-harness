@@ -1,17 +1,25 @@
-import { proofArticleGuide, motivationParagraphs, proofParagraphs } from '../../src/math/informalizationReading';
+import { localNotes } from '../../src/math/informalizationLocal';
+import {
+  guidePassages,
+  proofArticleGuide,
+  motivationParagraphs,
+  proofParagraphs,
+} from '../../src/math/informalizationReading';
 import { getLeanTaskEnvironment } from '../../src/math/leanTaskEnvironment';
 import {
   assertInformalizationEvidence,
   hasIndependentReader,
   INFORMALIZATION_ALIGNMENT,
+  INFORMALIZATION_MAINLINE_POLICY,
   informalizationOutputRoute,
   informalizationSectionSummary,
   informalizationStepGoalsOptions,
   type InformalizationEvidence,
+  type InformalizationSection,
 } from '../../src/math/informalization';
 import {
   incidentalLibraryName,
-  leanSourceSlice,
+  leanSourceIndex,
   type InformalizationUnit,
 } from '../../src/math/informalizationExtraction';
 import {
@@ -170,10 +178,11 @@ export function verifyExplanationEvidence(
   )
     throw new Error('explanation_evidence_mismatch');
   // Line numbers on the page come from these ranges, so each quoted source must be the proof's own text there.
+  const sliceAt = leanSourceIndex(binding.proof);
   for (const unit of evidence.outline.units) {
     let slice: string;
     try {
-      slice = leanSourceSlice(binding.proof, unit.range);
+      slice = sliceAt(unit.range);
     } catch {
       throw new Error('explanation_evidence_mismatch');
     }
@@ -210,21 +219,28 @@ export function explanationDocument(
   const readerReviewed = hasIndependentReader(evidence.explanationPolicy) && !!reading;
   const motivation = reading && motivationParagraphs(reading.plan);
   const articleGuide = proofArticleGuide(reading?.plan, reading?.review);
-  const units = [...evidence.outline.units].sort((a, b) => {
-    if (readerReviewed && a !== b) {
-      if (a === target) return -1;
-      if (b === target) return 1;
-    }
-    return a.range.line - b.range.line || a.range.column - b.range.column;
-  });
+  const overview = evidence.batches.at(-1)!.writer.overview!;
+  const guide = guidePassages(overview, reading?.guide);
+  const units = evidence.outline.units
+    .filter(unit => written.has(unit.name))
+    .sort((a, b) => {
+      if (readerReviewed && a !== b) {
+        if (a === target) return -1;
+        if (b === target) return 1;
+      }
+      return a.range.line - b.range.line || a.range.column - b.range.column;
+    });
   const totals = evidence.sessions
+    .filter(session => !evidence.batches[session.batch]?.reused?.complete)
     .map(session => reportedTotalTokens(session.usage))
     .filter((value): value is number => value !== null);
   const auditedGoals = informalizationStepGoalsOptions(evidence.alignment);
   let proofLines = 0,
     explainedLines = 0,
     ambiguousExcerpts = 0;
-  const localTheorems = new Set(units.filter(unit => unit.kind === 'theorem').map(unit => unit.name));
+  const localTheorems = new Set(
+    evidence.outline.units.filter(unit => unit.kind === 'theorem' || unit.isProof).map(unit => unit.name),
+  );
   const sections = units.map(unit => {
     const lemmaDependencies = unit.proofDependencies.filter(name => name !== unit.name && localTheorems.has(name));
     const { section, batch } = written.get(unit.name)!;
@@ -272,6 +288,10 @@ export function explanationDocument(
         return text ? [text] : [];
       });
     const steps = section.proof.map((step, index) => {
+      const details = (step as InformalizationSection['proof'][number]).details?.flatMap(({ kind, text, excerpt }) => {
+        const place = places[index]![excerpt - 1];
+        return place ? [{ kind, text, lines: placedLines(unit, source, [place])[0]! }] : [];
+      });
       // The page shows the current goals; auditors of an older alignment saw other goals for some steps, which they did not check.
       const goals = stepGoals(unit, source, places[index]!),
         audited = stepGoals(unit, source, places[index]!, auditedGoals);
@@ -285,6 +305,7 @@ export function explanationDocument(
           : 0;
       return {
         text: step.text,
+        ...(details?.length ? { details } : {}),
         lines: placedLines(unit, source, places[index]!),
         uses: step.uses.map(name => {
           const found = locateUse(code, name, places[index]!);
@@ -305,7 +326,7 @@ export function explanationDocument(
     });
     const summary = informalizationSectionSummary(section);
     const computed =
-      unit.kind !== 'theorem'
+      unit.kind !== 'theorem' && !unit.isProof
         ? undefined
         : unit.external.some(name => COMPILED.has(name))
           ? ('compiled' as const)
@@ -316,7 +337,7 @@ export function explanationDocument(
       statementRegion(unit),
     ]);
     // A theorem's statement explains its signature and the steps its body; any other declaration is all statement.
-    const split = unit.kind === 'theorem' ? signatureEnd(code) : -1;
+    const split = unit.kind === 'theorem' || unit.isProof ? signatureEnd(code) : -1;
     const signature = split < 0 ? lines : { start: lines.start, end: position(split).line };
     const unexplained: number[] = [];
     if (split >= 0) {
@@ -331,9 +352,29 @@ export function explanationDocument(
         else unexplained.push(line);
       }
     }
+    const notes = localNotes(unit, batch.locals);
+    const localProofs = unit.localProofs && {
+      partial: unit.localProofs.partial,
+      blocks: unit.localProofs.blocks.map((block, index) => {
+        const { kind, parent, status, before, after } = block;
+        const lines = unitLines(block);
+        const item = notes.get(index);
+        return {
+          kind,
+          parent,
+          status,
+          lines,
+          ...(item ? { note: { title: item.title, result: item.result, reason: item.reason, quote: item.quote } } : {}),
+          ...(before.length
+            ? { goals: { before, after, beforeCount: before.length, afterCount: after.length, lines } }
+            : {}),
+        };
+      }),
+    };
     return {
+      ...(localProofs ? { localProofs } : {}),
       name: unit.name,
-      kind: unit.kind,
+      kind: unit.isProof ? ('theorem' as const) : unit.kind,
       target: unit === target,
       title: section.title,
       statement: section.statement,
@@ -376,12 +417,25 @@ export function explanationDocument(
     language: evidence.language,
     toolchain: evidence.toolchain,
     mathlibRevision: evidence.mathlibRevision,
-    overview: evidence.batches.at(-1)!.writer.overview!,
+    overview,
+    ...(guide ? { guide } : {}),
     ...(readerReviewed ? { readerReviewed: true as const } : {}),
     ...(motivation ? { motivationParagraphs: motivation } : {}),
     ...(articleGuide ? { articleGuide } : {}),
     ...proofParagraphs(reading),
     axioms: evidence.outline.axioms,
+    ...(evidence.explanationPolicy === INFORMALIZATION_MAINLINE_POLICY || evidence.sources.length > 1
+      ? {
+          sourceIndex: evidence.outline.units
+            .map(unit => ({
+              name: unit.name,
+              file: unit.file,
+              lines: unitLines(unit),
+              dependencies: [...new Set([...unit.proofDependencies, ...unit.statementDependencies])],
+            }))
+            .sort((a, b) => a.lines.start - b.lines.start),
+        }
+      : {}),
     sections,
     metrics: {
       declarations: evidence.metrics.declarations,

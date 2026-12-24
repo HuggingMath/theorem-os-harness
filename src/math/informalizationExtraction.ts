@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isSimpleLeanName } from './leanSyntax';
+import { localProofsSchema, extractLocalProofs } from './informalizationLocal';
 
 /**
  * Host-side declaration outline of a checked Lean proof (lean-proof-informalization-v1).
@@ -17,7 +18,7 @@ import { isSimpleLeanName } from './leanSyntax';
  */
 
 export const INFORMALIZATION_EXTRACTION_PROTOCOL = 'lean-declaration-outline-v1';
-const limits = { maxUnits: 2000, maxExternal: 4000, maxLibrary: 2000, maxSignature: 800, maxUnitSignature: 16_000 };
+const limits = { maxUnits: 8192, maxExternal: 4000, maxLibrary: 2000, maxSignature: 800, maxUnitSignature: 16_000 };
 
 const leanString = (value: string) => JSON.stringify(value);
 
@@ -28,6 +29,7 @@ export function informalizationExtractionQuery(input: {
   modules: readonly string[];
   target: string;
   recordApplications?: boolean;
+  recordProofs?: boolean;
 }) {
   const { nonce, rootModule, modules, target } = input;
   if (!/^[a-f0-9]{32}$/u.test(nonce)) throw new Error('informalization_extraction_nonce_invalid');
@@ -127,7 +129,11 @@ export function informalizationExtractionQuery(input: {
           'def tosApplications (info : ConstantInfo) (deps : NameSet) : CommandElabM (Array Json) := do',
           '  let .thmInfo thm := info | return #[]',
           '  let env ← getEnv',
-          '  unless deps.toList.any (fun n => match env.find? n with | some (.thmInfo _) => true | _ => false) do return #[]',
+          ...(input.recordProofs
+            ? []
+            : [
+                '  unless deps.toList.any (fun n => match env.find? n with | some (.thmInfo _) => true | _ => false) do return #[]',
+              ]),
           '  let rows ← IO.mkRef (#[] : Array Json)',
           '  let visits ← IO.mkRef 0',
           '  try',
@@ -138,8 +144,13 @@ export function informalizationExtractionQuery(input: {
           '        unless e.isApp do return true',
           '        let .const name _ := e.getAppFn | return true',
           '        unless deps.contains name do return true',
-          '        let some (.thmInfo _) := env.find? name | return true',
           '        try',
+          ...(input.recordProofs
+            ? [
+                '          let some dep := env.find? name | return true',
+                '          unless ← isProp dep.type do return true',
+              ]
+            : ['          let some (.thmInfo _) := env.find? name | return true']),
           '          let result ← inferType e',
           '          if result.isForall then return true',
           '          let mut premises : Array String := #[]',
@@ -213,7 +224,9 @@ export function informalizationExtractionQuery(input: {
     ...(input.recordApplications
       ? ['    let applications ← if unit == target then tosApplications info proofDeps else pure #[]']
       : []),
+    ...(input.recordProofs ? ['    let isProof ← liftTermElabM <| Meta.isProp info.type'] : []),
     '    records := records.push <| Json.mkObj [',
+    ...(input.recordProofs ? ['      ("isProof", toJson isProof),'] : []),
     '      ("name", toJson unit.toString), ("displayName", toJson (privateToUserName unit).toString),',
     '      ("kind", toJson (tosKind env unit info)), ("module", toJson (module.map Name.toString)),',
     '      ("range", Json.mkObj [("line", toJson range.pos.line), ("column", toJson range.pos.column),',
@@ -271,7 +284,15 @@ const GOAL_WRAPPERS = [
  * tactic as written. The header is processed as the frontend processes it. The command exits after writing, because
  * the nested import registers linters and environment extensions that the query's own environment lacks.
  */
-export function informalizationGoalsQuery(input: { nonce: string; module: string; file: string; index: number }) {
+export function informalizationGoalsQuery(input: {
+  nonce: string;
+  module: string;
+  file: string;
+  index: number;
+  ranges?: InformalizationUnit['range'][];
+  /** Include the focused goal of each tactic sequence before the host trims the goal table. */
+  localProofs?: boolean;
+}) {
   const { nonce, module, file, index } = input;
   if (!/^[a-f0-9]{32}$/u.test(nonce)) throw new Error('informalization_extraction_nonce_invalid');
   if (
@@ -283,6 +304,10 @@ export function informalizationGoalsQuery(input: { nonce: string; module: string
   )
     throw new Error('informalization_extraction_name_invalid');
   const output = `.lake/informalization-goals-${nonce}-${index}.json`;
+  const intervals = input.ranges?.map(item => {
+    const { line, endLine } = range.parse(item);
+    return '(' + line + ', ' + endLine + ')';
+  });
   const query = [
     'import Lean',
     '',
@@ -305,7 +330,13 @@ export function informalizationGoalsQuery(input: { nonce: string; module: string
     'def tosTactics (trees : Array InfoTree) : Array (ContextInfo × TacticInfo) :=',
     '  trees.foldl (init := #[]) fun acc tree => tree.foldInfo (init := acc) fun ci info acc =>',
     '    match info with',
-    '    | .ofTacticInfo ti => if ti.stx.isAtom || tosWrappers.contains ti.stx.getKind then acc else acc.push (ci, ti)',
+    ...(input.localProofs
+      ? [
+          '    | .ofTacticInfo ti => if ti.stx.getKind == `Lean.Parser.Tactic.tacticSeq then acc.push (ci, ti) else if ti.stx.isAtom || tosWrappers.contains ti.stx.getKind then acc else acc.push (ci, ti)',
+        ]
+      : [
+          '    | .ofTacticInfo ti => if ti.stx.isAtom || tosWrappers.contains ti.stx.getKind then acc else acc.push (ci, ti)',
+        ]),
     '    | _ => acc',
     '',
     'def tosRun (nonce module file output : String) : IO Unit := do',
@@ -327,18 +358,21 @@ export function informalizationGoalsQuery(input: { nonce: string; module: string
     '    let mut records : Array Json := #[]',
     '    let mut size := 0',
     '    let mut truncated := false',
+    ...(intervals ? ['    let windows : Array (Nat × Nat) := #[' + intervals.join(', ') + ']'] : []),
     '    for (ci, ti) in tosTactics state.commandState.infoState.trees.toArray do',
     '      let some start := ti.stx.getPos? (canonicalOnly := true) | continue',
     '      let some stop := ti.stx.getTailPos? (canonicalOnly := true) | continue',
+    '      let p := inputCtx.fileMap.toPosition start',
+    ...(intervals ? ['      unless windows.any (fun w => w.1 ≤ p.line && p.line ≤ w.2) do continue'] : []),
     `      if records.size ≥ ${goalLimits.maxRecords} || size > ${goalLimits.maxFileText} then`,
     '        truncated := true',
     '        break',
     '      let before ← tosGoals ci ti.mctxBefore ti.goalsBefore',
     '      let after ← tosGoals ci ti.mctxAfter ti.goalsAfter',
     '      size := size + before.foldl (· + ·.length) 0 + after.foldl (· + ·.length) 0',
-    '      let p := inputCtx.fileMap.toPosition start',
     '      let q := inputCtx.fileMap.toPosition stop',
     '      records := records.push <| Json.mkObj [',
+    ...(input.localProofs ? ['        ("sequence", toJson (ti.stx.getKind == `Lean.Parser.Tactic.tacticSeq)),'] : []),
     '        ("range", Json.mkObj [("line", toJson p.line), ("column", toJson p.column),',
     '          ("endLine", toJson q.line), ("endColumn", toJson q.column)]),',
     '        ("before", toJson before), ("beforeCount", toJson ti.goalsBefore.length),',
@@ -400,6 +434,7 @@ const reportSchema = z
             name,
             displayName: name,
             kind: informalizationUnitKindSchema,
+            isProof: z.boolean().optional(),
             module: name,
             range,
             signature: z.string().min(1).max(64_000),
@@ -443,6 +478,7 @@ const goalsReportSchema = z
         z
           .object({
             range,
+            sequence: z.boolean().optional(),
             before: z.array(goalText).max(goalLimits.maxGoals),
             beforeCount: z.number().int().nonnegative(),
             after: z.array(goalText).max(goalLimits.maxGoals),
@@ -483,6 +519,8 @@ const unitSchema = z
     name,
     leanName: name,
     kind: informalizationUnitKindSchema,
+    /** A proof can also be written with def. Lean decides whether its type is a proposition. */
+    isProof: z.boolean().optional(),
     module: name,
     file: name,
     range,
@@ -495,8 +533,19 @@ const unitSchema = z
     externalTruncated: z.boolean(),
     /** Present when the goals query covered this unit's file; absent in outlines made before it existed. */
     goals: unitGoalsSchema.optional(),
+    localProofs: localProofsSchema.optional(),
   })
   .strict();
+const proofContextSchema = z.enum(['paths-v1', 'paths-v2', 'paths-v3', 'paths-v4', 'paths-v5', 'paths-v6', 'paths-v7']);
+type ProofContext = z.infer<typeof proofContextSchema>;
+
+/** Each new path selection protocol inherits the reading checks of its predecessors. */
+export function proofContextAtLeast(version: ProofContext | undefined, since: ProofContext) {
+  return (
+    version !== undefined && proofContextSchema.options.indexOf(version) >= proofContextSchema.options.indexOf(since)
+  );
+}
+
 export const informalizationOutlineSchema = z
   .object({
     schema: z.literal('theorem-os.informalization-outline.v1'),
@@ -508,6 +557,8 @@ export const informalizationOutlineSchema = z
     units: z.array(unitSchema).min(1),
     library: reportSchema.shape.library,
     libraryTruncated: z.boolean(),
+    /** Selects the context bound into planning and review digests. Older outlines replay without paths. */
+    proofContext: proofContextSchema.optional(),
     /** Advisory goal states; a failed goals query never fails the extraction. */
     goalStates: z
       .object({
@@ -543,14 +594,21 @@ function rangeLines(lines: readonly string[][], value: z.infer<typeof range>) {
   return { first, last };
 }
 export function leanSourceSlice(text: string, value: z.infer<typeof range>): string {
-  const lines = sourceLines(text),
-    { first, last } = rangeLines(lines, value);
-  if (value.line === value.endLine) return first.slice(value.column, value.endColumn).join('');
-  return [
-    first.slice(value.column).join(''),
-    ...lines.slice(value.line, value.endLine - 1).map(line => line.join('')),
-    last.slice(0, value.endColumn).join(''),
-  ].join('\n');
+  return leanSourceIndex(text)(value);
+}
+
+/** Split each frozen module once, preserving Lean's codepoint columns even on CRLF input. */
+export function leanSourceIndex(text: string) {
+  const lines = sourceLines(text);
+  return (value: z.infer<typeof range>): string => {
+    const { first, last } = rangeLines(lines, value);
+    if (value.line === value.endLine) return first.slice(value.column, value.endColumn).join('');
+    return [
+      first.slice(value.column).join(''),
+      ...lines.slice(value.line, value.endLine - 1).map(line => line.join('')),
+      last.slice(0, value.endColumn).join(''),
+    ].join('\n');
+  };
 }
 
 /**
@@ -570,14 +628,21 @@ export function informalizationOutline(
   if (assumed.length)
     throw new Error('informalization_proof_assumes_axiom: ' + assumed.map(unit => unit.displayName).join(', '));
   const display = new Map<string, string>();
+  const displayNames = new Set<string>();
   for (const unit of parsed.units) {
-    if (display.has(unit.name) || [...display.values()].includes(unit.displayName))
+    if (display.has(unit.name) || displayNames.has(unit.displayName))
       throw new Error('informalization_declaration_name_ambiguous: ' + unit.displayName);
+    displayNames.add(unit.displayName);
     display.set(unit.name, unit.displayName);
   }
   const target = parsed.units.find(unit => unit.name === input.target);
   if (!target || target.kind !== 'theorem') throw new Error('informalization_extraction_report_invalid');
-  const sources = new Map(input.sources.map((source, index) => [source.module, { ...source, index }]));
+  const sources = new Map(
+    input.sources.map((source, index) => [
+      source.module,
+      { file: source.file, index, slice: leanSourceIndex(source.text) },
+    ]),
+  );
   const rename = (names: readonly string[]) =>
     names
       .map(item => {
@@ -589,12 +654,13 @@ export function informalizationOutline(
   const units: InformalizationUnit[] = parsed.units.map(unit => {
     const source = sources.get(unit.module);
     if (!source) throw new Error('informalization_declaration_outside_sources: ' + unit.displayName);
-    const text = leanSourceSlice(source.text, unit.range);
+    const text = source.slice(unit.range);
     if (!text.trim()) throw new Error('informalization_declaration_range_invalid');
     return {
       name: unit.displayName,
       leanName: unit.name,
       kind: unit.kind,
+      ...(unit.isProof !== undefined ? { isProof: unit.isProof } : {}),
       module: unit.module,
       file: source.file,
       range: unit.range,
@@ -608,7 +674,7 @@ export function informalizationOutline(
               if (
                 unit !== target ||
                 !unit.proofDependencies.includes(row.declaration) ||
-                !parsed.units.some(dep => dep.name === row.declaration && dep.kind === 'theorem')
+                !parsed.units.some(dep => dep.name === row.declaration && (dep.kind === 'theorem' || dep.isProof))
               )
                 throw new Error('informalization_extraction_report_invalid');
               return { ...row, declaration: display.get(row.declaration)! };
@@ -631,11 +697,29 @@ export function informalizationOutline(
   );
   const dependents = new Map<string, string[]>();
   for (const [unit, items] of dependencies)
-    for (const item of items) dependents.set(item, [...(dependents.get(item) ?? []), unit]);
+    for (const item of items) {
+      const users = dependents.get(item);
+      if (users) users.push(unit);
+      else dependents.set(item, [unit]);
+    }
   const pending = new Map([...dependencies].map(([unit, items]) => [unit, items.size]));
   const placed = new Set<string>(),
     ordered: InformalizationUnit[] = [];
-  const ready = units.filter(unit => pending.get(unit.name) === 0);
+  // Keep the earliest ready declaration at the end, preserving insertion order on equal positions.
+  const ready = units
+    .filter(unit => pending.get(unit.name) === 0)
+    .sort(compare)
+    .reverse();
+  const enqueue = (unit: InformalizationUnit) => {
+    let low = 0,
+      high = ready.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (compare(ready[mid]!, unit) > 0) low = mid + 1;
+      else high = mid;
+    }
+    ready.splice(low, 0, unit);
+  };
   let cyclic = false;
   while (ordered.length < units.length) {
     if (!ready.length) {
@@ -643,15 +727,14 @@ export function informalizationOutline(
       const open = units.filter(unit => !placed.has(unit.name)).toSorted(compare);
       ready.push(open.find(unit => unit.name !== target.displayName) ?? open[0]!);
     }
-    ready.sort(compare);
-    const next = ready.shift()!;
+    const next = ready.pop()!;
     if (placed.has(next.name)) continue;
     placed.add(next.name);
     ordered.push(next);
     for (const item of dependents.get(next.name) ?? []) {
       const count = pending.get(item)! - 1;
       pending.set(item, count);
-      if (count <= 0 && !placed.has(item)) ready.push(byName.get(item)!);
+      if (count <= 0 && !placed.has(item)) enqueue(byName.get(item)!);
     }
   }
   const targetUnit = byName.get(target.displayName)!;
@@ -737,10 +820,17 @@ export type InformalizationGoalsResult = { module: string; report: unknown } | {
 export function attachInformalizationGoals(
   outline: InformalizationOutline,
   results: readonly InformalizationGoalsResult[],
-  input: { nonce: string; sources: readonly { module: string; text: string }[]; compactGoals?: boolean },
+  input: {
+    nonce: string;
+    sources: readonly { module: string; text: string }[];
+    compactGoals?: boolean;
+    selected?: ReadonlySet<string>;
+    localProofs?: ReadonlySet<string>;
+  },
 ): InformalizationOutline {
   const failures: string[] = [],
     tactics = new Map<string, Map<InformalizationUnit, z.infer<typeof unitGoalsSchema>['tactics']>>();
+  const sequences = new Map<InformalizationUnit, UnitGoals['tactics']>();
   const stopped = new Set<string>();
   for (const source of input.sources) {
     const result = results.find(item => item.module === source.module);
@@ -763,7 +853,9 @@ export function attachInformalizationGoals(
       continue;
     }
     const lines = sourceLines(source.text),
-      units = outline.units.filter(unit => unit.module === source.module);
+      units = outline.units.filter(
+        unit => unit.module === source.module && (!input.selected || input.selected.has(unit.name)),
+      );
     const assigned = new Map(units.map(unit => [unit, [] as z.infer<typeof unitGoalsSchema>['tactics']]));
     try {
       for (const record of report.tactics) {
@@ -784,7 +876,10 @@ export function attachInformalizationGoals(
         const text = [...line.join('').trim()];
         const tactic =
           text.length > goalLimits.maxTactic ? text.slice(0, goalLimits.maxTactic).join('') + ' …' : text.join('');
-        assigned.get(owner)!.push({
+        if (record.sequence && !input.localProofs?.has(owner.name)) continue;
+        if (record.sequence && !sequences.has(owner)) sequences.set(owner, []);
+        const destination = record.sequence ? sequences.get(owner)! : assigned.get(owner)!;
+        destination.push({
           range: record.range,
           tactic,
           before: record.before,
@@ -804,12 +899,32 @@ export function attachInformalizationGoals(
   if (!tactics.size)
     return {
       ...outline,
+      ...(input.localProofs?.size
+        ? {
+            units: outline.units.map(unit =>
+              input.localProofs!.has(unit.name) ? { ...unit, localProofs: { partial: true, blocks: [] } } : unit,
+            ),
+          }
+        : {}),
       goalStates: { protocol: INFORMALIZATION_GOALS_PROTOCOL, status: 'unavailable', reason: reason() },
     };
-  let truncated = failures.length > 0 || stopped.size > 0;
+  let truncated =
+    failures.length > 0 ||
+    stopped.size > 0 ||
+    (input.selected !== undefined && input.selected.size < outline.units.length);
   const units = outline.units.map(unit => {
     const records = tactics.get(unit.module)?.get(unit);
-    if (!records) return unit;
+    const local = input.localProofs?.has(unit.name)
+      ? {
+          localProofs: extractLocalProofs(
+            unit,
+            records ?? [],
+            records ? (sequences.get(unit) ?? []) : [],
+            !records || stopped.has(unit.module),
+          ),
+        }
+      : {};
+    if (!records) return { ...unit, ...local };
     const sorted = records.toSorted(
       (a, b) =>
         rangeOrder(a.range, b.range) || b.range.endLine - a.range.endLine || b.range.endColumn - a.range.endColumn,
@@ -817,7 +932,7 @@ export function attachInformalizationGoals(
     if (input.compactGoals) {
       const goals = budgetCompactGoals(sorted, stopped.has(unit.module));
       truncated ||= goals.truncated;
-      return { ...unit, goals };
+      return { ...unit, ...local, goals };
     }
     // Legacy policies keep outer tactics first, once per range.
     const ordered = sorted.filter(
@@ -841,7 +956,7 @@ export function attachInformalizationGoals(
     }
     const cut = keep.size < ordered.length || stopped.has(unit.module);
     truncated ||= cut;
-    return { ...unit, goals: { truncated: cut, tactics: ordered.filter((_, index) => keep.has(index)) } };
+    return { ...unit, ...local, goals: { truncated: cut, tactics: ordered.filter((_, index) => keep.has(index)) } };
   });
   return {
     ...outline,

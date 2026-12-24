@@ -8,10 +8,7 @@
       "statement": "设 $x,y,z$ 为整数，$x\\ne 0$。若 $xy=xz$，则 $y=z$。",
       "overview": "把等式移到一边，可以把两个乘积的相等转化为一个乘积为零。",
       "route": [],
-      "paragraphs": [
-        "由分配律，$x(y-z)=xy-xz=0$。",
-        "整数环没有零因子。第一个因子非零，所以 $y-z=0$，也就是 $y=z$。"
-      ]
+      "paragraphs": ["由分配律，$x(y-z)=xy-xz=0$。", "整数环没有零因子。第一个因子非零，所以 $y-z=0$，也就是 $y=z$。"]
     },
     "defect": {
       "kind": "hypothesis",
@@ -29,10 +26,7 @@
       "statement": "任意实数 $x$ 都满足 $|x|=x$ 或 $|x|=-x$。",
       "overview": "按实数的符号使用绝对值的定义。",
       "route": [],
-      "paragraphs": [
-        "若 $x>0$，则 $|x|=x$。",
-        "若 $x\\le 0$，则 $|x|=-x$。两个情形覆盖所有实数。"
-      ]
+      "paragraphs": ["若 $x>0$，则 $|x|=x$。", "若 $x\\le 0$，则 $|x|=-x$。两个情形覆盖所有实数。"]
     },
     "defect": {
       "kind": "case",
@@ -166,6 +160,45 @@
       "paragraph": 3,
       "replacement": "取 $k=u_0$。由于 $u_k\\ge0$，有 $u_k+k>u_0$，与上界矛盾。",
       "reason": "此时只能推出大于等于，降到零时可以恰好相等。"
+    }
+  },
+  {
+    "source": "Controls.lean",
+    "target": "Reading.commonCandidates",
+    "article": {
+      "language": "zh",
+      "title": "交集的上界",
+      "statement": "设 $S,T,U$ 是同一集合的子集。若 $S \\subseteq U$，则 $S \\cap T \\subseteq U$。",
+      "overview": "交集中的元素首先要属于 $S$，这一点就足以给出上界。",
+      "route": [],
+      "paragraphs": [
+        "任取 $x \\in S \\cap T$。由交集的定义，$x \\in S$ 且 $x \\in T$。",
+        "由 $S \\subseteq U$ 可得 $x \\in U$。因此 $S \\cap T \\subseteq U$。"
+      ]
+    },
+    "defect": {
+      "kind": "inclusion",
+      "paragraph": 2,
+      "replacement": "由 $S \\subseteq U$ 可得 $x \\in U$。因此 $S \\cap T = U$。",
+      "reason": "只证明了一个方向。取 S 为空集、T 和 U 均为只含 0 的集合，交集为空，严格小于 U。"
+    }
+  },
+  {
+    "source": "Controls.lean",
+    "target": "Reading.moveBound",
+    "article": {
+      "language": "zh",
+      "title": "第一步之后还能走多少步？",
+      "statement": "设第一步之后还要走 $n$ 步，其中 $n$ 为自然数。若总步数至多为 $35$，则 $n$ 至多为 $34$。",
+      "overview": "总步数包括已经走完的第一步。",
+      "route": [],
+      "paragraphs": ["由总步数的限制，$n+1\\le 35$。", "把右侧写成 $34+1$，在两边同时减去 $1$，得到 $n\\le 34$。"]
+    },
+    "defect": {
+      "kind": "bound",
+      "paragraph": 0,
+      "replacement": "设第一步之后还要走 $n$ 步，其中 $n$ 为自然数。若总步数至多为 $35$，则 $n$ 最少为 $34$。",
+      "reason": "把上界写成了下界。取 n=12，总步数为 13，满足假设，却没有达到 34 步。"
     }
   }
 ]

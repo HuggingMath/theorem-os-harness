@@ -140,6 +140,8 @@ it('blindly evaluates a checked artifact without treating prior approval as a qu
     ],
   });
   const artifact = writeInformalizationArtifact(dir, evidence);
+  expect(() => prepareReadingStudy({ directory, artifact, layer: 'brief' })).toThrow('reading_brief_unavailable');
+  expect(() => prepareReadingStudy({ directory, artifact, layer: 'lemmas' })).toThrow('reading_no_explained_lemmas');
   const { packets } = prepareReadingStudy({ directory, artifact });
   expect(packets).toHaveLength(1);
   const packet = readReadingPacket(packets[0]);
@@ -160,6 +162,53 @@ it('blindly evaluates a checked artifact without treating prior approval as a qu
   expect(() => prepareReadingStudy({ directory: directory + '-changed', artifact })).toThrow(
     'informalization_artifact_changed',
   );
+});
+
+it('isolates the proof stages, body and directly used lemmas from the same verified artifact', () => {
+  const { dir, directory } = setup();
+  const lemma = 'theorem identity : 1 = 1 := rfl';
+  const target = 'theorem result : 1 = 1 := identity';
+  const artifact = writeInformalizationArtifact(
+    dir,
+    webExplanationEvidence({
+      proof: lemma + '\n' + target,
+      target: 'result',
+      language: 'en',
+      layered: true,
+      units: [
+        { kind: 'theorem', name: 'identity', snippet: lemma, texts: ['Reflexivity gives the equality.'] },
+        { kind: 'theorem', name: 'result', snippet: target, uses: ['identity'], texts: ['Invoke the identity.'] },
+      ],
+    }),
+  );
+  const expected = {
+    brief: ['Apply the lemma · The identity follows. · Its hypotheses hold.'],
+    main: ['Invoke the identity.'],
+    lemmas: ['Reflexivity gives the equality.'],
+  };
+  for (const [layer, paragraphs] of Object.entries(expected)) {
+    const path = directory + '-' + layer;
+    const { packets } = prepareReadingStudy({ directory: path, artifact, layer });
+    const packet = readReadingPacket(packets[0]!);
+    expect(packet.items).toHaveLength(1);
+    expect(packet.items[0]).toMatchObject({
+      readingLayer: layer,
+      paragraphs,
+      overview: layer === 'brief' ? 'Combine the lemmas.' : '',
+      route: [],
+    });
+    expect(JSON.stringify(packet)).not.toMatch(/requestDigest|:=|preset-only|reading-key/);
+    const answers = reviewFile(path, 'A', item => reply(item));
+    expect(scoreReadingStudy(path, [answers])).toMatchObject({
+      missing: 0,
+      focus: {
+        layer,
+        target: 'result',
+        entries: [{ target: layer === 'lemmas' ? 'identity' : 'result', review: { gaps: [] } }],
+      },
+    });
+  }
+  expect(() => prepareReadingStudy({ directory, artifact, compare: artifact, layer: 'main' })).toThrow('--layer');
 });
 
 it('keeps authored pairs marked as drafts in the private report only', () => {
@@ -264,14 +313,14 @@ it('separates permissive and overcritical replays on the shipped set and reports
     );
   expect(run(false)).toMatchObject({
     missing: 0,
-    total: 16,
-    controls: { clean: 8, missed: 8, pairedSuccesses: 0 },
-    ratings: { references: { correctness: [0, 0, 8] }, mutations: { completeness: [0, 8, 0] } },
+    total: 20,
+    controls: { clean: 10, missed: 10, pairedSuccesses: 0 },
+    ratings: { references: { correctness: [0, 0, 10] }, mutations: { completeness: [0, 10, 0] } },
   });
   expect(run(true)).toMatchObject({
     missing: 0,
-    total: 16,
-    controls: { falseAlarms: 8, localized: 8, precise: 0, pairedSuccesses: 0 },
+    total: 20,
+    controls: { falseAlarms: 10, localized: 10, precise: 0, pairedSuccesses: 0 },
   });
 });
 

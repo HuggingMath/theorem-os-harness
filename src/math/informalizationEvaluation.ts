@@ -4,6 +4,8 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   bindReadingArticle,
+  guideInput,
+  proofArticleGuide,
   readingInput,
   readingErrors,
   readingReviewSchema,
@@ -16,6 +18,7 @@ import { assertMathCanonicalPath, repositoryRelativePath } from './paths';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u);
 const text = z.string().refine(value => !!value.trim());
+const layerSchema = z.enum(['brief', 'main', 'lemmas']);
 const articleSchema = z
   .object({
     language: z.enum(['zh', 'en']),
@@ -38,7 +41,13 @@ const packetSchema = z
     schema: z.literal('theorem-os.reading-packet.v1'),
     studyDigest: digest,
     items: z
-      .array(articleSchema.extend({ schema: z.literal('theorem-os.informalization-reader.v1'), inputDigest: digest }))
+      .array(
+        articleSchema.extend({
+          schema: z.literal('theorem-os.informalization-reader.v1'),
+          inputDigest: digest,
+          readingLayer: layerSchema.optional(),
+        }),
+      )
       .min(1),
     packetDigest: digest,
   })
@@ -136,6 +145,47 @@ function studyDraft(article: z.infer<typeof articleSchema>, target: string, sour
   };
 }
 
+function studyLayer(directory: string, layer: z.infer<typeof layerSchema>) {
+  const evidence = readInformalizationArtifact(directory);
+  const final = evidence.batches.at(-1)!;
+  const main = final.writer.sections.at(-1)!;
+  const sections = evidence.batches.flatMap(batch => batch.writer.sections);
+  const { target, language, requestDigest } = evidence;
+  const select = () => {
+    if (layer !== 'lemmas') return [main];
+    const guide = proofArticleGuide(final.reading?.plan);
+    const direct = new Set(evidence.outline.units.at(-1)!.proofDependencies);
+    const names = new Set(guide ? guide.lemmas.map(item => item.declaration) : main.proof.flatMap(step => step.uses));
+    const lemmas = sections.filter(
+      section =>
+        section !== main && section.proof.length && direct.has(section.declaration) && names.has(section.declaration),
+    );
+    if (!lemmas.length) throw new Error('reading_no_explained_lemmas');
+    return lemmas;
+  };
+  const selected = select();
+  const items = selected.map(section => {
+    if (layer === 'brief')
+      return guideInput(language, section, final.writer.overview!, informalizationOutputRoute(final.writer));
+    return bindReadingArticle({
+      language,
+      readingLayer: layer,
+      title: section.title,
+      statement: section.statement,
+      overview: '',
+      route: [],
+      paragraphs: section.proof.map(step => step.text),
+    });
+  });
+  const entries = selected.map(({ declaration }, i) => ({
+    target: declaration,
+    requestDigest,
+    inputDigest: items[i]!.inputDigest,
+    policy: evidence.explanationPolicy ?? null,
+  }));
+  return { items, key: { layer, target, entries } };
+}
+
 function studyArticle(directory: string, proofOnly: boolean) {
   const evidence = readInformalizationArtifact(directory);
   const writer = evidence.batches.at(-1)!.writer;
@@ -170,22 +220,27 @@ export function prepareReadingStudy({
   input,
   artifact,
   compare,
+  layer,
 }: {
   directory: string;
   input?: string;
   artifact?: string;
   compare?: string;
+  layer?: string;
 }) {
   directory = path.resolve(directory);
   assertMathCanonicalPath(directory);
   if (fs.existsSync(directory)) throw new Error('reading_directory_exists');
   if (Boolean(input) === Boolean(artifact)) throw new Error('Provide either --input or --artifact.');
   if (compare && !artifact) throw new Error('--compare requires --artifact.');
+  if (layer !== undefined && (!artifact || compare)) throw new Error('--layer requires a single --artifact.');
+  const focused = artifact && layer !== undefined ? studyLayer(artifact, layerSchema.parse(layer)) : undefined;
   const data = input ? json(input) : undefined;
   const drafts = input && !Array.isArray(data) ? draftPair.parse(data) : undefined;
   const pairs = input && !drafts ? prepareControls(input, data) : [];
   const sheets: ReadingInput[][] = input || compare ? [[], []] : [[]];
-  const article = artifact ? studyArticle(artifact, !!compare) : undefined;
+  if (focused) sheets[0].push(...focused.items);
+  const article = artifact && !focused ? studyArticle(artifact, !!compare) : undefined;
   type Variant = ReturnType<typeof studyDraft> | ReturnType<typeof studyArticle>;
   let baseline: Variant | undefined = article;
   let candidate: Variant | undefined = compare ? studyArticle(compare, true) : undefined;
@@ -204,6 +259,7 @@ export function prepareReadingStudy({
     schema: 'theorem-os.reading-key.v1',
     nonce: randomUUID(),
     controls: pairs.map(pair => pair.key),
+    ...(focused ? { focus: focused.key } : {}),
     ...(baseline && candidate
       ? { comparison: { baseline: baseline.key, candidate: candidate.key, proofDigest: baseline.identity } }
       : article
@@ -242,6 +298,10 @@ const keySchema = z
     nonce: z.string().uuid(),
     forms: z.array(z.array(digest)).min(1).max(2),
     article: articleKey.optional(),
+    focus: z
+      .object({ layer: layerSchema, target: text, entries: z.array(articleKey).min(1) })
+      .strict()
+      .optional(),
     comparison: z.object({ baseline: pairedKey, candidate: pairedKey, proofDigest: digest }).strict().optional(),
     controls: z.array(
       z
@@ -377,6 +437,7 @@ export function scoreReadingStudy(directory: string, files: string[]) {
           },
         }
       : {}),
+    ...(study.focus ? { focus: { ...study.focus, entries: study.focus.entries.map(comparisonEntry) } } : {}),
     ...(study.article ? { article: { ...study.article, review: answers.get(study.article.inputDigest) ?? null } } : {}),
   };
 }

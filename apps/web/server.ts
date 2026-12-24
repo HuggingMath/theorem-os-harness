@@ -43,6 +43,7 @@ import {
   type WebExplanationOverview,
   type WebProofReading,
   proofReadingId,
+  proofReadingMaxBytes,
   type WebProvider,
   type WebRun,
   type WebRunInput,
@@ -98,6 +99,7 @@ import {
 } from './explain';
 import { explanationMarkdownFilename, verifyExplanationEvidence } from './explanation';
 import { explanationKey, WebExplanations } from './explanations';
+import { citedAnswer, explanationQuestion } from './explanationQuestions';
 import { WebFormalizations } from './formalizations';
 import {
   webFormalizationDefaults,
@@ -246,6 +248,12 @@ const explainSchema = z
       .default(''),
   })
   .strict();
+const proofQuestionSchema = explainSchema.pick({ apiKey: true, question: true }).extend({
+  explanationId: z.string().uuid(),
+  section: z.number().int().nonnegative(),
+  step: z.number().int().nonnegative(),
+  turns: z.array(explainSchema.shape.turns.removeDefault().element).max(3).default([]),
+});
 const precheckSchema = z
   .object({
     project: projectSchema.optional(),
@@ -281,8 +289,8 @@ const proofReadingSchema = explanationSchema.extend({
   proof: z
     .string()
     .min(1)
-    .max(webLimits.maxSourceBytes)
-    .refine(value => Buffer.byteLength(value) <= webLimits.maxSourceBytes && !value.includes('\0')),
+    .max(proofReadingMaxBytes)
+    .refine(value => Buffer.byteLength(value) <= proofReadingMaxBytes && !value.includes('\0')),
   environment: z.enum(['standard', 'mathlib']),
 });
 const formalizationSchema = z
@@ -1511,7 +1519,7 @@ export function createWebService(
         };
         const readBody = async () => {
           let maxBytes: number | undefined;
-          if (url.pathname === '/api/proof-readings') maxBytes = webLimits.maxSourceBytes * 6 + 16_384;
+          if (url.pathname === '/api/proof-readings') maxBytes = proofReadingMaxBytes * 6 + 16_384;
           if (url.pathname === '/api/precheck') maxBytes = 2 * projectLimits.bytes + 1024 * 1024;
           if (request.method === 'PUT' && url.pathname === '/api/research/profile') maxBytes = 512 * 1024;
           const body = await readJson(request, maxBytes);
@@ -1844,7 +1852,7 @@ export function createWebService(
         const newWork =
           request.method === 'POST' &&
           (['/api/runs', '/api/formalizations', '/api/precheck', '/api/proof-readings'].includes(url.pathname) ||
-            /^\/api\/runs\/[^/]+\/(?:explain|explanations|paper|recap|resume)$/u.test(url.pathname) ||
+            /^\/api\/runs\/[^/]+\/(?:explain|explanations(?:\/ask)?|paper|recap|resume)$/u.test(url.pathname) ||
             /^\/api\/formalizations\/[^/]+\/research$/u.test(url.pathname));
         // Body reads and readiness checks yield. Recheck admission immediately before dispatch so a pending
         // submission cannot start work after logout, suspension, account deletion or maintenance activation.
@@ -2544,6 +2552,41 @@ export function createWebService(
           if (!language.success || !targets.some(item => item.name === target))
             throw new HttpError(400, '请检查讲解的目标定理与语言。');
           const lang = language.data as WebExplanationLanguage;
+          if (match[2] === 'explanations/ask' && request.method === 'POST') {
+            const gone = new AbortController();
+            response.once('close', () => {
+              if (!response.writableFinished) gone.abort();
+            });
+            const parsed = proofQuestionSchema.safeParse(await readBody());
+            if (!parsed.success) throw new HttpError(400, '请检查段落、问题与 API Key。');
+            const generation = explanationGeneration(session, run, isSample);
+            if (!generation.available) throw new HttpError(409, '这份讲解暂时无法在线提问。');
+            const provider = providersFor(session).find(item => item.id === run.providerId)!;
+            const apiKey = parsed.data.apiKey || heldKey(session, provider);
+            if (!apiKey) throw new HttpError(400, '请填写 API Key。');
+            const explanation = explanations.read(owner, run, target, lang);
+            if (!explanation?.document || explanation.id !== parsed.data.explanationId)
+              throw new HttpError(409, '原讲解已更新或无法核验，请刷新页面。');
+            admitWork();
+            try {
+              const { sources, call } = explanationQuestion(explanation.document, proof, parsed.data);
+              const reply = await explainer.ask(
+                owner,
+                { ...call, baseUrl: provider.baseUrl, apiKey, model: generation.model },
+                gone.signal,
+                run.title,
+              );
+              requireSession();
+              if (explanations.get(owner, run.id, target, lang)?.id !== explanation.id)
+                throw new HttpError(409, '原讲解已更新，请刷新页面。');
+              json(response, 200, citedAnswer(reply, sources));
+            } catch (error) {
+              if (gone.signal.aborted) return;
+              if (error instanceof WebExplainError) throw new HttpError(error.status, error.message);
+              throw error;
+            }
+            return;
+          }
           if (match[2] === 'explanations/item' && request.method === 'GET') {
             const explanation = isSample ? undefined : explanations.read(owner, run, target, lang);
             if (!explanation) throw new HttpError(404, '这份讲解还没有生成。');

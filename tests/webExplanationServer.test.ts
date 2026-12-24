@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWebService } from '../apps/web/server';
 import { readWebConfig, type WebConfig } from '../apps/web/config';
 import type { WebRunner } from '../apps/web/runner';
@@ -211,6 +211,63 @@ describe('web proof explanation routes', () => {
       expect(mathDigest(await markdown.text())).toBe(evidence.proofMarkdownSha256);
     },
   );
+  it('answers questions only from the current verified document and resolves model citations on the host', async () => {
+    const alice = await session();
+    const body = { proof: PROOF, target: 'target_thm', language: 'zh' as const, environment: 'standard' as const };
+    const created = await request('/api/proof-readings', alice, { body: { ...body, apiKey: KEY } });
+    const { explanation } = await created.json();
+    const url = '/api/runs/' + explanation.runId + '/explanations/ask?target=target_thm&language=zh';
+    const query = { explanationId: explanation.id, apiKey: KEY, section: 0, step: 0, question: '为什么能改写？' };
+    const ask = (updates = {}) => request(url, alice, { body: { ...query, ...updates } });
+    expect((await request(url, await session(), { body: query })).status).toBe(404);
+    expect((await ask()).status).toBe(409);
+    const evidence = webExplanationEvidence({
+      ...body,
+      exposition: true,
+      units: UNITS.map(unit => ({
+        ...unit,
+        statement: unit.name,
+        statementLinks: [{ text: unit.name, lean: unit.name }],
+      })),
+    });
+    runner.explains[0]!.send({ type: 'result', status: 'approved', evidence });
+    runner.explains[0]!.resolve();
+    await settle();
+    const original = globalThis.fetch;
+    const calls: string[] = [];
+    let reply = '代入等式。\n@sources 1,1';
+    const mock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).startsWith(baseUrl + '/')) return original(input, init);
+      calls.push(String(init?.body));
+      return Response.json({ status: 'completed', output_text: reply });
+    });
+    try {
+      expect((await ask({ step: 50 })).status).toBe(400);
+      expect((await ask({ section: -1 })).status).toBe(400);
+      expect((await ask({ sources: ['fake'] })).status).toBe(400);
+      expect((await ask({ explanationId: '38da176e-a1a2-4c2d-8d37-16ac9baa549e' })).status).toBe(409);
+      expect((await ask({ apiKey: '' })).status).toBe(400);
+      expect(calls).toHaveLength(0);
+      const turns = [{ question: '为什么？', answer: '前一轮回答' }];
+      const response = await ask({ turns });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        answer: '代入等式。',
+        sources: [{ section: 0, step: 0, kind: 'current', lines: [{ start: 6, end: 6 }] }],
+      });
+      expect(calls[0]).not.toContain(KEY);
+      const sent = JSON.parse(JSON.parse(calls[0]!).input[0].content);
+      expect(sent).toMatchObject({ question: query.question, previousDiscussion: turns });
+      expect(sent.evidence[0]).toMatchObject({ id: 1, declaration: 'target_thm', lean: '  rw [double_eq]' });
+      reply = 'Unsupported.\n@sources 99';
+      expect((await ask()).status).toBe(502);
+      reply = '@missing';
+      expect(await (await ask()).json()).toEqual({ answer: '', sources: [] });
+    } finally {
+      mock.mockRestore();
+    }
+  });
+
   it('queues uploaded proofs directly, scopes them to the owner and prevents a policy downgrade', async () => {
     const alice = await session(),
       bob = await session();
@@ -281,7 +338,7 @@ describe('web proof explanation routes', () => {
     for (const change of [
       { target: 'A.fake' },
       { target: 'real' },
-      { proof: 'x'.repeat(128 * 1024 + 1) },
+      { proof: body.proof + '--' + '大'.repeat(700_000) },
       { apiKey: '' },
     ]) {
       expect((await request('/api/proof-readings', alice, { body: { ...body, ...change } })).status).toBe(400);
@@ -289,6 +346,12 @@ describe('web proof explanation routes', () => {
     expect(runner.explains).toHaveLength(0);
     expect((await request('/api/proof-readings', alice, { body })).status).toBe(201);
     expect(runner.explains[0]!.input.target).toBe('A.real');
+    const proof = '--' + '数'.repeat(300_000) + '\n' + body.proof;
+    expect((await request('/api/proof-readings', alice, { body: { ...body, proof } })).status).toBe(201);
+    runner.explains[0]!.resolve();
+    await settle();
+    expect(runner.explains).toHaveLength(2);
+    expect(mathDigest(runner.explains[1]!.input.proof)).toBe(mathDigest(proof));
   });
 
   async function acceptedRun(

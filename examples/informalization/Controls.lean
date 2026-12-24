@@ -52,6 +52,16 @@ theorem descent (u : ℕ → ℕ) : ¬ ∀ k, u (k + 1) < u k := by
   have := bound (u 0 + 1)
   omega
 
+theorem commonCandidates {α : Type} (S T U : Set α) (h : S ⊆ U) : S ∩ T ⊆ U := by
+  intro x hx
+  exact h hx.1
+
+theorem moveBound (n : ℕ) (h : n + 1 ≤ 35) : n ≤ 34 := by
+  exact Nat.le_of_succ_le_succ h
+
+example : (∅ : Set ℕ) ⊆ {0} ∧ (∅ : Set ℕ) ∩ {0} ≠ {0} := by simp
+example : 12 + 1 ≤ 35 ∧ ¬ (12 ≥ 34) := by decide
+
 -- Witnesses for the false generalizations and intermediate claims in the reading exercises.
 example : (0 : ℤ) * 1 = 0 * 2 ∧ (1 : ℤ) ≠ 2 := by decide
 example : ¬ ((0 : ℝ) > 0 ∨ (0 : ℝ) < 0) := by norm_num

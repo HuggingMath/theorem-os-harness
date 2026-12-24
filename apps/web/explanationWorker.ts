@@ -24,6 +24,7 @@ import {
 } from '../../src/solver/informalization';
 import { reportedTotalTokens } from '../../src/solver/usageBudget';
 import {
+  proofReadingMaxBytes,
   webExplanationReason,
   type WebExplanationPhase,
   type WorkerExplanationCheckpoint,
@@ -46,7 +47,8 @@ const inputSchema = z
     proof: z
       .string()
       .min(1)
-      .max(512 * 1024),
+      .max(proofReadingMaxBytes)
+      .refine(proof => Buffer.byteLength(proof) <= proofReadingMaxBytes),
     target: z.string().min(1).max(512),
     language: z.enum(['zh', 'en']),
     environment: z.enum(['standard', 'mathlib']),
@@ -227,6 +229,7 @@ async function main() {
       statement: null,
       ...(input.exposition
         ? {
+            autoMainline: true,
             explanationPolicy: INFORMALIZATION_CALCULATION_POLICY,
             outlinePolicy: INFORMALIZATION_LAYERED_OUTLINE_POLICY,
             alignment: INFORMALIZATION_ALIGNMENT,

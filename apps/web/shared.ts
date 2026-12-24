@@ -73,6 +73,8 @@ export const webLimits = Object.freeze({
   maxTaskBytes: 8_000,
   maxRuns: 40,
 });
+/** Standalone proof readings have a separate allowance from solver input. */
+export const proofReadingMaxBytes = 2 * 1024 * 1024;
 /** Limits for compiling a saved paper snapshot in an isolated TeX container. */
 export const webPaperLimits = Object.freeze({
   maxConcurrent: 2,
@@ -953,6 +955,8 @@ export type WebExplanationLink = { start: number; end: number; lean: WebExplanat
 /** Auditor explanations of a statement or step; empty ones are left out. */
 export type WebExplanationStep = {
   text: string;
+  /** Supplemental arguments reviewed with this step. Lines are those of the individual excerpt. */
+  details?: { kind: 'why' | 'calculation' | 'motivation'; text: string; lines: WebExplanationLines }[];
   uses: WebExplanationUse[];
   lines: WebExplanationLines[];
   reviews: string[];
@@ -972,7 +976,16 @@ export type WebExplanationGoals = {
   afterCount: number;
   lines: WebExplanationLines;
 };
+export type WebLocalProof = {
+  kind: 'claim' | 'calculation' | 'split' | 'induction' | 'case' | 'subproof';
+  parent: number | null;
+  lines: WebExplanationLines;
+  status: 'ready' | 'context' | 'oversize';
+  note?: { title: string; result: string; reason: string; quote: string };
+  goals?: WebExplanationGoals;
+};
 export type WebExplanationSection = {
+  localProofs?: { partial: boolean; blocks: WebLocalProof[] };
   name: string;
   kind: 'theorem' | 'definition' | 'instance' | 'opaque' | 'axiom' | 'inductive' | 'structure' | 'class';
   /** Marks the main theorem, shown first for reader-reviewed expositions. */ target: boolean;
@@ -1082,6 +1095,8 @@ export type WebExplanationDocument = {
   toolchain: string;
   mathlibRevision: string | null;
   overview: string;
+  /** Verbatim parts of the overview, identified by a reader who saw just the guide. */
+  guide?: { obstacle: string; idea: string };
   readerReviewed?: true;
   /** Earlier paragraphs needed at each step of the main proof, numbered from one. */
   paragraphDependencies?: number[][];
@@ -1095,6 +1110,10 @@ export type WebExplanationDocument = {
     lemmas: { declaration: string; paragraph: number; application?: { conditions: string | null; result: string } }[];
   };
   axioms: string[];
+  /** Offsets of modules in the concatenated offline source pane. */
+  sourceFiles?: { file: string; offset: number }[];
+  /** Every reachable Lean declaration, including those with only source evidence. */
+  sourceIndex?: { name: string; file: string; lines: WebExplanationLines; dependencies: string[] }[];
   sections: WebExplanationSection[];
   /**
    * proofLines counts theorem body lines with code, explainedLines those some step quotes; ambiguousExcerpts counts
