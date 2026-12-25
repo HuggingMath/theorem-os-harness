@@ -6,7 +6,7 @@ export const formalize: Record<string, string> = {
   '复核 Lean 草稿': 'Review a Lean draft',
   '已有 Lean 草稿': 'Existing Lean draft',
   开始复核: 'Review draft',
-  '原题和草稿按提交内容保存。系统在副本中略去证明和注释，编译陈述后独立比较两份题意。':
+  '原题和草稿按提交内容保存。系统在副本中移除证明和注释，编译陈述后独立比较两份题意。':
     'Both inputs are saved as submitted. Lean compiles a copy with proofs and comments removed. An independent reviewer compares the statement with the original problem.',
   '粘贴含导入、定义和具名定理的 Lean 源码。证明可用 by sorry 占位。':
     'Paste Lean source with imports, definitions and named theorems. Proofs may use by sorry.',
