@@ -15,10 +15,6 @@ export class PlanValidationError extends Error {
 export const invalidPlanField = (code: string, path: string, message: string) =>
   new PlanValidationError(code, message, [{ path, message }]);
 
-export function planFieldPath(keys: readonly (string | number)[]): string {
-  return keys.map((key, index) => (typeof key === 'number' ? `[${key}]` : (index ? '.' : '') + key)).join('');
-}
-
 export function planError(code: string, detail: Record<string, unknown>, hint = '') {
   const task = typeof detail.taskId === 'string' ? `tasks[${detail.taskId}]` : undefined;
   const group = typeof detail.index === 'number' && code.includes('group') ? `groups[${detail.index}]` : undefined;

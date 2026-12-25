@@ -22,24 +22,6 @@ export function contextCheckpointRejection(research: CheckpointResearch): Contex
   return { threadId: request.threadId, requestId: request.requestId, ...request.rejection };
 }
 
-export function contextCheckpointRejectionFeedback(
-  rejection: ContextCheckpointRejection | undefined,
-  file: string | undefined,
-): string | undefined {
-  if (!rejection || !file) return;
-  return (
-    'Host rejected the current context checkpoint acknowledgment:\n' +
-    JSON.stringify(rejection) +
-    '\n' +
-    'Save the current argument and unresolved inference in RESEARCH.md. From the worktree root rerun checkpoint with ' +
-    '--log ' +
-    file +
-    ' --request-id ' +
-    JSON.stringify(rejection.requestId) +
-    ', then return.'
-  );
-}
-
 export function queueContextCheckpoint(worktree: string, file: string, requestId: string) {
   const notesDigest = readCheckpointNotesDigest(worktree);
   if (!notesDigest)

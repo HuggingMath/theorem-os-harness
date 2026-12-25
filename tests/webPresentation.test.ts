@@ -225,6 +225,26 @@ describe('workbench phase and elapsed-time presentation', () => {
     expect(resultDescription(evaluating)).toBe('正在独立验证固定的 Lean 陈述。');
   });
 
+  it('waits for the proof start time before reporting preparation and solving durations', () => {
+    const value = run({ phase: 'proof_check_started', timings: { preparing: at(10) } });
+    for (const seconds of [30, 90]) {
+      const progress = runProgress(value, Date.parse(at(seconds)));
+      expect(progress.index).toBe(2);
+      expect(progress.elapsed).toBe(seconds * 1000);
+      expect(progress.steps[1]).toMatchObject({ state: 'done', elapsed: null });
+      expect(progress.steps[2]).toMatchObject({ state: 'active', elapsed: null });
+    }
+    const updated = runProgress({ ...value, timings: { preparing: at(10), solving: at(20) } }, Date.parse(at(90)));
+    expect(updated.steps.map(step => step.elapsed)).toEqual([10000, 10000, 70000, null]);
+  });
+
+  it('keeps missing proof boundaries unknown when independent verification has started', () => {
+    const value = run({ phase: 'evaluation_started', timings: { preparing: at(10), evaluating: at(80) } });
+    const progress = runProgress(value, Date.parse(at(90)));
+    expect(progress.index).toBe(3);
+    expect(progress.steps.map(step => step.elapsed)).toEqual([10000, null, null, 10000]);
+  });
+
   it('keeps queue and Mathlib preparation separate from the solving clock', () => {
     const queued = runProgress(run({ status: 'queued', phase: 'queued', timings: {} }), Date.parse(at(9)));
     expect(queued.index).toBe(0);

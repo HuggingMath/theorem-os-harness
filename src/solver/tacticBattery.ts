@@ -14,9 +14,6 @@ import {
   tacticBatteryFailureIdentity,
 } from './tacticBatteryFailureCache';
 
-/** Bounds the advisory stage, including environment import; the ordinary task check keeps its own timeout. */
-export const TACTIC_BATTERY_TIMEOUT_MS = 120_000;
-
 // Every closing alternative must fail unless it closes the goal; `first` then tries the next one.
 const CORE_TACTICS = ['rfl', 'trivial', 'omega', '(simp; done)', '(intros; simp_all; done)', 'decide'];
 const MATHLIB_TACTICS = [

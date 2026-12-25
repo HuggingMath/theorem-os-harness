@@ -1,6 +1,4 @@
 import { z } from 'zod';
-import { canonicalMathJson, mathDigest } from '../math/mathRuntimeIo';
-import { assignmentDeliveryFile, type TaskAssignment } from './tasks';
 
 const commit = z.string().regex(/^[a-f0-9]{40,64}$/u);
 const reference = z.object({ taskId: z.string(), taskDigest: z.string() }).strict();
@@ -51,34 +49,3 @@ export const proofReadyRecordSchema = z
       });
   });
 export type ProofReadyRecord = z.infer<typeof proofReadyRecordSchema>;
-
-export function proofReadyRecord(input: {
-  assignment: TaskAssignment;
-  workerId: string;
-  submissionId: string;
-  problemReceiptDigest: string;
-  environmentDigest: string;
-  now: number;
-}): ProofReadyRecord {
-  const assignmentKey = assignmentDeliveryFile(input.assignment);
-  return {
-    id: mathDigest(
-      canonicalMathJson({
-        assignmentKey,
-        submissionId: input.submissionId,
-        problemReceiptDigest: input.problemReceiptDigest,
-        environmentDigest: input.environmentDigest,
-      }),
-    ),
-    submissionId: input.submissionId,
-    assignmentKey,
-    workerId: input.workerId,
-    taskId: input.assignment.taskId,
-    taskDigest: input.assignment.taskDigest,
-    seedCommit: input.assignment.seedCommit,
-    problemReceiptDigest: input.problemReceiptDigest,
-    environmentDigest: input.environmentDigest,
-    requestedAt: input.now,
-    status: 'awaiting-freeze',
-  };
-}
