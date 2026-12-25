@@ -418,6 +418,14 @@ const formalizationMessageSchema = z.union([
   z
     .object({
       type: z.literal('result'),
+      status: z.literal('audited'),
+      evidence: z.record(z.unknown()),
+      result: formalizationAuditResultSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('result'),
       status: z.enum(['exhausted', 'error']),
       reason: z.string().regex(webFormalizationReason),
     })

@@ -110,6 +110,8 @@ function formalizationState(item: WebFormalization): string {
       return 'Translation to Lean is waiting to start.';
     case 'review':
       return 'A Lean statement is ready for review.';
+    case 'audited':
+      return 'An independent review of the submitted Lean statement has finished.';
     case 'confirmed':
       return 'Statement generation has finished.';
   }

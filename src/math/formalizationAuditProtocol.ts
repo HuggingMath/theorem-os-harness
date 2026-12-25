@@ -44,6 +44,10 @@ export const formalizationAuditReviewSchema = z
   })
   .strict();
 export type FormalizationAuditReview = z.infer<typeof formalizationAuditReviewSchema>;
+export const fixedDraftReviewSchema = formalizationAuditReviewSchema
+  .extend({ questions: z.array(text).max(256) })
+  .refine(review => (review.verdict === 'approved' ? review.questions.length === 0 : review.questions.length > 0));
+export type FixedDraftReview = z.infer<typeof fixedDraftReviewSchema>;
 export const formalizationAuditResultSchema = z
   .object({
     schema: z.literal('theorem-os.formalization-audit.v1'),
@@ -54,7 +58,7 @@ export const formalizationAuditResultSchema = z
     environmentDigest: hash,
     model: text,
     effort: text,
-    review: formalizationAuditReviewSchema,
+    review: z.union([formalizationAuditReviewSchema, fixedDraftReviewSchema]),
     startedAt: z.string().datetime(),
     finishedAt: z.string().datetime(),
     session: z

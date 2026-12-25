@@ -1,6 +1,13 @@
-import { assertFormalizationEvidence, formalizationDigest, type DirectFormalizationEvidence } from './formalization';
+import {
+  assertFixedDraftEvidence,
+  assertFormalizationEvidence,
+  formalizationDigest,
+  type DirectFormalizationEvidence,
+  type FixedDraftEvidence,
+} from './formalization';
 import { mathDigest } from './mathRuntimeIo';
 import {
+  fixedDraftReviewSchema,
   formalizationAuditReviewSchema,
   formalizationAuditResultSchema,
   formalizationAuditAspects,
@@ -9,9 +16,17 @@ import {
 } from './formalizationAuditProtocol';
 export * from './formalizationAuditProtocol';
 
+export type FormalizationAuditEvidence = DirectFormalizationEvidence | FixedDraftEvidence;
+export function assertFormalizationAuditEvidence(evidence: FormalizationAuditEvidence) {
+  if (evidence.schema === 'theorem-os.fixed-draft.v1') return assertFixedDraftEvidence(evidence);
+  assertFormalizationEvidence(evidence);
+  if (evidence.schema !== 'theorem-os.formalization-evidence.v4')
+    throw new Error('formalization_audit_requires_direct_evidence');
+}
+
 /** Reviewer input deliberately excludes author notes, coverage, feedback and generation sessions. */
 export function formalizationAuditInput(
-  evidence: DirectFormalizationEvidence,
+  evidence: FormalizationAuditEvidence,
   reviewer: { model: string; effort: string } = { model: evidence.request.model, effort: evidence.request.effort },
 ) {
   return {
@@ -24,7 +39,7 @@ export function formalizationAuditInput(
   };
 }
 
-export function formalizationAuditBindings(evidence: DirectFormalizationEvidence) {
+export function formalizationAuditBindings(evidence: FormalizationAuditEvidence) {
   return {
     evidenceSha256: formalizationDigest(evidence),
     sourceSha256: mathDigest(evidence.candidate.source),
@@ -36,10 +51,12 @@ export function formalizationAuditBindings(evidence: DirectFormalizationEvidence
 
 /** Exact quotations locate objections; they do not establish that a model's judgment is correct. */
 export function assertFormalizationAuditReview(
-  evidence: DirectFormalizationEvidence,
+  evidence: FormalizationAuditEvidence,
   value: unknown,
 ): FormalizationAuditReview {
-  const parsed = formalizationAuditReviewSchema.safeParse(value);
+  const schema =
+    evidence.schema === 'theorem-os.fixed-draft.v1' ? fixedDraftReviewSchema : formalizationAuditReviewSchema;
+  const parsed = schema.safeParse(value);
   if (!parsed.success) throw new Error('formalization_audit_review_invalid');
   const review = parsed.data;
   if (review.verdict === 'approved' && (review.issues.length || Object.values(review.checks).some(check => !check)))
@@ -60,19 +77,17 @@ export function assertFormalizationAuditReview(
 
 /** A separate semantic opinion about this exact compiled statement, never a replacement compiler/proof receipt. */
 export function assertFormalizationAuditResult(
-  evidence: DirectFormalizationEvidence,
+  evidence: FormalizationAuditEvidence,
   value: FormalizationAuditResult,
 ): void {
-  assertFormalizationEvidence(evidence);
-  if (evidence.schema !== 'theorem-os.formalization-evidence.v4')
-    throw new Error('formalization_audit_requires_direct_evidence');
+  assertFormalizationAuditEvidence(evidence);
   const parsed = formalizationAuditResultSchema.safeParse(value);
   if (!parsed.success) throw new Error('formalization_audit_result_invalid');
   const result = parsed.data,
     bindings = formalizationAuditBindings(evidence);
   if ((Object.keys(bindings) as (keyof typeof bindings)[]).some(key => result[key] !== bindings[key]))
     throw new Error('formalization_audit_evidence_mismatch');
-  if (evidence.sessions.some(session => session.threadId === result.session.threadId))
+  if ('sessions' in evidence && evidence.sessions.some(session => session.threadId === result.session.threadId))
     throw new Error('formalization_audit_generation_thread_reused');
   if (
     result.session.inputDigest !==
@@ -118,6 +133,15 @@ export const formalizationAuditOutputSchema = {
         },
       },
     },
+  },
+};
+
+export const fixedDraftAuditOutputSchema = {
+  ...formalizationAuditOutputSchema,
+  required: [...formalizationAuditOutputSchema.required, 'questions'],
+  properties: {
+    ...formalizationAuditOutputSchema.properties,
+    questions: { type: 'array', maxItems: 256, items: jsonText },
   },
 };
 

@@ -1,4 +1,4 @@
-import type { WorkerFormalizationAuditInput } from './formalizationAuditTypes';
+import { webFixedDraftSchema, type WorkerFormalizationAuditInput } from './formalizationAuditTypes';
 import fs from 'node:fs';
 import type net from 'node:net';
 import os from 'node:os';
@@ -8,12 +8,14 @@ import { z } from 'zod';
 import {
   assertFormalizationEvidence,
   directFormalizationEvidenceSchema,
+  fixedDraftEvidenceSchema,
+  type FormalizationRequest,
   prepareFormalization,
   readFormalizationArtifact,
 } from '../../src/math/formalization';
 import { runFormalizationAudit } from '../../src/solver/formalizationAudit';
 import { defaultFormalizationWorkflow } from '../../src/math/formalizationWorkflow';
-import { LEAN_STATEMENT_CONTEXT_PROTOCOL } from '../../src/math/leanStatementSemantic';
+import { LEAN_STATEMENT_CONTEXT_PROTOCOL, leanStatementContextOptions } from '../../src/math/leanStatementSemantic';
 import { readMathBuildManifest } from '../../src/math/mathBuildManifest';
 import { readMathJson } from '../../src/math/mathRuntimeIo';
 import { createCodexMathSession, type MathAgentOptions } from '../../src/runtime/codexSession';
@@ -68,6 +70,7 @@ const formalizationWorkerInputObject = z
     reviewers: z.literal(webFormalizationLimits.reviewers),
     contextProtocol: z.literal(LEAN_STATEMENT_CONTEXT_PROTOCOL).optional(),
     reviewMode: z.literal('direct').optional(),
+    fixedDraft: webFixedDraftSchema.optional(),
     outputDelivery: z.enum(['native-schema', 'file']).optional(),
   })
   .strict();
@@ -178,6 +181,33 @@ export function webFormalizationPreparation(
   };
 }
 
+/** Keep the exact submitted file alongside the host's statement-only compilation. */
+export async function compileFixedDraft(
+  directory: string,
+  draft: string,
+  request: FormalizationRequest,
+  timeoutMs: number,
+) {
+  const compiled = await elaborateFormalization(directory, draft, request.environment, {
+    env: process.env,
+    detailedContext: true,
+    ...leanStatementContextOptions(request.contextProtocol),
+    ...(request.library ? { library: request.library } : {}),
+    timeoutMs,
+  });
+  return fixedDraftEvidenceSchema.parse({
+    schema: 'theorem-os.fixed-draft.v1',
+    request,
+    draft,
+    candidate: { source: compiled.source },
+    sourceSha256: compiled.sourceSha256,
+    targets: compiled.targets,
+    snapshot: compiled.snapshot,
+    snapshotDigest: compiled.snapshotDigest,
+    compilation: compiled.compilation,
+  });
+}
+
 /** Only a code crosses the worker boundary, never compiler/provider/model diagnostic text. */
 export function formalizationStopReason(
   status: string,
@@ -262,48 +292,58 @@ async function main() {
       buildManifestRef: string;
     };
     readMathBuildManifest(buildIndex.buildManifestRef, root, path.join(root, 'out/main'));
-    if ('operation' in input) {
-      assertWebFormalizationAuditInput(input);
-      const result = await runFormalizationAudit(
+    const executable =
+      input.provider.execution?.executable ?? process.env.DEEPSCIENTIST_MATH_CODEX_EXECUTABLE ?? 'codex';
+    const audit = (evidence: Parameters<typeof runFormalizationAudit>[2], maxRunSeconds: number) =>
+      runFormalizationAudit(
         path.join(scratch, 'audit'),
         root,
-        input.evidence,
+        evidence,
         {
           profile,
-          executable:
-            input.provider.execution?.executable ??
-            process.env.DEEPSCIENTIST_MATH_CODEX_EXECUTABLE ??
-            input.provider.execution?.executable ??
-            'codex',
+          executable,
           model: input.model,
           effort: input.effort,
           buildManifestRef: buildIndex.buildManifestRef,
         },
         {
           openSession,
-          maxRunSeconds: input.maxRunSeconds,
+          maxRunSeconds,
           maxTotalTokens: input.maxTotalTokens,
           onUsage: tokens => {
-            void send({ type: 'audit-progress', tokens });
+            if ('operation' in input) void send({ type: 'audit-progress', tokens });
+            else {
+              progress.tokens = tokens;
+              report('reviewing');
+            }
           },
         },
       );
+    if ('operation' in input) {
+      assertWebFormalizationAuditInput(input);
+      const result = await audit(input.evidence, input.maxRunSeconds);
       await send({ type: 'audit-result', result });
       return;
     }
     const libraryCatalog = webAgentLibraryAccess(input.environment);
-    prepareFormalization(directory, {
-      ...webFormalizationPreparation(
-        input,
-        profile,
-        buildIndex.buildManifestRef,
-        input.provider.execution?.executable ??
-          process.env.DEEPSCIENTIST_MATH_CODEX_EXECUTABLE ??
-          input.provider.execution?.executable ??
-          'codex',
-      ),
+    const request = prepareFormalization(directory, {
+      ...webFormalizationPreparation(input, profile, buildIndex.buildManifestRef, executable),
       ...(libraryCatalog ? { libraryCatalog } : {}),
     });
+    if (input.fixedDraft !== undefined) {
+      const remainingMs = () => {
+        if (!input.maxRunSeconds) return 0;
+        const left = startedAt + input.maxRunSeconds * 1000 - Date.now();
+        if (left <= 0) throw new Error('formalization_time_limit');
+        return left;
+      };
+      report('compiling');
+      const evidence = await compileFixedDraft(path.join(directory, 'draft'), input.fixedDraft, request, remainingMs());
+      report('reviewing');
+      const result = await audit(evidence, Math.ceil(remainingMs() / 1000));
+      await send({ type: 'result', status: 'audited', evidence, result });
+      return;
+    }
     poll = setInterval(() => {
       refresh();
       report();

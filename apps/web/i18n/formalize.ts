@@ -1,5 +1,49 @@
 /** Online problem formalization and its explicit handoff to a research draft. */
 export const formalize: Record<string, string> = {
+  '原题与 Lean 陈述 · TheoremOS': 'Problem and Lean statement · TheoremOS',
+  '原题与 Lean 陈述': 'Problem and Lean statement',
+  选择操作: 'Select an action',
+  '复核 Lean 草稿': 'Review a Lean draft',
+  '已有 Lean 草稿': 'Existing Lean draft',
+  开始复核: 'Review draft',
+  '原题和草稿按提交内容保存。系统在副本中略去证明和注释，编译陈述后独立比较两份题意。':
+    'Both inputs are saved as submitted. Lean compiles a copy with proofs and comments removed. An independent reviewer compares the statement with the original problem.',
+  '粘贴含导入、定义和具名定理的 Lean 源码。证明可用 by sorry 占位。':
+    'Paste Lean source with imports, definitions and named theorems. Proofs may use by sorry.',
+  '查看提交的 Lean 草稿': 'View the submitted Lean draft',
+  草稿复核: 'Draft review',
+  复核完成: 'Review complete',
+  复核中: 'Review in progress',
+  复核未完成: 'Review incomplete',
+  '草稿复核 · {0}': 'Draft review · {0}',
+  '用这份记录替换当前输入的原题、草稿和环境？': 'Replace your current problem, draft and environment with this record?',
+  '输入已修改。下方复核结果仅对应提交时的原题和草稿。':
+    'The input has changed. The review below applies only to the submitted problem and draft.',
+  '模型 {0} · 时间：{1} · Token：{2} · 独立复核': 'Model {0} · Time: {1} · Tokens: {2} · Independent review',
+  'Lean 草稿超过 {0} 字节，请缩短后重试。': 'The Lean draft exceeds {0} bytes. Shorten it and try again.',
+  '请提交非空的 Lean 草稿，检查文件大小和无效字符。':
+    'Supply a nonempty Lean draft. Check the file size and look for invalid characters.',
+  '固定草稿复核只能单独运行。': 'A fixed draft review must run on its own.',
+  '草稿复核记录与提交内容不一致，请重新复核。': 'The saved review does not match the submission. Run a new review.',
+  'Lean 陈述编译失败。请检查导入、定义、参数类型和定理声明后再复核。':
+    'The Lean statement failed to compile. Check imports, definitions, parameter types and theorem declarations before retrying.',
+  '无法提取 Lean 陈述。请保留必要的导入、定义和具名 theorem 或 lemma，移除额外命令。':
+    'Could not extract the Lean statement. Keep the required imports, definitions and named theorem or lemma declarations. Remove extra commands.',
+  '复核已达到预算上限，题意仍待确认。': 'The review reached its budget limit. The meaning still needs checking.',
+  '本次未能完成复核。已保存两份输入，可查看故障详情或重新提交。':
+    'The review could not finish. Both inputs are saved. See the failure details or submit again.',
+  取消复核: 'Cancel review',
+  载入原题和草稿: 'Load problem and draft',
+  题意一致: 'Statements agree',
+  发现差异: 'Discrepancies found',
+  '独立审核仅比较原题和 Lean 陈述。证明步骤仍需另行验证。':
+    'This independent review compares the original problem with the Lean statement. Proof steps require separate verification.',
+  数学影响: 'Mathematical impact',
+  定义与参数顺序: 'Definitions and argument order',
+  需要作者确认的问题: 'Questions for the author',
+  '留空使用已保存的 Key，填写则仅用于本次任务。': 'Leave blank to use your saved key, or enter one for this task only.',
+  '留空使用服务器 Key，填写则仅用于本次任务。': 'Leave blank to use the server key, or enter one for this task only.',
+  '填写当前服务商的 Key，仅用于本次任务。': 'Enter a key for the current provider. It is used only for this task.',
   '当前账号的形式化队列已满，输入内容会保留。': 'Your formalization queue is full. Your input is kept.',
   '排队第 {0} 位 · 前方 {1} 项等待 · {2} 项执行中': 'Queue position {0} · {1} waiting ahead · {2} running',
   '先核对本次用量和预算；如需再试，可重新发送原题。不会自动重试，也不会自动增加预算。':
@@ -200,8 +244,6 @@ export const formalize: Record<string, string> = {
     'The formalization and fidelity checks are recorded below. Statement approval does not complete the proof; see the final Lean verification results in the research page.',
   '原题或证明环境已修改，下面的结果属于之前的输入。请重新生成 Lean 陈述，再核对并继续研究。':
     'The problem or proof environment has changed. The result below belongs to the previous input. Generate a new Lean statement, review it, then continue your research.',
-  '当前输入尚未生成匹配的陈述。用这份记录的原题与环境替换当前输入？':
-    'The current input has no matching statement yet. Replace it with this record’s problem and environment?',
   '用这段文字替换当前输入的原题？': 'Replace the current problem with this text?',
   继续证明研究: 'Continue to proof research',
   研究例题: 'Research examples',
@@ -215,10 +257,8 @@ export const formalize: Record<string, string> = {
   '选择后填入完整原题与证明环境，可修改后再生成。':
     'Selecting an example fills the complete problem and its environment. You can edit it before generating.',
   '用所选例题替换当前输入的原题？': 'Replace the problem you have entered with this example?',
-  '自然语言 → Lean · TheoremOS': 'Natural language → Lean · TheoremOS',
   跳到主要内容: 'Skip to main content',
   故障详情: 'Failure details',
-  准备研究原题: 'Prepare a research problem',
   '删除这份形式化记录及其对照结果？此操作无法撤销。':
     'Delete this formalization and its comparison results? This cannot be undone.',
   '你已确认此陈述作为研究原题。证明仍需独立验收。':
@@ -232,7 +272,7 @@ export const formalize: Record<string, string> = {
   '仅本次使用，不在浏览器保存': 'Used for this request only; never stored in the browser',
   '正在读取可用配置…': 'Loading available configuration…',
   '生成 Lean 陈述': 'Generate Lean statement',
-  '点击后调用模型并消耗 API 额度。': 'Starting generation calls the model and uses API credits.',
+  '点击后调用模型并消耗 API 额度。': 'Submitting calls the model and uses API credits.',
   形式化记录: 'Formalization history',
   '任务保存在服务端，刷新页面可继续查看。': 'Tasks are stored on the server and remain available after a refresh.',
   当前形式化: 'Selected formalization',
@@ -254,12 +294,6 @@ export const formalize: Record<string, string> = {
   '检查 Lean 编译': 'Checking Lean compilation',
   审核原题一致性: 'Reviewing fidelity to the original',
   整理形式化结果: 'Preparing formalization results',
-  '留空使用已保存的 Key；填写则仅用于这次生成。':
-    'Leave blank to use your saved key, or enter a key for this generation only.',
-  '留空使用服务器 Key；填写则仅用于这次生成。':
-    'Leave blank to use the server key, or enter a key for this generation only.',
-  '填写当前服务商的 Key，仅用于这次生成。':
-    'Enter a key for the current provider. It is used for this generation only.',
   '当前未配置支持形式化的服务商，请联系管理员配置。':
     'No supported formalization provider is configured. Ask an administrator to configure one.',
   '当前运行环境尚未支持在线形式化。已有结果仍可查看。':
