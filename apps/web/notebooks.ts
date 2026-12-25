@@ -69,6 +69,7 @@ const proofRoute = z
   .strict();
 const version = z
   .object({
+    premiseCount: index.optional(),
     projectName: z.string().max(80).trim().min(1).optional(),
     proofRoute: proofRoute.optional(),
     time: index,
@@ -112,6 +113,8 @@ const response = z
     problem: text.optional(),
     selected: text,
     reviewPrefix: text.optional(),
+    wholeReview: z.literal(true).optional(),
+    premiseCount: index.optional(),
     time: index,
     citations: z.array(citation),
   })
@@ -154,7 +157,10 @@ const notebook = version
     sources: z.array(citation),
   })
   .strict()
-  .refine(n => n.start <= n.end && (!n.confirmed || n.end < n.text.split(/\r?\n/u).filter(s => s.trim()).length));
+  .refine(n => {
+    const lineCount = n.text.split(/\r?\n/u).filter(s => s.trim()).length;
+    return n.start <= n.end && (!n.confirmed || n.end < lineCount) && (n.premiseCount ?? 0) <= lineCount;
+  });
 const update = z.object({ base: id.nullable(), revision: id, note: notebook }).strict();
 type Saved = z.infer<typeof update>;
 

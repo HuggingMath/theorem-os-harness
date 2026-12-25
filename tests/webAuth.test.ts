@@ -178,7 +178,26 @@ describe('email login with captcha, allowlist and account-owned records', () => 
     const update = (next: string) => ({
       base: create.revision,
       revision: crypto.randomUUID(),
-      note: { ...note, next },
+      note: {
+        ...note,
+        next,
+        premiseCount: 1,
+        responses: [
+          {
+            kind: 'review',
+            model: 'fixture',
+            answer: 'incomplete',
+            question: '',
+            problem: note.problem,
+            wholeReview: true,
+            premiseCount: 1,
+            reviewPrefix: note.text,
+            selected: '[1] x^2=4',
+            time: 1,
+            citations: [],
+          },
+        ],
+      },
     });
     const edits = [update('try a negative number'), update('add a hypothesis')];
     const writes = await Promise.all([notebook(first, edits[0]), notebook(second, edits[1])]);
