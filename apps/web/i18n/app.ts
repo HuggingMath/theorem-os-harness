@@ -426,7 +426,7 @@ export const app: Record<string, string> = {
   反馈问题: 'Report a problem',
   'HuggingMath 社区': 'HuggingMath community',
   打开研究草稿: 'Open research draft',
-  '无需 API Key': 'No API key needed',
+  '查看解题步骤和 Lean 检查结果': 'Review the proof steps and Lean checks',
   'sample demo example 示例': 'sample demo example',
   当前研究: 'Current research',
   当前视图: 'Current view',
@@ -856,7 +856,7 @@ export const app: Record<string, string> = {
   打开那次运行: 'Open that run',
   '在源码中查看（第 {0} 行）': 'View in the source (line {0})',
   经典题库: 'Classic problems',
-  '所有账户共享，无需 API Key': 'Shared by all accounts; no API key needed',
+  '查看原题、证明和解题过程': 'Read the original problems, proofs and solution steps',
   '正在连接…': 'Connecting…',
   '当前服务暂不支持自然语言解题，可切换到 Lean 输入。':
     'This service does not currently support solving natural-language problems. You can switch to Lean input.',

@@ -120,7 +120,6 @@ export const common: Record<string, string> = {
   'Agent 拆分任务、写证明，最后由隔离的 Lean 环境检查完整原题。':
     'Agents split the work and write proofs; an isolated Lean environment then checks the complete original problem.',
   先看一次完整运行: 'See a complete run first',
-  '{0} · 无需 API Key': '{0} · no API key needed',
   使用步骤: 'How it works',
   '候选源码已更新 · 尚未验收': 'Candidate source updated · not accepted yet',
   查看报告: 'View report',
