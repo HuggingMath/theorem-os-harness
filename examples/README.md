@@ -4,6 +4,8 @@
 
 [Replay a proof of Cantor’s theorem](getting-started/README.md) to see Lean reject a candidate, check a repair and verify both original goals. The replay needs Linux, the pinned Lean toolchain and Bubblewrap. It uses the standard library and preset candidates, so it needs neither Mathlib nor a model key. The same guide covers starting from unfinished proofs with a configured model.
 
+[Prioritize ready tasks with M3](m3-ready/README.md) and compare two policies without a model or Lean.
+
 ## Benchmarks
 
 | Example | What you can do |
