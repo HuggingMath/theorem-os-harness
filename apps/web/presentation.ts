@@ -124,6 +124,7 @@ const endedSummaries: Record<StopCause, string> = {
 };
 /** One line for an ended run under its route map: accepted, rejected at acceptance, or why it stopped before a verdict. */
 export function endedSummary(run: WebRun): string {
+  if (run.sanity?.search === 'refuted') return t('Lean 已验证原题的反例，请修改陈述后重新提交。');
   if (isAcceptedRun(run))
     return !run.formalization
       ? t('研究已结束，原题已通过验收。')
@@ -287,7 +288,9 @@ export function runProgress(run: WebRun, now = Date.now()) {
       : run.status === 'cancelled'
         ? t('已取消')
         : run.status === 'error'
-          ? t('运行错误')
+          ? run.sanity?.search === 'refuted'
+            ? t('已证伪')
+            : t('运行错误')
           : terminal
             ? accepted
               ? t('验收通过')
@@ -453,6 +456,13 @@ function preparationGuide(run: WebRun): FailureGuide {
 /** What went wrong and how to recover, for runs that ended without an accepted proof or a rejected candidate. */
 function recoveryGuide(run: WebRun): FailureGuide | undefined {
   if (run.status === 'queued' || run.status === 'running' || run.status === 'cancelled' || isAcceptedRun(run)) return;
+  if (run.sanity?.search === 'refuted')
+    return {
+      kind: 'source',
+      title: t('已证伪'),
+      detail: t('Lean 已验证原题的反例，请修改陈述后重新提交。'),
+      actions: guides.source.actions,
+    };
   const reason = run.failure?.reason;
   if (reason === 'math_model_turn_failed' || reason === 'math_model_turn_unconfirmed') {
     const detail =

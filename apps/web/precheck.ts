@@ -1,4 +1,5 @@
 import { queueCounts } from './queueCounts';
+import { sanityProbes, statementRisks, statementPosition, type SanityProbe } from './statementSanity';
 import crypto from 'node:crypto';
 import { inspectScopedLeanDeclarations } from '../../src/math/leanSource';
 import { LEAN_TASK_DECLARATIONS_MAX } from '../../src/math/leanTask';
@@ -7,6 +8,7 @@ import {
   projectLimits,
   projectSourcePath,
   projectTargetPath,
+  type StatementSanity,
   type WebLeanProject,
   type WebEnvironment,
   type WebPrecheck,
@@ -25,6 +27,8 @@ export type WebPrecheckOutput = {
   timedOut: boolean;
   /** Set only after the host's isolated query checked this declaration and its transitive axioms. */
   checkedTarget?: string;
+  /** null means the independent query failed, including timeouts or a missing sentinel. */
+  refutations?: StatementSanity['refutations'] | null;
 };
 export type WebPrecheckRunner = (
   input: {
@@ -35,18 +39,13 @@ export type WebPrecheckRunner = (
     sourceFile?: string;
     dependencySources?: { file: string; source: string }[];
     candidateTarget?: { name: string; expectedType?: string };
+    probes?: SanityProbe[];
   },
   signal: AbortSignal,
 ) => Promise<WebPrecheckOutput>;
 
 const maxDiagnostics = 40,
   maxMessage = 1_500;
-// Lean counts lines from 1 and columns in code points from 0; offsets here are JavaScript string indexes.
-function position(source: string, offset: number) {
-  const before = source.slice(0, offset),
-    start = before.lastIndexOf('\n') + 1;
-  return { line: before.split('\n').length, column: [...before.slice(start)].length };
-}
 
 /**
  * The checks bootstrapLeanTask makes before a run starts, with a position for each, so the editor can point at the
@@ -55,7 +54,7 @@ function position(source: string, offset: number) {
 export function inspectStatement(source: string): WebPrecheckDiagnostic[] {
   const found: WebPrecheckDiagnostic[] = [];
   const add = (code: string, offset: number, name?: string) =>
-    found.push({ severity: 'error', code, ...position(source, offset), ...(name ? { name } : {}) });
+    found.push({ severity: 'error', code, ...statementPosition(source, offset), ...(name ? { name } : {}) });
   // With the u flag a surrogate class only matches unpaired halves, which do not survive UTF-8.
   const invalid = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]/u.exec(source);
   if (invalid) {
@@ -296,7 +295,7 @@ function inspectProject(project: WebLeanProject, source: string): WebPrecheckDia
         const dependency = localModuleFile(span.name);
         if (!sources.has(dependency)) continue;
         if (active.has(dependency)) {
-          const at = position(text, span.start);
+          const at = statementPosition(text, span.start);
           return problem(`Import cycle: ${span.name}`, file, at.line, at.column);
         }
         const error = visit(dependency);
@@ -341,6 +340,7 @@ export class WebPrechecker {
       environment: WebEnvironment;
       source: string;
       checkScope?: string;
+      review?: StatementSanity['phase'];
       libraryPack?: LibraryPack;
       project?: WebLeanProject;
     },
@@ -356,7 +356,8 @@ export class WebPrechecker {
       : inspectScopedLeanDeclarations(input.source).filter(item => item.kind === 'theorem').length;
     if (structural.length)
       return { status: 'invalid', environment: input.environment, targets, sorries: 0, diagnostics: structural };
-    const key = crypto
+    const phase = input.review ?? 'initial';
+    const digest = crypto
       .createHash('sha256')
       .update(
         JSON.stringify([
@@ -367,6 +368,10 @@ export class WebPrechecker {
         ]),
       )
       .digest('hex');
+    // Reuse a checked negation on a new submission of exactly the same problem and dependencies.
+    // An inconclusive result applies only to the probes tried during that phase.
+    const refuted = this.cache.get(digest)?.sanity?.search === 'refuted';
+    const key = phase === 'stalled' && !refuted ? 'stalled:' + digest : digest;
     const cached = this.cache.get(key);
     if (cached) {
       this.cache.delete(key);
@@ -417,6 +422,7 @@ export class WebPrechecker {
       try {
         controller.signal.throwIfAborted();
         let output: WebPrecheckOutput | undefined;
+        const probes = sanityProbes(input.source, input.environment, phase);
         try {
           output = await this.runner(
             project
@@ -426,8 +432,9 @@ export class WebPrechecker {
                   sourceFile: project.target,
                   dependencySources: project.dependencies,
                   projectCheck: true,
+                  probes,
                 }
-              : input,
+              : { environment: input.environment, source: input.source, libraryPack: input.libraryPack, probes },
             controller.signal,
           );
         } catch {
@@ -438,9 +445,20 @@ export class WebPrechecker {
           return { status: 'unavailable', environment: input.environment, targets, sorries: 0, diagnostics: [] };
         const files = project && new Set([project.target, ...project.dependencies.map(item => item.file)]);
         const result = precheckResult(input.environment, output, targets, files);
+        if ((result.status === 'ready' || result.status === 'complete') && probes.length) {
+          const refutations = output.refutations ?? [];
+          result.sanity = {
+            phase,
+            risks: statementRisks(input.source),
+            targets: new Set(probes.map(probe => probe.target)).size,
+            search: refutations.length ? 'refuted' : output.refutations ? 'inconclusive' : 'unavailable',
+            refutations,
+          };
+        }
         // Only a finished compile describes the statement; timeouts and failures may pass on the next try.
-        if (['errors', 'ready', 'complete'].includes(result.status)) {
-          this.cache.set(key, result);
+        if (['errors', 'ready', 'complete'].includes(result.status) && output.refutations !== null) {
+          const resultKey = result.sanity?.search === 'refuted' ? digest : key;
+          if (this.cache.get(resultKey)?.sanity?.search !== 'refuted') this.cache.set(resultKey, result);
           if (this.cache.size > this.limits.cache) this.cache.delete(this.cache.keys().next().value!);
         }
         return result;

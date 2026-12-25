@@ -28,7 +28,7 @@ async function main(): Promise<void> {
   const flags = parseFlags(process.argv.slice(2), ['repo', 'problem', 'workspace', 'receipt']);
   if (flags.has('help')) {
     console.log(
-      `Usage: bun scripts/mathematics/bootstrapImo2026.ts --repo DIR --problem ID --workspace DIR [--receipt FILE]\nSupported IDs: ${IMO2026_SUPPORTED_PROBLEMS.join(', ')}`,
+      `Usage: theorem-os bootstrap-imo --repo DIR --problem ID --workspace DIR [--receipt FILE]\nSupported IDs: ${IMO2026_SUPPORTED_PROBLEMS.join(', ')}`,
     );
     return;
   }

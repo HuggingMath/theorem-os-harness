@@ -84,13 +84,14 @@ export async function samplePutnamRuns(argv: string[]): Promise<number> {
   if (flags.has('help')) {
     console.log(
       'Usage: theorem-os sample-putnam --phase report|check-report --directory DIR\n' +
-        'Prepare legacy samples from their pinned historical TheoremOS revision.',
+        'report: write per-problem reports and a sample report from saved runs.\n' +
+        'check-report: check the sample and per-problem reports and print freshness.',
     );
     return 0;
   }
   const phase = required(flags, 'phase');
   if (!['prepare', 'report', 'check-report'].includes(phase))
-    throw new Error('sample-putnam supports only --phase prepare, report or check-report');
+    throw new Error('sample-putnam supports --phase report or check-report');
   if (phase === 'prepare')
     throw new Error('Prepare legacy PutnamBench comparisons from their pinned historical TheoremOS revision.');
   const directory = path.resolve(required(flags, 'directory'));

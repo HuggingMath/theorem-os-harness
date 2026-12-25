@@ -1,57 +1,24 @@
-# 历史记录
+# 历史索引
 
-本目录保存带日期的前端轮次、研究修复、发布与评估记录。各文件保留当时的修复、测试与部署事实，其中的版本号和“正在运行”等描述只代表对应时间；当前部署状态见[发布状态](../web-release-status.md)，项目导航见[文档索引](../README.md)。
+当前命令和部署步骤见[使用指南](../usage.md)和[运维指南](../web-operations.md)。下表链接到整理前的固定版本。记录中的路径、部署状态和测试结果对应各自的记录日期。
 
-## 评估与盘点
-
-| 记录 | 标题 |
+| 查询内容 | 原始记录 |
 | --- | --- |
-| [evaluation-improvement-plan-2026-11-01](evaluation-improvement-plan-2026-11-01.md) | TheoremOS 评估与改进计划 |
-| [langfuse-evaluation-insights-2026-11-01](langfuse-evaluation-insights-2026-11-01.md) | Langfuse Evaluation 阅读笔记与 TheoremOS 项目启发 |
-| [frontend-function-review](frontend-function-review.md) | 前端功能盘点与整理记录 |
+| 版本发布、部署与试用 | [v0.1.0 发布说明](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/releases/v0.1.0.md) · [发布目录](https://github.com/HuggingMath/theorem-os-harness/tree/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/releases) · [工作台发布记录](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/web-release-status.md) · [试用表](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/web-release-trial.md) |
+| 工作台审查 | [复现脚本与截图](https://github.com/HuggingMath/theorem-os-harness/tree/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/theoremos-review) · [修复与验收](../web-review-fixes.md) |
+| 前端迭代与协作功能 | [逐轮记录](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/history/README.md) · [协作交付](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/collaborative-research-implementation.md) · [原官网文档](https://github.com/HuggingMath/theorem-os-harness/tree/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/site-repo) |
+| 旧版求解器 | [任务图与交接](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/usage.md#历史宿主调度器) · [模块协议](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/solver-modules.md) · [Agensh 实验](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/agensh-adoption-plan.md) |
+| 数学工具 | [选型、上游资料与许可](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/math-tools/catalog.md) · [参考环境与实测输出](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/math-tools/README.md) |
+| 团队协作与运行时 | [早期提示设计](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/research/agent-team-prompts.md) · [研究决策](https://github.com/HuggingMath/theorem-os-harness/tree/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/research/decisions) · [研究协议](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/research/PROTOCOL.md) · [运行时验证记录](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/codex-skill-runtime.md#completion-and-rollout-status) |
+| 旧调度实验 | [模块与服务商配置](https://github.com/HuggingMath/theorem-os-harness/tree/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/examples/components) · [PutnamBench 校准](https://github.com/HuggingMath/theorem-os-harness/tree/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/examples/putnambench) · [IMO 对照](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/examples/imo2026/COMPARISON.md) · [首次排查](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/examples/imo2026/DIAGNOSIS.md) |
+| 定义提取原型 | [调研](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/examples/definitions/research.zh-CN.md) · [基线摘要](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/examples/definitions/baseline.sha256) · [执行方案](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/execution/definition-learning.zh-CN.md) |
+| 倒数不等式示例 | [原型执行记录](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/execution/2026-11-11-e02-reuse-case.md) · [早期对象与状态约定](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/examples/knowledge-reuse/reciprocal/contracts.md) |
+| 实验与维护 | [同模型解题对照](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/research/solver-comparison-2026-12-03.md) · [执行记录](https://github.com/HuggingMath/theorem-os-harness/tree/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/execution) · [维护记录](https://github.com/HuggingMath/theorem-os-harness/tree/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/maintenance) |
 
-## 2026-11-03
+有完整 Git 历史时，在仓库根目录用 `git show 20434fca7e7dc5bceb2a320fc7d1eda3e3d271df:原路径` 查看文件。
 
-| 记录 | 标题 |
-| --- | --- |
-| [research-decisions-20261103](research-decisions-20261103.md) | Lead 对研究发现的采纳、归档与验证 |
+## 证明与研究快照
 
-## 2026-11-09
-
-| 记录 | 标题 |
-| --- | --- |
-| [frontend-release-20261109](frontend-release-20261109.md) | 前端修复发布记录 |
-| [frontend-round3-20261109](frontend-round3-20261109.md) | 第三轮前端修复 |
-| [frontend-round4-20261109](frontend-round4-20261109.md) | 第四轮前端与候选证明发布 |
-| [frontend-round5-20261109](frontend-round5-20261109.md) | 第五轮前端与共享引理发布 |
-| [frontend-round6-20261109](frontend-round6-20261109.md) | 第六轮前端修复 |
-| [frontend-round7-fixes-20261109](frontend-round7-fixes-20261109.md) | 前端第七轮修复 |
-| [frontend-round7-release-20261109](frontend-round7-release-20261109.md) | 第六、七轮前端与 CI 修复发布 |
-| [library-original-uses-20261109](library-original-uses-20261109.md) | Library 原题证明引用 |
-| [research-round4-fixes-20261109](research-round4-fixes-20261109.md) | 第四轮协作与 Library 修复 |
-| [research-round5-fixes-20261109](research-round5-fixes-20261109.md) | Library 第五轮修复 |
-
-## 2026-11-10
-
-| 记录 | 标题 |
-| --- | --- |
-| [frontend-round10-release-20261110](frontend-round10-release-20261110.md) | 第八至十轮前端修复发布 |
-| [product-flow-release-20261110](product-flow-release-20261110.md) | 产品流程补全发布 |
-| [frontend-product-flow-20261110](frontend-product-flow-20261110.md) | 产品流程补全 |
-| [frontend-product-continuity-20261110](frontend-product-continuity-20261110.md) | 产品流程补全（二） |
-| [frontend-problem-workspace-20261110](frontend-problem-workspace-20261110.md) | 题目工作区与产品流程补全（三） |
-| [frontend-research-closure-20261110](frontend-research-closure-20261110.md) | 前端研究流程补全 |
-| [frontend-research-continuity-20261110](frontend-research-continuity-20261110.md) | 前端研究流程补全（四） |
-| [frontend-research-depth-20261110](frontend-research-depth-20261110.md) | 前端研究流程补全（五） |
-| [frontend-research-completion-20261110](frontend-research-completion-20261110.md) | 研究工作区产品补全 |
-| [frontend-research-followthrough-20261110](frontend-research-followthrough-20261110.md) | 前端产品接续修复 |
-| [frontend-research-lifecycle-20261110](frontend-research-lifecycle-20261110.md) | 前端研究流程收尾 |
-
-## 2026-11-11
-
-| 记录 | 标题 |
-| --- | --- |
-| [frontend-product-state-continuity-20261111](frontend-product-state-continuity-20261111.md) | 前端编辑与状态接续修复 |
-| [frontend-research-product-continuity-20261111](frontend-research-product-continuity-20261111.md) | 前端产品接续修复 |
-
-2026-11-11 之后的发布记录在 [releases/](../releases/)，执行记录在 [execution/](../execution/)。
+- 通过官方验收的证明可查 [LeanEval 归档](../../accepted/README.md)和[后续提交回执](../../submitted/README.md)。
+- 本地验收的源码和检查记录可查 [IMO 2026](../../examples/imo2026/RESULTS.md) 和 [OpenAI Math](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/results/openai-math/README.md)。
+- [研究快照](../../in-progress/README.md)记录采集时的进度。查看旧运行用 `bun run math inspect --run RESULT`，恢复归档源码见[恢复指南](../recovery.md)。复现旧调度器时使用该次运行固定的构建。

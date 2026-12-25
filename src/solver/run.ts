@@ -174,7 +174,7 @@ export async function runSolver(
       'Use --codex FILE or --harness-executable FILE to select a Codex binary. Resume retains the frozen launch settings.',
     );
     console.log(
-      'Codex Lead delegates and communicates with native tools. Lead assigns files to members. The host checks all original targets after the entire team stops. Reproduce host scheduling experiments with their pinned historical revision.',
+      'The Codex Lead assigns files to team members. Once the team stops, the host verifies all original targets.',
     );
     console.log(
       '--skill-preferred-profiles engineer,D011 optionally suggests member work roles and domain specialties from the pinned Skill to the team Lead. The Lead chooses actual assignments and may use other profiles. Omit for no preference on a new run; resume retains the saved selection.',

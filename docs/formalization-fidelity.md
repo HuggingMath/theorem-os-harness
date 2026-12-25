@@ -1,10 +1,6 @@
 # Whole-task fidelity
 
-New CLI model requests freeze `fidelityPolicy: "task-preserving-v2"`. An explicit
-`task-preserving-v1` request remains byte-compatible with its earlier comparison
-query and receipt. An absent field preserves the earlier input, output schema,
-instructions and acceptance rules. Saved requests and judgments are never
-upgraded during recovery.
+The independent generation workflow and v2 model evaluation use `task-preserving-v2` to compare each whole claim with its Lean statement. The default direct generation workflow records compiler evidence. Its Web background review has a separate record. [Choose a workflow](formalization.md)
 
 Every reviewer records each target's complete source claim and candidate claim,
 hypothesis scope, quantifier order, all observed binder IDs and actual conclusion
@@ -12,106 +8,38 @@ dependencies. The host checks target coverage, exact source quotations and the
 binder/dependency lists against its Lean observation. The source interpretation
 and mathematical explanations remain model judgments.
 
-A class-strength question is an environment question, not an open reading. If the
-source's own operations have no instance at the strength the source words give, the
-pinned environment forces the additional structure, and the reviewer reports the
-failing instance synthesis together with the reading it selects and the alternative
-it excludes. The prohibition on adopting a strength because it makes the claim true
-still applies outside that case. Leaving such a question as `unknown` costs a full
-review round without resolving it; the reference ProofNet# run spent three unknown
-rounds on whether a ring is commutative while `Ring` could not state the source's
-own `I * J` at all.
+To decide which class strength a problem requires, try the source operations in the pinned environment. If instance synthesis fails, identify the missing operation, the additional structure it requires and the alternative reading that this rules out. Preserve the weaker assumptions whenever they suffice to state the task.
 
-An approval also supplies a complete `sourceContract`: the reviewer's Lean
-restatement of the original, with complete definitions, erased theorem proofs and
-a bijection covering every candidate and contract target. The reviewer has seen
-the candidate. This is a reviewer-authored source reading, not a blind independent
-formalization or a trusted reference answer.
+An approval includes a `sourceContract`. The reviewer restates the original in Lean after seeing the candidate and supplies a bijection between the two sets of targets. Include complete definitions and use `by sorry` as the entire body of each theorem. The host accepts surrounding whitespace and rejects comments or executable proofs in these bodies.
 
-The host checks that every source-contract theorem body contains only `by sorry`.
-Blank lines and whitespace around these placeholders are allowed. The submitted
-source and its digests remain unchanged; executable theorem proofs and comments
-are still rejected, while complete definitions are retained.
-
-Before admitting approval, the host uses the existing guarded reference Module
-to compare the **whole targets**. It compiles predicate carriers instead of
-admitting source theorems. Model-authored bridge proofs are never executed.
-Comparison artifacts bind source, environment and generated query and are
-checked again when approved artifacts or completed reviews are read.
+The host compiles predicate carriers and applies [guarded reference comparison](formalization-reference.md) to each pair of complete claims. It verifies the source, environment and generated query again when loading approved artifacts or completed reviews.
 
 | Change | Policy |
 | --- | --- |
 | Definitional identity of complete claims, including binder renaming | Supported |
-| Bijective reordering of independent universal binders preserving dependencies | Supported |
-| Existing fixed conjugacy, finite-family, cardinality and Boolean representation rules | Supported in current Mathlib, with their existing side conditions |
-| Whole-structure hypothesis replaced by a hypothesis on the current pair | Separate provability does not justify the replacement |
-| Universal/existential order or dependency changed | Separate provability does not justify the replacement |
-| Relation replaced by a bundled library predicate, or a sameness of two structures restated as an equality of subobjects | The claim's shape changed; separate provability does not justify the substitution |
-| Merely proving both complete claims, or only a stronger-to-weaker implication | Does not establish fidelity |
-| Valid conversion outside the implemented structural rules | `not-established`; no inequivalence is claimed |
+| Reordering independent universal binders | Supported with a bijection that preserves dependencies |
+| Fixed representation conversions | Supported under the [documented side conditions](formalization-reference.md) in current Mathlib |
+| Replacing a whole-structure assumption by a condition on a single pair | Requires a correspondence for the whole task |
+| Changing quantifier order or dependencies | Requires a correspondence for the whole task |
+| Unrecognized conversion or a proof in only one direction | `not-established` |
 
-For example, `(∃ i, ∀ a b, W a b i) → ∀ a b, C a b` and
-`∀ a b i, W a b i → C a b` do not match by binder reordering. The checker cannot
-fill this gap by proving the original theorems independently. For this new
-purpose only, exact definitional identity is admitted even for a baseline-trivial
-claim such as `∀ n : Nat, n = n`; two different provable claims do not pass merely
-because both are true. Earlier requests retain their baseline guards and query
-bytes.
+For example, in `(∃ i, ∀ a b, W a b i) → ∀ a b, C a b`, the premise supplies one witness for all pairs. In `∀ a b i, W a b i → C a b`, the witness can depend on the pair. Reordering independent binders cannot bridge that difference.
 
-New task-preserving-v2 comparisons record method `cardinality-correspondence-v7`
-and receipt schema v6. This restores the complete-identity exception that method
-v6 incorrectly refused for tasks such as `n + 0 = n`. Persisted v5 receipts retain
-their exact generated query and decision; recovery never relabels them.
+With `task-preserving-v2`, the host first checks all target pairs for definitional identity. Even for a trivial conclusion, the identity check requires definitional equality of the complete closed propositions, including their hypotheses. If any pair remains unresolved and time permits, the host checks the entire mapping again with structural and representation rules. The [receipt method](formalization-reference.md#receipt-versions) identifies the check that produced the result.
 
-Generation requires every reviewer to approve and every corresponding Lean check
-to establish correspondence. Unestablished correspondence blocks the artifact
-and returns revision feedback without blacklisting the candidate as a proved
-mismatch. Fixed-candidate evaluation requests an independent recheck when
-correspondence is unestablished; unanimous model approval still becomes `unknown`
-if either required host check is unestablished. Valid unknowns and completed
-roles are preserved on resume.
+Independent generation requires every reviewer to approve and each required Lean check to establish correspondence. An unresolved check returns revision feedback. In fixed-candidate evaluation, it triggers a recheck. The verdict stays `unknown` if either required host check remains unresolved.
 
-The comparison supports pinned standard, current Mathlib and Mathlib 4.8
-environments. The 4.8 path uses structural correspondence without the newer
-representation-rule preludes. Existing reference limits and source restrictions
-remain visible; this policy adds no model-turn, token or wall-clock limit.
+The comparison supports the pinned standard library, current Mathlib and Mathlib 4.8. The 4.8 environment uses structural correspondence. The newer representation rules require current Mathlib.
 
-New CLI generation requests freeze `workflow.reviewScheduling: "parallel"`.
-Reviewers retain separate inputs, workspaces and threads and receive no other
-reviewer's result. The runner waits for **all** roles to finish/close, including
-after a failure, and records results in configured order. Absent scheduling fields
-retain sequential execution. New startup messages use the developer instructions
-without asking the model to reread the identical `ROLE.md`; the frozen file
-remains available for reference.
+## Reviewer execution
 
-For new policy requests, role instructions describe the actual installed
-environment: `standard` has the Lean standard library and no Mathlib mount.
-Planning stops once the object, assumption, conclusion-type and definition
-dependencies are covered. Generation submits after its final declaration check;
-changing comments or notes does not require repeating a successful Lean check.
+Independent generation sets `workflow.reviewScheduling` to `parallel`. Reviewers use separate inputs, workspaces and threads. The runner waits for all roles to close and records their results in configuration order. Requests with no scheduling field run sequentially.
 
-Small role inputs include the complete frozen input and output schema directly
-in the first message (combined UTF-8 size at most 64 KiB). Larger inputs retain
-the complete file-reading protocol. The blind backtranslator still receives
-only its permitted checked snapshot, never the original source. Planners and
-backtranslators may receive one submission reminder after three fully settled
-provider requests, only while usage is complete and budget remains. The reminder
-does not interrupt an active request or waive any output or review requirement.
+When the combined input and output schema fit in 64 KiB, the first message includes them. Larger inputs use frozen files. Blind backtranslation sees only the checked snapshot. Invalid output, such as an inexact quotation, returns to the same reviewer for repair within the original budget. Other valid reviews stay available. A valid `unknown` or `changes_requested` goes to the panel decision.
 
-Structured reviewers receive host feedback when their output fails its contract,
-including a quotation that is not present verbatim in the supplied text. They
-repair that output in their own independent thread with the same frozen input.
-If a turn finished before feedback could arrive, the next turn resumes only that
-reviewer; valid sibling reviews and the existing candidate remain available.
-Every repair turn remains inside the original time and provider-usage budget.
-A valid semantic judgment, including `unknown` or `changes_requested`, leaves
-this repair path and follows the normal panel decision.
+The model is responsible for the interpretation of the source. Independently reviewed artifacts record `authority: "model"` and `proofVerified: false`. The proof solver checks the frozen Lean targets separately.
 
-These checks constrain admitted task transformations. They do not certify that a
-source contract captures every natural-language requirement, establish independent
-model errors or accept an original theorem proof. Artifacts still record
-`authority: "model"` and `proofVerified: false`. Generation fidelity, review
-performance and subsequent proof acceptance need separate measurements.
+## Regression tests
 
 Run the complete formalization regression suite with both pinned environments:
 

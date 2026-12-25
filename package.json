@@ -2,7 +2,7 @@
   "name": "theorem-os",
   "version": "0.1.0",
   "private": true,
-  "description": "Composable mathematical research agents with Lean-verified proof acceptance and replaceable research components.",
+  "description": "TheoremOS Harness runs and resumes solo or team proof sessions and checks every original goal with Lean 4.",
   "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=22",

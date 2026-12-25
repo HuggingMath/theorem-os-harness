@@ -46,6 +46,22 @@ export function combineWebLibraryPacks(...packs: (LibraryPack | undefined)[]): L
     : undefined;
 }
 
+/** The precheck and the worker must import exactly the same frozen dependencies. */
+export function webProblemLibrary(
+  input: WorkerInput['input'],
+  configuredLibrary?: LibraryPack,
+  evidence?: Pick<FormalizationCompiledCandidate, 'request' | 'candidate' | 'compilation'>,
+) {
+  const frozen =
+    evidence &&
+    assertFormalizationLibraryPack(
+      evidence.request.library,
+      evidence.candidate.source,
+      evidence.compilation.diagnostics.libraryPack,
+    );
+  return combineWebLibraryPacks(frozen, configuredLibrary ?? (frozen ? undefined : selectWebLibraryPack(input)));
+}
+
 /** Keep the approved original and evidence digest in the native frozen problem, across disposable containers. */
 export function prepareWebProblem(
   directory: string,
@@ -54,16 +70,6 @@ export function prepareWebProblem(
 ) {
   const { input } = request;
   const configuredLibrary = options.libraryPack ?? request.researchConfiguration?.libraryPack;
-  const taskLibrary = (evidence?: Pick<FormalizationCompiledCandidate, 'request' | 'candidate' | 'compilation'>) => {
-    const frozen =
-      evidence &&
-      assertFormalizationLibraryPack(
-        evidence.request.library,
-        evidence.candidate.source,
-        evidence.compilation.diagnostics.libraryPack,
-      );
-    return combineWebLibraryPacks(frozen, configuredLibrary ?? (frozen ? undefined : selectWebLibraryPack(input)));
-  };
   const taskFile = path.join(directory, 'task.md');
   if (request.compiledFormalization) {
     if (request.formalization || !input.formalizationId) throw new Error('formalization_binding_missing');
@@ -89,7 +95,7 @@ export function prepareWebProblem(
       source: compiled.candidate.source,
       task,
       environment: compiled.request.environment,
-      libraryPack: taskLibrary(compiled),
+      libraryPack: webProblemLibrary(input, configuredLibrary, compiled),
     });
     fs.writeFileSync(path.join(directory, 'compiled-formalization.json'), JSON.stringify(compiled), {
       flag: 'wx',
@@ -110,7 +116,9 @@ export function prepareWebProblem(
     const frozen = path.join(directory, 'formalized');
     fs.mkdirSync(frozen, { mode: 0o700 });
     writeFormalizationArtifact(frozen, evidence);
-    const seed = bootstrapFormalizedProblem(frozen, { libraryPack: taskLibrary(evidence) });
+    const seed = bootstrapFormalizedProblem(frozen, {
+      libraryPack: webProblemLibrary(input, configuredLibrary, evidence),
+    });
     fs.writeFileSync(
       taskFile,
       fs.readFileSync(seed.taskFile, 'utf8') + '\n\nAdditional research instructions:\n' + input.task + '\n',
@@ -122,7 +130,7 @@ export function prepareWebProblem(
     source: input.source,
     task: input.task,
     environment: input.environment ?? 'standard',
-    libraryPack: taskLibrary(),
+    libraryPack: webProblemLibrary(input, configuredLibrary),
   });
   fs.writeFileSync(
     taskFile,

@@ -2,23 +2,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { marked } from 'marked';
 
-// Current user and contributor entry points. Historical evidence keeps its original paths.
-const guides = [
-  'README.md',
-  'README.zh-CN.md',
-  'CONTRIBUTING.md',
-  'CONTRIBUTING.zh-CN.md',
-  'SECURITY.md',
-  'docs/README.md',
-  'docs/usage.md',
-  'docs/web-workbench.md',
-  'docs/solver-modules.md',
-  'examples/README.md',
-  'examples/getting-started/README.md',
-  'examples/dimitrov/README.md',
-];
+// Check maintained guides even when running from a source archive without Git metadata.
 const requested = process.argv.slice(2);
-const pages = requested.length ? requested : guides;
+const pages = requested.length
+  ? requested
+  : fs.globSync(
+      [
+        '*.md',
+        '.github/**/*.md',
+        'LICENSES/*.md',
+        'docs/**/*.md',
+        'examples/**/*.md',
+        'research/*.md',
+        'resources/**/*.md',
+        'scripts/**/*.md',
+        'skills/**/*.md',
+      ],
+      { exclude: ['examples/imo2026/results/**'] },
+    );
 let checked = 0;
 for (const page of pages) {
   const tokens = marked.lexer(fs.readFileSync(page, 'utf8'));

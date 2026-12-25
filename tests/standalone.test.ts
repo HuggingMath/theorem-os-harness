@@ -380,8 +380,16 @@ describe('standalone CLI', () => {
   it('lists the mathematical commands and rejects the removed runtime command', () => {
     const help = spawnSync('bun', [cli, '--help'], { encoding: 'utf8', timeout: 10_000, maxBuffer: 16_384 });
     expect(help.status).toBe(0);
-    expect(help.stdout).toContain('bootstrap-imo');
-    for (const command of ['doctor', 'example', 'formalize']) {
+    for (const command of [
+      'doctor',
+      'example',
+      'formalize',
+      'build',
+      'bootstrap-imo',
+      'bootstrap-lean-eval',
+      'freeze-retrieval',
+      'summarize',
+    ]) {
       expect(help.stdout).toContain(command);
       const commandHelp = spawnSync('bun', [cli, command, '--help'], {
         encoding: 'utf8',

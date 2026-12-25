@@ -1,10 +1,6 @@
 # Reproduce the public IMO2026 Q1 example
 
-For paired single-agent, independent-parallel and cooperative experiments, see
-the [comparison protocol](COMPARISON.md).
-
-For archived GPT-5.6 results on all six questions, complete Lean proofs and
-first-party per-question comparisons, see [public results](RESULTS.md).
+The [archived results](RESULTS.en.md) include complete Lean proofs and per-question comparisons for all six problems.
 
 This example runs the ordinary solver on all five public Q1 targets from
 `humanfia/imo2026` at commit `834c01f2ecac89b648759b1c95bc6180b0ede149`.
@@ -19,12 +15,10 @@ these formalizations. The underlying Olympiad problems belong to the
 International Mathematical Olympiad. This notice grants no new rights in
 the original problem texts.
 
-The case uses `gpt-6.1-sol`, `xhigh`, a Codex native team of up to four members
-including Lead, a shared 30-minute solving limit and 20 total turns.
-A completed run is accepted only if
-all original targets pass host Lean verification after integration. This is a
-local evaluation (`official: false`). A demonstration run can remain incomplete
-within its budget; the example does not promise a solved task.
+The script sets `gpt-6.1-sol`, `xhigh` and a Codex team of up to four agents including
+the Lead. The team shares 30 minutes of solving time. The host allows up to 20
+dispatches to the Lead and checks all five original targets with Lean. The result
+is local (`official: false`).
 
 ## Requirements
 
@@ -48,12 +42,8 @@ Copy it to a local file, replace the paths, and set
 `DEEPSCIENTIST_MATH_ENV_FILE` to that file. Keep Lean/Elan on your shell's PATH
 for the dependency download step.
 
-Run the complete `import Mathlib` check on a host with enough memory for Lean
-and the other processes sharing its account limit. The first Q1 investigation
-found a 12 GiB account limit on the login node, despite much more available host
-memory. Moving only the toolchain to local disk did not resolve the timeout.
-Use a compute allocation when the login node is constrained; a CPU allocation
-does not require a GPU. Check the account or job cgroup limit as well as host RAM.
+Run the complete `import Mathlib` check on a host with enough memory for Lean.
+Check the account or job cgroup limit as well as host RAM.
 
 If the pinned toolchain lives on shared storage, copy its `bin` and `lib` trees
 to local disk, preserve relative symlinks, and compare every file using SHA-256
@@ -91,10 +81,8 @@ evaluation. Timeouts, errors and incomplete outcomes remain visible.
 For an existing pinned benchmark checkout, set `MATH_EXAMPLE_REPO` before
 `prepare`. With an already prepared compatible cache, set
 `MATH_EXAMPLE_SKIP_CACHE=1` and configure its trusted root in your math environment
-file. These options reuse local resources; the task and target identities stay
-pinned. Preserve the original build and environment to resume a run.
-Use the original TheoremOS revision and build for a saved historical case.
-To try the native team, prepare a separate case directory.
+file. To resume an existing case, use its original build, environment and
+TheoremOS revision. Prepare a new case for a different configuration.
 
 ## Inspect the run
 
@@ -104,9 +92,5 @@ bun run math inspect --run /absolute/new/imo-q1-case/result.json \
   --format plan --output /absolute/new/imo-q1-case/plan.json
 ```
 
-The report separates recorded proof checks, open conditions, review, and final
-evaluation. It can inspect a running checkpoint before `result.json` exists.
-It reads stored evidence and does not rerun Lean.
-
-The native Lead owns the route and member assignments. Start a separate case
-if you want to measure a different configuration.
+You can also pass the result path during a run. `inspect` reads the saved checkpoint,
+including proof checks, open conditions and any final evaluation.

@@ -184,6 +184,7 @@ function observation(runId: string): WebObservation {
 class ResearchFixtureRunner implements WebRunner {
   calls: WorkerInput[] = [];
   commands: { runId: string; command: WebCommand }[] = [];
+  statementChecks: Parameters<WebPrecheckRunner>[0][] = [];
   checks: Parameters<WebPrecheckRunner>[0][] = [];
   beforeCheck?: () => void;
   private observations = new Map<string, WebObservation>();
@@ -232,6 +233,11 @@ class ResearchFixtureRunner implements WebRunner {
     this.completions.get(runId)!();
   }
   check: WebPrecheckRunner = async value => {
+    // Statement reviews supply probes even when the list is empty.
+    if (value.probes !== undefined) {
+      this.statementChecks.push(structuredClone(value));
+      return { output: '', exitCode: 0, timedOut: false, refutations: [] };
+    }
     this.checks.push(structuredClone(value));
     this.beforeCheck?.();
     return {
@@ -351,6 +357,78 @@ describe('collaborative research through the actual HTTP service', () => {
     expect(response.status, `${route}: ${JSON.stringify(result)}`).toBe(status);
     return result.item;
   }
+  it('keeps direct messages between their two participants and acknowledges only the messages viewed', async () => {
+    const alice = await client('Alice'),
+      bob = await client('Bob'),
+      carol = await client('Carol');
+    const inbox = '/api/research/messages';
+    const toBob = inbox + '/' + bob.researcherId,
+      toAlice = inbox + '/' + alice.researcherId;
+    const note = { requestId: 'send-1', text: '  Private draft of the lemma  ' };
+    expect((await request(undefined, inbox)).status).toBe(401);
+    expect((await request(alice, toAlice, note)).status).toBe(400);
+    expect((await request(alice, toBob, { ...note, text: '   ' })).status).toBe(400);
+    expect((await request(alice, toBob, { ...note, sender: carol.researcherId })).status).toBe(400);
+    const send = () => item(alice, toBob, note, 'POST', 201);
+    const [first, retry] = await Promise.all([send(), send()]);
+    expect(first).toEqual(retry);
+    expect(first).toEqual({
+      sender: alice.researcherId,
+      sequence: 1,
+      text: note.text.trim(),
+      createdAt: expect.any(String),
+    });
+    expect((await request(alice, toBob, { ...note, text: 'Different text' })).status).toBe(409);
+    expect(await item(alice, inbox + '/unread')).toBe(0);
+    expect(await (await request(bob, inbox)).json()).toEqual({
+      items: [{ peer: { id: alice.researcherId, displayName: 'Alice' }, latest: first, unread: 1 }],
+      unread: 1,
+    });
+    expect((await item(carol, toAlice)).messages).toEqual([]);
+    expect((await item(carol, toBob)).messages).toEqual([]);
+    expect((await request(carol, toAlice + '/read', { requestId: 'guess', through: 1 })).status).toBe(400);
+    for (const url of [inbox, '/api/research/feed', '/api/research/people/' + alice.researcherId]) {
+      expect(await (await request(carol, url)).text()).not.toContain(first.text);
+    }
+    await item(alice, toBob, { requestId: 'send-2', text: 'Next message' }, 'POST', 201);
+    const read = (through: number) => item(bob, toAlice + '/read', { requestId: 'read-' + through, through });
+    expect(await read(1)).toEqual({ unread: 1 });
+    expect(await read(2)).toEqual({ unread: 0 });
+    expect(await read(1)).toEqual({ unread: 0 });
+    const reply = await item(bob, toAlice, { requestId: 'send-1', text: 'Reply' }, 'POST', 201);
+    expect((await item(alice, toBob)).messages.at(-1)).toEqual(reply);
+    expect(await item(alice, inbox + '/unread')).toBe(1);
+    await item(
+      bob,
+      '/api/research/profile',
+      { requestId: 'hide', displayName: 'Hidden name', visibility: 'private', expectedRevision: 1 },
+      'PUT',
+    );
+    expect((await request(carol, toBob, note)).status).toBe(404);
+    expect((await item(alice, toBob)).peer).toEqual({ id: bob.researcherId });
+    service.research.projects.forgetOwner(bob.owner);
+    expect(await item(alice, inbox + '/unread')).toBe(0);
+    expect((await request(alice, toBob)).status).toBe(404);
+  });
+  it('pages direct messages across storage boundaries and deduplicates older retries', async () => {
+    const alice = await client('Alice'),
+      bob = await client('Bob');
+    const projects = service.research.projects;
+    for (let n = 1; n <= 53; n++)
+      projects.sendMessage(alice.owner, bob.researcherId, { requestId: 'm' + n, text: 'Message ' + n });
+    const thread = '/api/research/messages/' + alice.researcherId;
+    const latest = await item(bob, thread);
+    expect(latest.messages).toHaveLength(50);
+    expect(latest.before).toBe(4);
+    const older = await item(bob, thread + '?before=' + latest.before);
+    expect(older.before).toBeUndefined();
+    expect([...older.messages, ...latest.messages].map(message => message.sequence)).toEqual(
+      Array.from({ length: 53 }, (_, i) => i + 1),
+    );
+    expect(projects.sendMessage(alice.owner, bob.researcherId, { requestId: 'm1', text: 'Message 1' })).toEqual(
+      older.messages[0],
+    );
+  });
   async function newRun(client: Client, changes: Partial<WebRunInput> & { requestId?: string } = {}) {
     const submitted = { ...input(), ...changes };
     let run: WebRun;
@@ -996,6 +1074,7 @@ describe('collaborative research through the actual HTTP service', () => {
     const stale = await request(alice, route + '/publish', { ...input, previewDigest: preview.previewDigest });
     expect(stale.status).toBe(409);
     expect((await stale.json()).error).toBe('发布内容已改变，请重新预览并审阅后发布。');
+    expect(runner.statementChecks).toMatchObject([{ source: original, environment: 'standard' }]);
     expect(runner.checks).toHaveLength(0);
     expect((await item<ResearchAsset>(alice, route)).revision).toBe(asset.revision);
     const latest = await item<ResearchAssetPreview>(alice, route + '/preview');

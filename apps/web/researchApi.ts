@@ -467,6 +467,17 @@ export class WebResearchApi {
       writable();
       return value;
     };
+    if (section === 'messages') {
+      if (!owner) fail(401, '请先登录。');
+      if (method === 'GET' && !id) return { status: 200, body: this.projects.messageInbox(viewer) };
+      if (method === 'GET' && id === 'unread' && !action) return item(this.projects.messageInbox(viewer, true).unread);
+      if (method === 'GET' && id && !action)
+        return item(this.projects.messageThread(viewer, id, url.searchParams.get('before')));
+      if (method === 'POST' && id && !action) return item(this.projects.sendMessage(viewer, id, await body()), 201);
+      if (method === 'POST' && id && action === 'read' && !ref)
+        return item(this.projects.readMessages(viewer, id, await body()));
+      fail(404, '找不到该请求。');
+    }
     const journey = await this.journey(url, method, viewer, body);
     if (journey) return journey;
     const annotations = await handleResearchAnnotations(url, method, viewer, body, this.projects);

@@ -1,533 +1,193 @@
-# Saved Theorem Knowledge
+# Search and reuse checked Lean declarations
 
-`theorem-os knowledge` makes previously checked proof work searchable without a
-model, a running campaign, or an embedding service. Its JSON interface is callable
-from an agent or a shell.
+Use `theorem-os knowledge` to search saved proof sources, read a declaration in context and trace its dependencies. Recheck each result in the target Lean project. If the task uses `THEOREMOS_LIBRARY_HOST_CONFIG`, build its [authorized catalog](LIBRARY-HOST-CONFIG.md#installed-knowledge-authorization) from the installed modules and pass `--workspace` when reading it.
 
-## Build a Catalog
+## Build a catalog
+
+Run this example from the repository root with Bun and the project dependencies installed. It indexes the two proof archives offline. Only `knowledge enrich` invokes Lean.
 
 ```bash
-bun bin/math.ts knowledge build \
-  --state /PATH/previous-run/result.json.runtime/state.json \
-  --state /PATH/another-run/result.json.runtime/state.json \
+work=$(mktemp -d)
+catalog="$work/catalog.json"
+bun run math knowledge build \
   --accepted-manifest accepted/accepted.json \
   --submitted-manifest submitted/submitted.json \
-  --output /PATH/knowledge/catalog.json \
-  --report /PATH/knowledge/import.json
+  --output "$catalog" --report "$work/import.json"
+bun run math knowledge stats --catalog "$catalog"
+bun run math knowledge search --catalog "$catalog" --query sunflower --limit 3
 ```
 
-Inputs are explicit. Run imports include both current tasks and historical task
-versions; only recorded, unconditional kernel checks with matching task versions,
-receipts and committed source bytes are eligible. Conditional, failed, stale,
-unavailable and mismatched records are reported as skipped. Archived accepted and
-locally verified submissions must match their recorded source hashes. Their
-theorem/lemma declarations retain the submission's evidence category; each helper
-is not a separate official result.
+The build verifies the source hashes in both manifests. Each declaration inherits its submission’s evidence category. The submitted manifest records the local check at submission time. For subsequent official decisions, see the [accepted proofs](../accepted/README.md) and [submission results](../submitted/README.md).
 
-To import a specific native team delivery, select it by its delivery ID:
+Keep `catalog.json` and `catalog.json.objects/` together. The default V2 manifest stores metadata and identifies each source object by SHA-256. Search and statistics read the metadata. A lookup verifies the declaration against the source and checks the size and digest of each requested file. The build returns the manifest’s `sha256` and counts. The optional report lists skipped records.
+
+## Search and read
+
+Find `Submission.Helpers.sunflower_of_disjoint_petals` among the hits above. In the same shell, set `digest` to the build’s `sha256` and `id` to the hit’s `id`. These commands return the declaration, a source excerpt and a bounded metadata record.
 
 ```bash
-bun bin/math.ts knowledge build \
+bun run math knowledge get --catalog "$catalog" --sha256 "$digest" --id "$id"
+bun run math knowledge source --catalog "$catalog" --sha256 "$digest" --id "$id" \
+  --file Submission/Helpers.lean --name Submission.Helpers.sunflower_of_disjoint_petals \
+  --lines 80 --max-bytes 16000
+bun run math knowledge get --catalog "$catalog" --sha256 "$digest" --id "$id" \
+  --metadata --max-bytes 16000
+```
+
+Use `get --source Submission/Helpers.lean` with the same catalog, digest and ID to read the complete file. A `source-header` may depend on section variables, namespaces, instances, definitions, imports and notation elsewhere in that file. Check the entire context before adapting the declaration in an editable source file.
+
+| Search option | How it affects the results |
+| --- | --- |
+| `--query` | Supply up to eight queries per command. They share a search index. The search matches names, types, descriptions and dependencies. It recognizes common notation and terms such as `partial derivative` for `pderiv`. |
+| `--goal` | Paste a Lean goal with its local context, alone or with keywords. The ranker compares the shape of supported typed binders independently of variable names. Other syntax uses lexical scores. |
+| `--problem ID` | Restrict hits to the specified source problem. |
+| `--environment` and `--problem-receipt` | Prefer matching versions of a relevant theorem. Each match field can be `match`, `different`, `unknown` or `not-requested`. Check the premises and type of the selected version with Lean. |
+
+Search groups exact interfaces by name, type and type kind. Proof variants of one interface contribute one document to keyword frequency. Versions with different contexts and environments have distinct IDs. Lookups prefer exact qualified names. Short names must be unambiguous and `_root_.` requires a root declaration.
+
+### Read bounded source excerpts
+
+For `source`, choose one of `--name`, `--start-line` or `--offset`. Named lookup also finds definitions and helpers in the same context that lack a catalog entry. Line numbers start at one. The default page has at most 80 lines and 16,000 output bytes. The limits are 200 lines and 65,536 bytes, including the JSON response and trailing newline.
+
+Follow `nextOffset` with `--offset` to resume at the exact UTF-16 code unit, including within long lines. `nextStartLine` can repeat part of the last line. The response identifies the source hash, positions, truncation and declaration coverage. A complete declaration may still be a `source-excerpt-not-complete-context`.
+
+### Read bounded metadata
+
+`get --metadata` omits proof bodies. Each field contains a complete value or a read handle. For a deferred field, add `--field type --offset 0` or use the field named in the handle. Follow `nextOffset` until `truncated` is false. Join the pages, verify the field digest, then parse JSON fields such as premises, dependencies, provenance, related versions and file lists. Offsets count UTF-16 code units and preserve surrogate pairs.
+
+## Inspect dependencies and consumers
+
+```bash
+bun run math knowledge dependencies --catalog "$catalog" --sha256 "$digest" --id "$id" --depth 2
+bun run math knowledge consumers --catalog "$catalog" --sha256 "$digest" --id "$id" \
+  --limit 8 --max-bytes 16000
+```
+
+`dependencies` follows recorded statement and proof references to a depth of 0 to 8. Check the truncation flags for node, reference and version limits.
+
+- `indexed` identifies one entry in the same source context and environment.
+- `source-available` identifies a file retrievable with `get --id SOURCE_THEOREM_ID --source FILE`. Read the file to resolve the declaration.
+- `ambiguous` and `missing-source` identify unresolved references. Unavailable dependency reports mean unknown coverage.
+
+`consumers` follows references in reverse, matching the file and qualified name within the same source context and known environment. Each row separates statement and proof uses and supplies handles for the type, premises, elaboration and source. Here `nextOffset` counts rows. These edges record transitive references. Inspect the proof for actual arguments and remaining goals. If the archive lacks reference data, an empty list leaves usage unknown.
+
+## Import saved runs
+
+Add one or more `--state` inputs to a new catalog. To extend the example catalog, pass `--merge` and choose a fresh output path. To import specific team deliveries, use exactly one state and repeat `--team-delivery` as needed.
+
+```bash
+bun run math knowledge build --merge "$catalog" \
   --state /PATH/previous-run/result.json.runtime/state.json \
-  --team-delivery DELIVERY_ID \
-  --output /PATH/knowledge/team-catalog.json
+  --state /PATH/another-run/result.json.runtime/state.json \
+  --output "$work/extended.json"
+
+bun run math knowledge build \
+  --state /PATH/previous-run/result.json.runtime/state.json \
+  --team-delivery DELIVERY_ID --output "$work/team.json"
 ```
 
-The delivery need not have been adopted by Lead. Its checked auxiliary definitions
-and theorems come from the saved source version. A catalog entry retains its
-origin; using it as proof in a new problem still requires checking it in that
-problem's Lean environment. Repeat `--team-delivery` to select another delivery.
+[Run imports](../src/solver/theoremKnowledgeRuns.ts) accept unconditional kernel checks whose task versions, receipts and committed bytes agree. The skip report identifies conditional, failed, stale, unavailable and mismatched records. Keep each source and checked projection commit available. Allowed files and project manifests are stored once by content hash. `Solution.lean`, journals, sessions, environment files and credentials stay outside the source catalog.
 
-The producer of a selected delivery is the member who submitted it. If A delivers
-`h` and B later delivers the unchanged `h` together with a new theorem `g`,
-the catalog can trace that copy of `h` to A. B's use of `h` to prove `g`
-is a dependency, not a transfer of `g` from A. Looking at another member's work,
-or adopting a declaration and then rewriting it, does not establish an exact
-transfer. Recording that origin does not import other declarations from A.
+A selected delivery may include checked definitions and lemmas that the Lead has yet to adopt. The catalog records the submitting member and traces exact copies. If A supplies `h` and B sends the same `h` alongside a new proof of `g` using `h`, A is the source of the copy and B is the author of `g`. A rewritten proof has its own origin.
 
-Declaration lookup prefers an exact qualified name over a colliding raw name.
-An unqualified alias is usable only when it identifies one declaration; `_root_.`
-requires the exact root name. Run imports bind receipts to that precise header.
+For single-file consumers, build with `--format v1`. Convert a V1 catalog with `bun run math knowledge pack --catalog FILE --sha256 HASH --output NEW_FILE`. The packer verifies the original, preserves theorem IDs, contexts and provenance, and records the input digest as `originSha256`. Pin the new manifest by its own digest. [Catalog formats](../src/solver/theoremKnowledgeStore.ts)
 
-The catalog retains complete types, explicit premises, available statement/proof
-references, source and checked-projection commits, environment identities and
-provenance. Closed helper task types are distinguished from source headers whose
-variables and scopes require the complete archived file. Missing dependency
-reports remain explicitly unavailable. Full allowed source files and Lean project
-manifests are stored by content hash. `Solution.lean`, journals, sessions,
-environment files and credentials are excluded.
+## Enrich archived interfaces
 
-Names alone do not identify a theorem. Different source contexts and environments
-remain distinct versions. Identical source bytes are stored once. An incremental
-build uses a new output path:
+Use `enrich` to recover full Lean types and references for one problem. Supply a complete proof archive, its pinned toolchain and frozen dependencies. The command runs in a disposable copy with no time limit and handles cancellation. If the archive lacks a baseline dependency, restore it from the pinned official bytes in a separate archive and manifest. Keep the original hashes and baseline provenance.
 
 ```bash
-bun bin/math.ts knowledge build \
-  --merge /PATH/knowledge/catalog-v1.json \
-  --state /PATH/new-run/result.json.runtime/state.json \
-  --output /PATH/knowledge/catalog-v2.json
-```
-
-Existing catalogs are never overwritten. The build result reports a SHA-256
-digest, counts and an optional detailed skip report.
-
-New builds default to the V2 format: a pinned metadata manifest and a sibling
-`CATALOG_FILENAME.objects` directory containing complete source files by SHA-256.
-Search and statistics validate metadata identities without opening every proof
-file. A theorem lookup checks its declaration against the source; requested source
-objects are checked by hash and byte count whenever read. Keep the manifest and
-object directory together when moving a catalog. `originSha256` records ancestry;
-the new manifest's own SHA-256 is the identity to pin.
-
-V1 catalogs remain readable. Convert one without changing theorem IDs, contexts,
-provenance or its original files:
-
-```bash
-bun bin/math.ts knowledge pack \
-  --catalog /PATH/knowledge/catalog-v1.json \
-  --sha256 ORIGINAL_CATALOG_SHA256 \
-  --output /PATH/knowledge/catalog-v2.json
-```
-
-Packing fully verifies the old catalog before writing. `build --format v1` is
-available for consumers that need the original single-file format.
-
-## Enrich Archived Interfaces
-
-Only an explicit enrichment operation invokes Lean. It uses a disposable copy of
-the complete archived proofs and an already installed, matching pinned toolchain:
-
-```bash
-bun bin/math.ts knowledge enrich \
+bun run math knowledge enrich \
   --accepted-manifest accepted/accepted.json --problem PROBLEM_ID \
-  --output /PATH/knowledge/accepted-enrichment.json
+  --output "$work/enrichment.json"
 
-bun bin/math.ts knowledge build \
+bun run math knowledge build \
   --accepted-manifest accepted/accepted.json \
-  --accepted-enrichment /PATH/knowledge/accepted-enrichment.json \
-  --output /PATH/knowledge/enriched-catalog.json
+  --accepted-enrichment "$work/enrichment.json" \
+  --output "$work/enriched.json"
 ```
 
-Use `--submitted-manifest` and `--submitted-enrichment` for the archived local
-verification records. The four proofs in that submission received an official
-4/4 pass in [LeanEval submission #2144](https://github.com/leanprover/lean-eval-submissions/issues/2144)
-on October 16, 2026; the manifest preserves their earlier pending status.
-An enrichment snapshot may cover one problem in a larger manifest.
-Other problems and missing roots retain unknown
-coverage. Enrichment has no time limit and responds to cancellation. It does not
-install toolchains, replace unavailable versions, invoke a model or run a solver.
-External package dependencies require the existing frozen proof environment;
-mutable packages cannot establish a reusable environment identity.
+For the submitted archive, pair `--submitted-manifest` with `--submitted-enrichment`. The enrichment file binds the manifest, record, source commit, files, configuration, tools, environment, collector, queries and diagnostics. A later build validates those bindings offline. Uncollected problems and missing declarations have unknown coverage.
 
-The independent, immutable sidecar binds the original manifest bytes, archive
-record, source commit, every source and configuration file, actual tools and
-environment, collector version and complete query templates. It embeds the exact
-queries, full type exports, statement contexts and diagnostic artifacts with
-their hashes. Explicit mismatches are rejected. Ordinary builds and searches do
-not compile archives, and importing a sidecar does not need its old compiler.
+Inspect the result with `get --metadata --field elaboration`. The collector checks the exported full type by elaborating it again in the recorded environment. The result includes universes, statement context and omissions alongside the original source header. An oversized readable statement can be omitted while retaining the full type and references.
 
-Successful collection adds an `elaboration` field with the full Lean type,
-universe parameters, available statement context, explicit omissions and
-collection identities. The proof-aware full type is checked by elaborating it
-back in the recorded environment. The original `type` and `source-header` remain
-intact. Inspect the complete addition with `get --metadata --field elaboration`,
-following `nextOffset` until `truncated:false` and parsing the joined JSON. A
-failed or unavailable collection never becomes an empty dependency report.
-This information remains historical and advisory; it creates no M2 or S3 receipt.
+[Collector validation](../src/solver/theoremKnowledgeEnrichment.ts) uses the generator recorded in the file. Full types have byte limits of 2,000,000 for v3, 256,000 for v2 and 24,000 for v1. Reference collection allows 4,096 references per closure, 256,000 report bytes and 2,000,000 distinct visited constants. Check the recorded reason when coverage is unavailable.
 
-Collector v3 exports fully explicit proof-aware types up to 2,000,000 bytes with
-the same Lean round-trip equivalence check. This is an offline storage limit;
-search previews and model context budgets keep their existing bounds. Collector
-v1 and v2 retain their exact generators and 24,000 / 256,000 byte limits. The readable statement
-context keeps its existing limits; an oversized readable type is recorded as an
-omission without discarding a successfully round-tripped full type or references.
-Other Lean compilation and type-export errors still fail collection. Explicit reference collection allows up to
-4,096 references per closure, 256,000 report bytes and 2,000,000 distinct visited
-constants. Unavailable references retain their specific traversal, count, byte or
-missing-proof reason. These limits apply to archive enrichment; ordinary solver
-diagnostics keep their existing bounds. Readers validate each known collector's
-exact generator identity, so existing v1 and v2 sidecars remain readable without Lean.
+To retry failed, unavailable or missing roots, repeat `enrich` with `--retry-enrichment "$work/enrichment.json"` and a fresh output path. The collector verifies the first snapshot and toolchain before launching Lean and stops if all roots succeeded. The retry keeps the original query indices and contains only the retried roots. Keep both files.
 
-Retry only failed, unavailable or missing roots in a validated earlier snapshot:
+## Read research findings
+
+Import the conditions, blockers and evidence of a saved attempt with `--include-findings`. Supply the same flag when searching. Use the resulting catalog’s digest for `CATALOG_SHA256`.
 
 ```bash
-bun bin/math.ts knowledge enrich \
-  --accepted-manifest accepted/accepted.json --problem PROBLEM_ID \
-  --retry-enrichment /PATH/knowledge/accepted-enrichment.json \
-  --output /PATH/knowledge/retry-enrichment.json
-```
+bun run math knowledge build \
+  --include-findings --state /PATH/previous-run/result.json.runtime/state.json \
+  --output "$work/findings.json"
 
-The retry validates the previous manifest, complete record binding and toolchain
-before invoking Lean. It preserves the original query indices and writes a new
-sidecar containing only the selected collection results. Successful roots in the
-previous snapshot are skipped. A retry with no remaining roots fails before Lean.
-Both sidecars remain independent historical evidence; the retry snapshot alone
-does not include successful results from the previous snapshot.
-
-If a published proof snapshot omits an official baseline dependency, reconstruct
-an independent archive and manifest from the pinned official bytes before
-collecting. Retain the original manifest, source hashes and baseline provenance
-alongside the restored projection. Adding an unverified earlier workspace copy
-does not establish its identity as an accepted dependency.
-
-## Inspect Historical Consumers
-
-```bash
-bun bin/math.ts knowledge consumers \
-  --catalog /PATH/knowledge/enriched-catalog.json --sha256 CATALOG_SHA256 \
-  --id THEOREM_ID --limit 8 --max-bytes 16000
-```
-
-Search hits include this reading handle. Consumers reverse recorded references
-only within the same complete source context and a known, identical environment,
-matching the exact file and qualified declaration name. Statement and proof uses
-are reported separately. These edges describe local transitive reference closures;
-they do not record direct application arguments or establish applicability in a
-new problem. An empty list is not evidence that no useful consumer exists.
-
-Each row includes complete small interfaces or explicit previews, hashes and
-metadata continuations for its type, premises and elaboration. Source and context
-handles locate the corresponding proof and project files. The complete JSON
-response, including its newline, respects `--max-bytes`; `nextOffset` continues
-with `--offset N`. Offsets count consumer rows in this command, rather than text
-code units. Read the consumer's complete premises and source before adapting the
-application, then check its remaining goals in the current problem with Lean.
-
-## Advisory Route Memory
-
-Import recorded research separately from checked theorems with an explicit option:
-
-```bash
-bun bin/math.ts knowledge build \
-  --include-findings --state /PATH/old-run/result.json.runtime/state.json \
-  --output /PATH/knowledge/catalog-with-findings.json
-
-bun bin/math.ts knowledge search \
-  --catalog /PATH/knowledge/catalog-with-findings.json --sha256 CATALOG_SHA256 \
+bun run math knowledge search \
+  --catalog "$work/findings.json" --sha256 CATALOG_SHA256 \
   --include-findings --query 'density counterexample' --goal 'EXACT_LEAN_TYPE'
 
-bun bin/math.ts knowledge finding \
-  --catalog /PATH/knowledge/catalog-with-findings.json --sha256 CATALOG_SHA256 \
+bun run math knowledge finding \
+  --catalog "$work/findings.json" --sha256 CATALOG_SHA256 \
   --id FINDING_ID --max-bytes 16000
 ```
 
-The importer verifies task and dependency versions, the finding digest and the
-complete journal at its fixed delivery commit. Private sources and dependencies
-are excluded by default. Records preserve exact contracts, assumptions, blockers,
-remaining inputs, evidence and reconsideration conditions. Task names do not enter
-the mathematical scope digest. Lexical recall never establishes equal hypotheses;
-even a recorded claim of a Lean counterexample remains advisory until rechecked.
+The importer verifies the task and dependency versions, finding digest and complete journal at the delivery commit. It excludes private sources and their dependents. The scope digest omits task names. Findings have their own records. Read each page with `--offset` set to the previous `nextOffset`, join the text and check the digest before parsing JSON. Review the assumptions and reopening conditions against the current goal, then recheck any claimed counterexample.
 
-Finding reads return exact JSON text pages. Continue with `--offset nextOffset`,
-join the text and verify its digest before parsing the full record. V1 and V2
-catalogs preserve these records without adding them to checked theorem entries or
-installing their historical sources. A finding cannot grant acceptance or park a
-current task. Attached catalogs may contribute at most two finding hints per
-target, sharing the existing 4 KiB context allowance.
+## Attach a catalog to a run
 
-Within one context build, route searches for distinct goals prepare the recorded
-statements and summary terms once. Each request keeps its complete raw goal and
-independent ranking; exact matches include source and dependency statements.
-Environment and receipt matches remain annotations. Repeated requests return
-independent result objects, and later calls read the metadata again.
-
-## Search and Read
+Supply `--knowledge-base` with a prepared workspace, a task file and a fresh result path. `--startup-only` checks the inputs and prepares the run offline.
 
 ```bash
-bun bin/math.ts knowledge stats --catalog /PATH/knowledge/catalog-v1.json
-
-bun bin/math.ts knowledge search \
-  --catalog /PATH/knowledge/catalog-v1.json \
-  --sha256 CATALOG_SHA256 \
-  --query 'density arithmetic progression' \
-  --goal 'THE_EXACT_LEAN_GOAL_AND_LOCAL_CONTEXT' \
-  --limit 5
-
-bun bin/math.ts knowledge search \
-  --catalog /PATH/knowledge/catalog-v2.json \
-  --goal 'THE_EXACT_LEAN_GOAL_AND_LOCAL_CONTEXT' \
-  --environment TARGET_ENVIRONMENT_DIGEST \
-  --problem-receipt TARGET_PROBLEM_RECEIPT_DIGEST
-
-bun bin/math.ts knowledge get \
-  --catalog /PATH/knowledge/catalog-v1.json \
-  --sha256 CATALOG_SHA256 --id THEOREM_ID
-
-bun bin/math.ts knowledge get \
-  --catalog /PATH/knowledge/catalog-v1.json \
-  --sha256 CATALOG_SHA256 --id THEOREM_ID \
-  --source Submission/Helpers.lean
-```
-
-Search ranks names, types, descriptions and recorded dependencies using lexical
-matches and goal shape. Familiar mathematical notation is normalized to Lean type
-names, and common namespace prefixes do not create broad matches. English request
-and function words are excluded from lexical evidence. A small vocabulary bridge
-also matches Lean's `pderiv` to `partial derivative` and `partial derivatives`,
-while retaining the original identifier tokens, types and declarations. A goal may be
-used without a keyword query. Up to eight `--query` arguments share
-one loaded catalog and one prepared search index within the command. Within that
-call, identical raw field text shares tokenization, with separate binder modes;
-dependency fields and contextual versions remain distinct. No mutable index is
-reused between separate calls. `--problem ID` restricts provenance. Results contain bounded
-previews and stable IDs; `get` returns the exact type and declaration. Its file
-list identifies complete archived context retrievable with `--source`.
-
-`--environment` and `--problem-receipt` prefer matching contextual versions of an
-already relevant theorem. Each version reports `match`, `different`, `unknown` or
-`not-requested`. These labels describe recorded identities, not Lean applicability.
-All versions remain accessible by ID, including versions with different premises
-or dependency coverage.
-
-Supported typed binders may receive an additional variable-independent surface
-shape bonus. This is a ranking hint, not a claim of Lean equivalence or successful
-application. Unsupported syntax falls back to lexical ranking; the original type
-and source are always preserved.
-
-## Read Bounded Source Excerpts
-
-```bash
-bun bin/math.ts knowledge source \
-  --catalog /PATH/knowledge/catalog-v2.json \
-  --sha256 CATALOG_SHA256 --id THEOREM_ID \
-  --file Submission/Helpers.lean --name QUALIFIED_DECLARATION \
-  --lines 80 --max-bytes 16000
-
-bun bin/math.ts knowledge source \
-  --catalog /PATH/knowledge/catalog-v2.json \
-  --sha256 CATALOG_SHA256 --id THEOREM_ID \
-  --file Submission/Helpers.lean --start-line 1 --lines 80
-
-bun bin/math.ts knowledge source \
-  --catalog /PATH/knowledge/catalog-v2.json \
-  --sha256 CATALOG_SHA256 --id THEOREM_ID \
-  --file Submission/Helpers.lean --offset NEXT_OFFSET
-```
-
-The source navigator reads any allowed file in the selected theorem's exact
-archived context. Named lookup also locates definitions and helper declarations
-that have no separate knowledge entry. It verifies the root declaration and
-selected file bytes, and returns the source SHA, precise positions and truncation.
-It does not search a different context when a declaration is missing.
-
-Choose one of `--name`, `--start-line` or `--offset`. Line numbers start at one;
-offsets count UTF-16 code units, with an exclusive end offset. All modes default to
-80 lines and 16,000 output bytes, with limits of 200 lines and 65,536 bytes. The
-byte budget includes the complete JSON response and its trailing newline.
-
-Continue a truncated response with `--offset nextOffset` for exact, lossless
-continuation, including very long Unicode lines. `nextStartLine` is only a location
-hint and may repeat part of the last line. Named declaration completeness is
-reported independently of context completeness. Every excerpt remains
-`source-excerpt-not-complete-context`: namespaces, section variables, local
-instances, definitions, attributes and notation may occur elsewhere in the file.
-Inspect those ranges or retrieve the complete file with `get --source` before
-adapting a source-header declaration.
-
-## Inspect Recorded Dependencies
-
-```bash
-bun bin/math.ts knowledge dependencies \
-  --catalog /PATH/knowledge/catalog-v2.json \
-  --sha256 CATALOG_SHA256 --id THEOREM_ID --depth 2
-```
-
-The graph follows recorded statement/proof references only when the full source
-context and environment agree. It never connects a different proof snapshot merely
-because its theorem name matches. `indexed` references point to an unambiguous
-entry; `source-available` references identify a complete archived file accessible
-through `get --id SOURCE_THEOREM_ID --source FILE`. That label does not claim the
-referenced definition was independently resolved. `ambiguous` and `missing-source`
-remain explicit. Unavailable dependency reports mean unknown coverage.
-
-Depth is 0..8; node, reference and version limits bound tool output and report
-truncation. These are output limits, not solving time limits.
-
-A search miss does not establish that no relevant theorem exists. These sources
-are not automatically installed Lean declarations or standalone modules. Reuse
-requires the matching namespace, definitions, instances, imports and hypotheses.
-Adapt only the needed code into owned sources; do not replace the target problem
-with an archived submission.
-
-## Attach to a Future Run
-
-Add `--knowledge-base /PATH/knowledge/catalog-v1.json` to an otherwise configured
-`theorem-os run` command. Each worker receives the same read-only snapshot and
-search/get/dependency instructions. V2 snapshots include independent read-only
-copies of all source objects, retaining the exact manifest SHA. The run records its catalog digest; resume requires the
-same digest. A changed catalog belongs to a new run.
-
-Prepare a new run with a new result path instead of changing an existing run's
-checkpoint. Given an already prepared problem workspace and task file:
-
-```bash
-bun bin/math.ts run \
+bun run math run \
   --build-manifest /PATH/current-build/manifest.json \
   --workspace /PATH/problem-workspace \
   --task-file /PATH/task.md \
-  --knowledge-base /PATH/knowledge/catalog-v2.json \
-  --agent-team 4 \
-  --max-run-seconds 0 --max-turns 0 --max-turn-seconds 0 \
-  --evaluator-timeout-seconds 0 \
+  --knowledge-base "$catalog" \
   --output /PATH/new-run-with-knowledge/result.json \
   --startup-only
 
-bun bin/math.ts inspect \
+bun run math inspect \
   --run /PATH/new-run-with-knowledge/result.json --format json
 ```
 
-`--startup-only` validates preparation and creates pinned worker snapshots without
-calling the model or starting proof search. Inspection exposes the pinned catalog
-SHA as `configuration.knowledgeDigest`. Starting proof search is a separate step
-using the same arguments with `--resume` and without `--startup-only`.
+Check `configuration.knowledgeDigest` in the inspection output. To start solving, repeat the run command with `--resume` in place of `--startup-only`. Resume requires the same catalog digest. Use a new result path for a revised catalog.
 
-Inspection also exposes `knowledge.status`, retrieval coverage and the exact
-candidate / finding IDs selected for each consumer, including sections omitted
-by the context budget. The checkpoint retains 128 retrieval observations and a
-dropped count; full observations are emitted as events. Old checkpoints without
-these observations have unknown coverage, rather than zero inferred lookups.
+The solver places the snapshot at `.lake/theorem-knowledge.json` in the Lean project. V2 includes its source objects. The Lead and team share one solver worktree. The `knowledge` section of `.scratch/theoremos-help.md` supplies search and read commands with the catalog and digest filled in. Read the complete type, premises, dependencies and source context before adapting a result. Import installed declarations by name.
 
-In the pinned historical experiment revision, `compare --phase prepare` and `sample-putnam --phase prepare` also accept
-`--knowledge-base FILE`. They freeze the catalog, its source objects, digest and
-`--knowledge-mode transfer|recovery` in the experiment plan and pass the frozen
-snapshot to every launch. The default `transfer` mode rejects recorded target
-problem provenance, target entry names, target declarations in archived source
-payloads and same-problem findings. This checks recorded identities, not
-mathematical equivalence. Use `recovery` for intentionally reusing the target's
-own history. Resume and report use the saved plan and reject changed snapshots.
+### Interpret saved observations
 
-Each matching, knowledge-enabled comparison run reports a `knowledgeFunnel`:
-returned search hits, rendered candidates, included context, model selections,
-application checks and exact original-consumer closure. Checked references and
-elaborated applications remain separate; a completed helper does not close an
-original goal. Missing, truncated and legacy observations retain their coverage
-limits; unavailable search counts are `null`, while a recorded empty hit list is
-zero. Disabled or identity-mismatched runs have no funnel. These observations do
-not establish that knowledge caused a proof or cost improvement.
+When available, `knowledge.status` and the retrieval observations show the search results, the candidates selected for display and the sections that fit in the context. The checkpoint keeps up to 128 observations and a dropped count. Full observations appear in events. Missing observations mean unknown coverage.
 
-A worker may report a saved theorem it tried in its normal RESEARCH.md JSON:
+Saved comparison reports bind the knowledge catalog and source objects to the original plan. See the [archived preparation protocol](https://github.com/HuggingMath/theorem-os-harness/blob/20434fca7e7dc5bceb2a320fc7d1eda3e3d271df/docs/theorem-knowledge.md#attach-to-a-future-run) for the transfer and recovery settings.
+
+When a comparison report includes `knowledgeFunnel`, follow a hit through display, inclusion, selection, application checks and closure of the original goal. A recorded empty search returns zero hits. Unavailable counts are `null`.
+
+For runs that collect `RESEARCH.md` reports, a `knowledgeUses` entry identifies a saved theorem and the local declaration adapted from it.
 
 ```json
 {"knowledgeUses":[{"id":"THEOREM_ID","catalogDigest":"PINNED_SHA256","declaration":{"name":"Current.adaptedHelper","file":"Submission.lean"}}]}
 ```
 
-Valid claims are `reported-attempt`. A successful fixed check upgrades a claim to
-`checked-reference` only when that consumer's proof actually references the exact
-current declaration and file. The origin remains `model-reported-origin`; this
-does not prove historical authorship or current proof acceptance. Invalid claims
-are rejected telemetry and cannot reject an otherwise valid proof. Original-goal
-observations retain at most 256 records; task deliveries keep their own observations.
+A valid claim starts as `reported-attempt`. A fixed check can upgrade it to `checked-reference` when the consumer's proof references that exact declaration and file. The reported origin remains `model-reported-origin`. Invalid telemetry is discarded separately from proof checking.
 
 For a specific adaptation, add an optional `application` to that same use:
 
 ```json
-{"knowledgeUses":[{"id":"THEOREM_ID","catalogDigest":"PINNED_SHA256","declaration":{"name":"Current.adaptedHelper","file":"Submission.lean"},"application":{"expression":"Current.adaptedHelper","expectedType":"forall (n : Nat), n + 0 = 0 + n","context":{"file":"Submission.lean","declaration":"Current.consumer"},"adaptationSteps":["Instantiate the saved result for the current variables"],"remainingGoals":[],"reconsiderWhen":["The current premises or source change"]}}]}
+{"knowledgeUses":[{"id":"THEOREM_ID","catalogDigest":"PINNED_SHA256","declaration":{"name":"Current.adaptedHelper","file":"Submission.lean"},"application":{"expression":"Current.adaptedHelper","expectedType":"forall (xs ys zs : List Nat), xs.Perm ys → ys.Perm zs → xs.Perm zs","context":{"file":"Submission.lean","declaration":"Current.consumer"},"adaptationSteps":["Instantiate the saved result for the current variables"],"remainingGoals":[],"reconsiderWhen":["The current premises or source change"]}}]}
 ```
 
-Use the actual closed expression, expected type and assigned context. Optional
-`arguments` entries have `parameter` and `value`; `additionalPremises`,
-`typeclassIssues`, `adaptationSteps`, `remainingGoals` and `reconsiderWhen` are
-lists of notes. The host checks at most four new selected applications per
-publication in a proof-erased disposable context, recording `elaborated`,
-`failed` or `unavailable` and whether the selected declaration was actually used.
-The model cannot supply the host's `check`. Invalid optional reports do not
-reject a legitimate proof or reference claim.
+Supply a closed expression, its expected type and the actual consumer context. Optional `arguments` entries have `parameter` and `value`. Use `additionalPremises`, `typeclassIssues`, `adaptationSteps`, `remainingGoals` and `reconsiderWhen` for notes.
 
-Application elaboration has authority `advisory-application-elaboration`: local
-declared results may be assumptions, so success checks the reported application
-under those interfaces. It does not prove them or close the consumer. Reuse
-requires the exact catalog, report, consumer contract, submitted sources, complete
-import/configuration closure, tools, frozen environment and intact diagnostic
-artifacts. Changed inputs require a new check. M4 can recall up to four scoped
-experiences with bounded previews and full local
-`.lake/knowledge-applications/<digest>.json` handles. Failures retain their scope
-and retry conditions instead of excluding a theorem permanently. Historical
-`knowledge consumers` reference closures remain a separate source of evidence.
+For each publication, the host can check up to four new applications in a disposable proof-erased context. It records `elaborated`, `failed` or `unavailable` and whether the selected declaration was used. Local interfaces may act as assumptions. Reusing an application check requires the same consumer contract, catalog, report, sources, imports, configuration, tools, environment and diagnostic artifacts. The original targets still require independent Lean acceptance.
 
-Knowledge remains `recorded-not-replayed` with `requiresFreshCheck: true`.
-Neither lookup nor import marks a task accepted, installs old receipts, or closes
-an original goal. The existing independent Lean checks and official evaluator
-remain responsible for acceptance. Building or searching a catalog never starts
-or resumes a solving task.
+## Context hints and their limits
 
-## Candidates for the Current Assignment
+The [Skill context](../src/solver/skillResearchContext.ts) supplies the team with tool instructions. When a workflow uses the [M4 context builder](../src/solver/modules/context.ts), its retrieval observations also describe automatically selected hints.
 
-When a run attaches a catalog, M4 also searches its already validated metadata
-before dispatching proof work. A lemma assignment uses its complete closed Lean
-type. An original goal uses its frozen source header, including declared binders,
-instead of a type supplied by the planner. Research assignments search their
-objective. Lead planning searches unresolved original-goal frontier tasks, placing
-the evidence-ranked preferred route first and using the current environment when
-reading recorded checks. Other active frontiers retain their existing order in
-the remaining slots. Residual diagnostic consumers use the same target selection.
-Initial planning uses the frozen original targets.
+- Each query uses the complete goal, frozen source header, closed lemma type or research objective. A residual goal includes its local hypotheses. The host checks the exact source, project configuration, tool identities and complete diagnostics before using it. Ambiguous, stale or interrupted diagnostics fall back to the original query.
+- Up to eight searches share one index. Each target can contribute up to three theorem candidates and two findings within a 4 KiB section. Oversized queries are recorded as skipped. `searchCandidateIds` records hits before display limits, `candidateIds` records the rendered set, and the context manifest identifies omitted sections.
+- Application hints refer to `.lake/knowledge-applications/<digest>.json`. Check the saved assumptions and retry conditions. For exact archived use sites, run `knowledge consumers`.
 
-If the current worker has complete Lean JSON diagnostics for one of those exact
-consumers, M4 first searches its full residual goal, including local hypotheses.
-It rechecks the complete local import closure, project configuration, sealed
-dependency identity and actual Lean tools before reading a goal. Only normal
-compiler exits with complete, hash-matched raw output are eligible. File positions
-must identify a unique qualified declaration and current task version. Missing,
-stale, interrupted, truncated or ambiguous diagnostics fall back to the task type,
-frozen source header or research objective above.
-
-Each accepted diagnostic is at most 16,000 bytes. Independent residuals and cases
-form separate queries; supported local declarations are closed with binders only
-for retrieval, while the original diagnostic stays intact. Unsupported syntax
-uses an explicit fallback. Stable ordering and round-robin allocation across
-consumers share at most eight search requests. The diagnostic reader retains at
-most eight matching messages and records how many additional messages it omitted.
-Candidate packets retain their existing 4 KiB limit. Retrieval observations
-record `searchSource: residual-goal`, each case's searched/omitted status, reader
-omissions and exact diagnostic, source, environment and tool identities, even
-when prompt budget omits the hint. `searchCandidateIds` records returned hits
-before packet limits; `candidateIds` records those actually rendered.
-The worker-writable `.lake/lean-diagnostics-latest.json` and its raw artifacts
-remain advisory and cannot supply proof acceptance or reopen a closed obligation.
-
-The host considers at most three targets and three candidates per target. Each
-target's hint section is at most 4 KiB; excess candidates are removed whole and
-counted. An oversized query is explicitly reported as not searched, rather than
-truncating its mathematical input. These are retrieval and context limits, not
-solving deadlines. The normal context manifest records sections omitted for prompt
-budget, while exact current interfaces and assumptions remain mandatory.
-
-The theorem searches in one context build share catalog preparation. Each target
-keeps its complete query and goal, including local hypotheses, and receives the
-same ranking as an independent search. Repeated requests return independent
-result objects. The prepared corpus is discarded after the call, so later calls
-observe current metadata; empty and oversized targets retain their own explicit
-not-searched records.
-
-Hints bind the catalog digest, current consumer and search-input digest. They show
-bounded type previews, dependency coverage and recorded environment compatibility.
-Retrieve the full type, all premises and archived context using the pinned
-`knowledge get`, `source` and `dependencies` commands before adapting a candidate.
-The host reuses catalog metadata already loaded for the run; constructing hints
-does not read archived source objects or include historical proof bodies or receipts.
-
-Fixed-candidate review, blind translation and statement comparison receive no such
-candidate hints. All matches remain advisory and require fresh checking in the
-current problem. A search miss is not evidence that no useful theorem exists.
-
-## Bounded Metadata Reads
-
-Use `knowledge get --metadata --max-bytes 16000` with the same pinned catalog,
-SHA and theorem ID. The response omits the proof body and fits the complete JSON
-and trailing newline within the requested byte allowance. Each metadata field is
-either complete or has an exact continuation handle. The original `get` and
-`get --source` outputs remain available for explicit full reads.
-
-For a deferred field, add `--field type --offset 0` (or the field named in its
-handle), then continue at `nextOffset`. Offsets use UTF-16 code units and never
-split a surrogate pair. Concatenate field pages and check their SHA; JSON fields,
-including premises, dependencies, provenance, related versions and file lists,
-can then be parsed without losing entries. A type preview never replaces its
-complete mathematical interface. Source-header types additionally need their
-archived Lean context; use the existing bounded `knowledge source` excerpts.
-
-Exact-interface search uses the same name, type and type-kind identity for its
-IDF corpus and displayed groups. Adding proof variants of an unchanged interface
-does not increase its document count or dilute other interfaces' keyword scores.
-Declaration, context, version and environment identities remain distinct, and
-all reuse still requires a fresh Lean check.
+Catalog evidence has `requiresFreshCheck: true`. The host checks the proof in its current environment before the original goal can pass.

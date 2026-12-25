@@ -255,8 +255,8 @@ export async function autoLibrary(argv: string[], nativeHost?: string): Promise<
         '  [--task-file FILE] [--environment mathlib|standard|mathlib-4.8|openai-math] [--base-pack PACK.json] (the hand library after its exclusions)\n' +
         '  [--demand-file FILE] (a frozen source-bound gap from the demand phase)\n' +
         '  [--definition-targets Qualified.name,Other.name] (original definitions to solve)\n' +
-        '  [--prover-harness ID --prover-harness-profile DIR --prover-harness-executable FILE] selects a separate proof backend. Sealed planner roles currently require Codex.\n' +
-        '  [--model deepseek-flash --effort high] (planner) [--prover-model M --prover-effort E] [--profile DIR] [--codex FILE] [--harness ID --harness-profile DIR --harness-executable FILE]\n' +
+        '  [--prover-harness codex --prover-harness-profile DIR --prover-harness-executable FILE] pins the Codex profile and executable for the prover.\n' +
+        '  [--model deepseek-flash --effort high] (planner) [--prover-model M --prover-effort E] [--profile DIR] [--codex FILE] [--harness codex --harness-profile DIR --harness-executable FILE]\n' +
         '  [--max-modules 1] [--max-rounds 3]\n' +
         '  [--max-run-seconds 7200] [--max-total-tokens 0] [--planner-turn-seconds 1800]\n' +
         '  [--prover-max-run-seconds 3600] [--prover-max-turns 200] [--prover-max-turn-seconds 180] [--prover-max-total-tokens 0]\n' +

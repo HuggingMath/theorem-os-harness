@@ -1,42 +1,24 @@
-# TheoremOS 文档导航
+# TheoremOS Harness 文档
 
-[项目首页](../README.zh-CN.md) · [示例索引](../examples/README.md) · [贡献指南](../CONTRIBUTING.zh-CN.md)
+第一次使用时，先在本机回放康托尔定理的证明。回放使用 Lean 标准库和两份预设证明，可以看到 Lean 如何拒绝错误候选、检查修正结果，再由宿主复核原题。[本地回放](../examples/getting-started/README.md)
 
-## 使用 TheoremOS
+## 求解与复用
 
-| 目标 | 阅读顺序 |
+| 任务 | 入口 |
 | --- | --- |
-| 第一次跑通验证 | 从[小题回放](../examples/getting-started/README.md)开始。在本机看 Lean 拒绝错误候选，再接受修复后的证明，无需模型密钥。 |
-| 提交自己的题目 | [网页工作台](web-workbench.md)介绍题目输入和运行配置；用命令行则从 [CLI 指南](usage.md)开始。 |
-| 把题目写成 Lean，或把证明讲给人听 | [形式化](formalization.md)与[题意保持](formalization-fidelity.md)说明如何确认原题；[非形式化讲解](informalization.md)处理相反的方向。 |
-| 继续研究或复用已有结果 | [研究空间](research-space.md)管理课题与成果；[定理知识库](theorem-knowledge.md)查已验证声明；[运行恢复](recovery.md)说明要保留哪些材料。 |
-| 部署工作台 | 先看[工作台部署](web-workbench.md)，再看[运维、备份与恢复](web-operations.md)。 |
+| 提交题目、设置预算或恢复运行 | [CLI 指南](usage.md) · [网页工作台](web-workbench.md) · [Codex 配置](codex-skill-runtime.md#codex-configuration) |
+| 从自然语言或 TeX 生成 Lean 题面 | [形式化](formalization.md) · [题意核对](formalization-fidelity.md) |
+| 阅读证明或提取可复用的定义 | [证明讲解](informalization.md) · [定义提取示例](../examples/definitions/README.zh-CN.md) · [导出论文源稿和 PDF](lean-to-tex.md) |
+| 查找引理或继续研究 | [定理知识库](theorem-knowledge.md) · [数学库目录](library-catalog.md) · [研究空间](research-space.md) |
+| 复验结果 | [示例与基准](../examples/README.md) · [LeanEval 回执](../accepted/README.md) · [IMO 2026](../examples/imo2026/RESULTS.md) · [OpenAI Math](../research/openai-math/) |
 
-## 理解和修改运行时
+## 开发与部署
 
-从 [CLI 入口](../bin/math.ts) 到[求解器](../src/solver/run.ts)：[研究会话](../src/solver/research.ts)负责执行和恢复，团队由 Codex 在同一工作区内分工。运行过程写入 [S1 档案](../src/solver/archive.ts)，候选交由 [S3 验收器](../src/solver/evaluation.ts)复查完整原题。可选的 [Web 服务](../apps/web/)调用同一运行时。
-
-| 修改方向 | 对应文档 |
+| 任务 | 入口 |
 | --- | --- |
-| 研究策略、分工与上下文 | [M1–M5 的职责](solver-modules.md) · [当前团队协议](codex-skill-runtime.md) · [替换组件示例](../examples/components/README.md) |
-| 数学库与检索 | [库目录和版本](library-catalog.md) · [宿主配置](LIBRARY-HOST-CONFIG.md) · [可调用的数学工具](math-tools/README.md) |
-| 工作台和官网 | [工作台](web-workbench.md) · [官网构建与截图维护](website.md) |
-| 本地开发与测试 | [贡献指南](../CONTRIBUTING.zh-CN.md)列出代码目录、检查命令，以及要保持原样的文件。 |
+| 修改求解器 | [模块接口与验收](solver-modules.md) · [研究会话](codex-skill-runtime.md) · [团队协作](../research/PROTOCOL.md) · [解题与会话对照](../research/PROTOCOL.md#同模型解题对照) |
+| 配置依赖与工具 | [宿主库配置](LIBRARY-HOST-CONFIG.md) · [数学工具](math-tools/README.md) · [研究用文献检索工具](../scripts/mathematics/reference-search/README.md) |
+| 构建和维护服务 | [工作台部署](web-workbench.md#部署到服务器) · [运维与恢复](web-operations.md) · [官网与证明档案](website.md) |
+| 提交改动 | [贡献指南](../CONTRIBUTING.zh-CN.md) · [测试与构建](../.github/workflows/verify.yml) |
 
-## 查证明和实验依据
-
-- [Lean-Eval 官方回执](../accepted/README.md)与[后续提交材料](../submitted/README.md)可按题追溯源码和验收回复。
-- [IMO 2026 逐题结果](../examples/imo2026/RESULTS.md)和 [OpenAI Math 证据包](../results/openai-math/README.md)给出本地验收记录和计数口径。
-- [示例与基准索引](../examples/README.md)区分可以直接回放的例子、基准适配和历史实验。[进行中的历史快照](../in-progress/README.md)不代表整题已通过。
-
-## 查设计和历史
-
-现行研究约定见[研究协议](../research/PROTOCOL.md)与[决策记录](../research/decisions/)。想了解某次改动发生的背景，可按记录类型查：
-
-| 记录 | 保存的内容 |
-| --- | --- |
-| [版本与发布](releases/) | 版本说明与带日期的发布记录；[工作台发布状态](web-release-status.md)列出相应的验收信息。 |
-| [历史记录](history/README.md) | 过往设计审查、功能盘点、前端与研究修复轮次。 |
-| [执行记录](execution/) · [维护记录](maintenance/) | 分阶段实验、工作树整理与历史提交处置。 |
-
-历史文档里的路径、版本和部署状态对应记录当日。当前源码的环境准备与启动命令以使用指南为准。
+Rust CLI 的源码、构建和测试见 [migration/rust 分支](https://github.com/HuggingMath/theorem-os-harness/tree/migration/rust)。旧版调度协议、发布记录和研究快照见[历史索引](history/README.md)。

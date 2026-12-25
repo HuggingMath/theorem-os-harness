@@ -56,10 +56,10 @@ export async function evaluateFormalization(argv: string[]): Promise<number> {
         '  [--protocol v1|v2] New model runs default to v2 with --environment auto; saved v1 runs retain v1.\n' +
         '  v2 environments: auto|standard|mathlib|mathlib-4.8. Source-aware host statement elaboration, structured evidence and targeted independent recheck.\n' +
         '  New v2 model reviews freeze kernel-v3 complete local semantics and bounded imported structure fields; missing required observations remain unknown.\n' +
-        '  New model reviews also freeze task-preserving-v1: whole-claim scope evidence and guarded Lean correspondence before approval.\n' +
+        '  New v2 model reviews freeze task-preserving-v2 for whole-claim scope evidence and guarded Lean correspondence before approval.\n' +
         '  replay requires --replay JSON; runs saved preset outputs, not a model accuracy test.\n' +
         '  model requires --build-manifest FILE and invokes real models in isolated fresh sessions.\n' +
-        '  Model options: --model deepseek-flash --effort max --profile DIR --codex FILE; explicit --harness ID --harness-profile DIR --harness-executable FILE freezes the backend. Sealed roles currently require Codex.\n' +
+        '  Model options: --model deepseek-flash --effort max --profile DIR --codex FILE; use --harness codex --harness-profile DIR --harness-executable FILE to pin Codex.\n' +
         '  Direct semantic review; resume reuses completed receipts, including explicit unknown. No run or turn time limit.\n' +
         'score: --decisions JSON; missing decisions remain unknown, invalid or duplicate records are rejected.\n' +
         '  [--adjudications JSON] adds saved candidate-refutation evidence separately; labels and scores remain unchanged.\n' +

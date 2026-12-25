@@ -7,7 +7,7 @@ export function main(argv: string[]) {
   if (!command || ['--help', 'help', '-h'].includes(command) || args.includes('--help'))
     return {
       usage: 'theorem-os library search|get|request --worktree DIR [options]',
-      search: '--query WORDS --goal LEAN_TYPE --limit 10',
+      search: '--query WORDS or --goal LEAN_TYPE or both [--limit 10]',
       get: '--name QUALIFIED_NAME [--offset 0 --max-bytes 16000]',
       request: '--name QUALIFIED_NAME [--name NAME...] --reason TEXT',
       authority: 'Read-only pinned release search. Requests require host installation and independent Lean checks.',

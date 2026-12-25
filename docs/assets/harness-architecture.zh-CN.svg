@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="402" viewBox="0 0 1120 402" xml:lang="zh-CN" role="img" aria-labelledby="title desc">
+  <title id="title">TheoremOS Harness 系统架构</title>
+  <desc id="desc">宿主固定原题和 Lean 环境。智能体在独立的 Git 工作树中修改证明，Lean 将诊断送回下一轮。宿主合入通过检查的提交，独立复核所有原始目标。 实线箭头表示证明数据与 Lean 反馈，虚线箭头表示运行控制与检查点读写。</desc>
+  <defs>
+    <style>
+      text { text-anchor: middle; font-family: "Times New Roman", "Liberation Serif", SimSun, "Songti SC", "Noto Serif CJK SC", serif; font-size: 19px; fill: #1e2938; }
+      .heading { font-size: 20px; font-weight: bold; }
+      .scope { font-size: 21px; font-weight: bold; fill: #28486a; stroke: #28486a; stroke-width: 0.55; }
+      .outline { stroke-width: 1.5; }
+      .outline text { stroke: none; }
+      .neutral { fill: #f9fafb; stroke: #647180; }
+      .neutral .band { fill: #eaeef2; }
+      .neutral .heading { fill: #343b48; stroke: #343b48; stroke-width: 0.55; }
+      .solver { fill: #f6faff; stroke: #40719A; }
+      .solver .band { fill: #deecf8; }
+      .solver .heading { fill: #003D71; stroke: #003D71; stroke-width: 0.55; }
+      .eval { fill: #fffaf0; stroke: #ae8434; }
+      .eval .band { fill: #f9eac6; }
+      .eval .heading { fill: #6a4a0e; stroke: #6a4a0e; stroke-width: 0.55; }
+      .state { fill: #fafbfc; stroke: #738096; }
+      .state .band { fill: #e9edf4; }
+      .state .heading { fill: #414b5d; stroke: #414b5d; stroke-width: 0.55; }
+    </style>
+    <marker id="data" markerWidth="12" markerHeight="10" refX="11.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path fill="#253142" d="M0 0 11.5 5 0 10Z"/>
+    </marker>
+    <marker id="control" markerWidth="12" markerHeight="10" refX="11.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path fill="#4b5768" d="M0 0 11.5 5 0 10Z"/>
+    </marker>
+    <marker id="feedback" markerWidth="12" markerHeight="10" refX="11.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path fill="#a03a51" d="M0 0 11.5 5 0 10Z"/>
+    </marker>
+    <marker id="frozen" markerWidth="12" markerHeight="10" refX="11.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path fill="#414c5c" d="M0 0 11.5 5 0 10Z"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="402" fill="#fff"/>
+  <rect x="218" y="64" width="652" height="216" fill="#fcfdff" stroke="#8299b0" stroke-width="1.4" stroke-dasharray="7 5"/>
+  <text x="544" y="98" class="scope">独立 Git 工作树中的证明搜索</text>
+
+  <!-- Fixed task, proof search and host evaluation -->
+  <g id="task" class="outline neutral" transform="translate(18 120)">
+    <rect width="172" height="102"/>
+    <rect class="band" width="172" height="36"/>
+    <text class="heading" x="86" y="25">固定原题</text>
+    <text x="86" y="60">Lean 目标声明</text>
+    <text x="86" y="86">原题假设</text>
+  </g>
+  <g id="context" class="outline solver" transform="translate(242 120)">
+    <rect width="174" height="102"/>
+    <rect class="band" width="174" height="36"/>
+    <text class="heading" x="87" y="25">M4&#x2002;上下文</text>
+    <text x="87" y="60">题面与证明源码</text>
+    <text x="87" y="86">上轮检查反馈</text>
+  </g>
+  <g id="agent" class="outline solver" transform="translate(457 120)">
+    <rect width="174" height="102"/>
+    <rect class="band" width="174" height="36"/>
+    <text class="heading" x="87" y="25">M1&#x2002;执行</text>
+    <text x="87" y="60">Codex 会话</text>
+    <text x="87" y="86">单个智能体或团队</text>
+  </g>
+  <g id="check" class="outline solver" transform="translate(672 120)">
+    <rect width="174" height="102"/>
+    <rect class="band" width="174" height="36"/>
+    <text class="heading" x="87" y="25">M2&#x2002;Lean 检查</text>
+    <text x="87" y="60">检查候选提交</text>
+    <text x="87" y="86">逐目标生成回执</text>
+  </g>
+  <g id="host" class="outline eval" transform="translate(922 120)">
+    <rect width="180" height="102"/>
+    <rect class="band" width="180" height="36"/>
+    <text class="heading" x="90" y="25">S3&#x2002;宿主验收</text>
+    <text x="90" y="60">合入候选提交</text>
+    <text x="90" y="86">复核全部原始目标</text>
+  </g>
+
+  <!-- Run control, persisted state and accepted output -->
+  <g id="budget" class="outline state" transform="translate(18 308)">
+    <rect width="172" height="74"/>
+    <rect class="band" width="172" height="36"/>
+    <text class="heading" x="86" y="25">运行预算</text>
+    <text style="font-size: 18px" x="86" y="62">轮数、时间、token</text>
+  </g>
+  <g id="policy" class="outline state" transform="translate(242 308)">
+    <rect width="268" height="74"/>
+    <rect class="band" width="268" height="36"/>
+    <text class="heading" x="134" y="25">M3&#x2002;搜索策略</text>
+    <text x="134" y="62">继续、重试或停止</text>
+  </g>
+  <g id="archive" class="outline state" transform="translate(578 308)">
+    <rect width="268" height="74"/>
+    <rect class="band" width="268" height="36"/>
+    <text class="heading" x="134" y="25">S1&#x2002;检查点</text>
+    <text x="134" y="62">提交版本、诊断与用量</text>
+  </g>
+  <g id="proof" class="outline eval" transform="translate(922 308)">
+    <rect width="180" height="74"/>
+    <rect class="band" width="180" height="36"/>
+    <text class="heading" x="90" y="25">已验证的证明</text>
+    <text x="90" y="62">证明源码与回执</text>
+  </g>
+
+  <!-- Solid proof and feedback paths, dashed control and checkpoint paths -->
+  <g fill="none">
+    <path d="M104 120 V43 H1012 V120" stroke="#414c5c" stroke-width="1.8" marker-end="url(#frozen)"/>
+    <path d="M190 171 H242" stroke="#253142" stroke-width="2.2" marker-end="url(#data)"/>
+    <path d="M416 171 H457" stroke="#253142" stroke-width="2.2" marker-end="url(#data)"/>
+    <path d="M631 171 H672" stroke="#253142" stroke-width="2.2" marker-end="url(#data)"/>
+    <path d="M846 171 H922" stroke="#253142" stroke-width="2.2" marker-end="url(#data)"/>
+    <path d="M718 222 V263 H370 V222" stroke="#a03a51" stroke-width="2.1" marker-end="url(#feedback)"/>
+    <path d="M190 345 H242" stroke="#4b5768" stroke-width="1.8" stroke-dasharray="7 4" marker-end="url(#control)"/>
+    <path d="M578 345 H510" stroke="#4b5768" stroke-width="1.8" stroke-dasharray="7 4" marker-end="url(#control)"/>
+    <path d="M287 308 V222" stroke="#4b5768" stroke-width="1.8" stroke-dasharray="7 4" marker-end="url(#control)"/>
+    <path d="M800 222 V308" stroke="#4b5768" stroke-width="1.8" stroke-dasharray="7 4" marker-end="url(#control)"/>
+    <path d="M1012 222 V308" stroke="#253142" stroke-width="2.2" marker-end="url(#data)"/>
+  </g>
+  <text x="558" y="29" style="fill: #2e3543">原始定理声明与固定的 Lean 环境</text>
+  <text x="544" y="251" style="fill: #93364a">Lean 诊断与未解目标</text>
+  <text x="895" y="160" style="fill: #252831">通过</text>
+  <text x="1061" y="271" style="fill: #5D4516">验收通过</text>
+</svg>

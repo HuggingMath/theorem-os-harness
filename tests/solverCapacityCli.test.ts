@@ -9,10 +9,11 @@ import * as solver from '../src/solver/run';
 import { configurableSolverModules } from '../src/solver/modules/custom';
 import { defaultResearchModulePlan } from '../src/solver/modules/policy';
 import { MAX_RESEARCH_WORKERS } from '../src/solver/modules/organization';
-import { describeModuleExperiment, moduleExperimentSchema } from '../scripts/mathematics/moduleExperiment';
+import { describeModuleExperiment } from '../scripts/mathematics/moduleExperiment';
+import { historicalModuleExperiment } from './helpers/comparisonPlan';
 import * as buildManifest from '../src/math/mathBuildManifest';
 import * as mathProcess from '../src/math/mathProcess';
-import * as localExample from '../src/math/localExample';
+import * as leanTask from '../src/math/leanTask';
 import { runExample } from '../scripts/mathematics/runExample';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -23,7 +24,6 @@ const temporary = () => {
   return directory;
 };
 const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const experimentFile = path.join(root, 'examples/components/module-experiment.json');
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -54,7 +54,7 @@ describe('CLI worker capacity', () => {
   );
 
   it('allows the expanded module experiment and retains distinct effective variants', () => {
-    const experiment = moduleExperimentSchema.parse(read(experimentFile));
+    const experiment = historicalModuleExperiment();
     const variants = describeModuleExperiment(experiment, MAX_RESEARCH_WORKERS);
     expect(variants).toHaveLength(experiment.variants.length);
     expect(new Set(variants.map(variant => variant.methodDigest)).size).toBe(variants.length);
@@ -156,7 +156,7 @@ describe('tutorial model budget', () => {
       stdout: JSON.stringify({ buildManifestRef: 'fixture' }),
     } as Awaited<ReturnType<typeof mathProcess.runMathProcess>>);
     vi.spyOn(buildManifest, 'readMathBuildManifest').mockReturnValue({} as never);
-    vi.spyOn(localExample, 'bootstrapLocalExample').mockReturnValue({ projectRoot: directory } as never);
+    vi.spyOn(leanTask, 'bootstrapLeanTask').mockReturnValue({ projectRoot: directory } as never);
     const run = vi.spyOn(solver, 'runSolver').mockResolvedValue(0);
     expect(
       await runExample([

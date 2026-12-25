@@ -30,6 +30,7 @@ import { isWebFormalizationActivityBody } from './formalizationActivityValidatio
 import type { WebEventDetails } from './shared';
 import type { WebCommand, WebCommandResult, WebObservation } from './collaboration';
 import { leanDiagnosticStream, type WebPrecheckOutput, type WebPrecheckRunner } from './precheck';
+import { checkedRefutations, prepareSanityQuery, sanityReviewScript } from './statementSanity';
 import { candidateTargetQuery, candidateTargetWasChecked } from './candidateTargetCheck';
 import { webDeclarationArtifactsSchema } from './declarationArtifacts';
 import { ExecutionDeadline } from '../../src/runtime/executionDeadline';
@@ -745,6 +746,7 @@ export class DockerWebRunner implements WebRunner {
       dependencySources = [],
       candidateTarget,
       projectCheck,
+      probes = [],
     },
     signal,
   ) => {
@@ -817,17 +819,24 @@ export class DockerWebRunner implements WebRunner {
       candidateTarget &&
       candidateTargetQuery(sourceFile.slice(0, -5).replaceAll('/', '.'), source, candidateTarget, marker!);
     const queryFile = query && `TheoremOSCandidateCheck${crypto.randomBytes(16).toString('hex')}.lean`;
+    const review = candidateTarget
+      ? undefined
+      : prepareSanityQuery(sourceFile.slice(0, -5).replaceAll('/', '.'), probes);
     const withFiles = Boolean(
-      projectCheck || pack || dependencySources.length || sourceFile !== 'Submission.lean' || candidateTarget,
+      projectCheck || pack || dependencySources.length || sourceFile !== 'Submission.lean' || candidateTarget || review,
     );
     const payload = withFiles
-      ? JSON.stringify({ source, sourceFile, modules: ordered, ...(query ? { query, queryFile } : {}) })
+      ? JSON.stringify({ source, sourceFile, modules: ordered, review, ...(query ? { query, queryFile } : {}) })
       : source;
     const diagnostics = projectCheck
       ? leanDiagnosticStream(new Set([sourceFile, ...ordered.map(item => item.file)]))
       : undefined;
+    let reviewOutput = '';
     const result = (output: string, exitCode: number | null, timedOut: boolean): WebPrecheckOutput => ({
       output,
+      ...(review && exitCode === 0 && !timedOut
+        ? { refutations: checkedRefutations(reviewOutput, review.nonce, probes) ?? null }
+        : {}),
       ...(diagnostics ? { projectDiagnostics: diagnostics.finish() } : {}),
       exitCode,
       timedOut,
@@ -842,8 +851,9 @@ export class DockerWebRunner implements WebRunner {
       for(const m of p.modules){fs.mkdirSync(require("node:path").dirname(m.file),{recursive:true});fs.writeFileSync(m.file,m.source);
         const r=Bun.spawnSync([...lean,"-o",m.file.slice(0,-5)+".olean",m.file],{stdout:"inherit",stderr:"inherit"});if(r.exitCode!==0)process.exit(r.exitCode??1);}
       fs.mkdirSync(require("node:path").dirname(p.sourceFile),{recursive:true});fs.writeFileSync(p.sourceFile,p.source);
-      const args=[...lean,...(p.query?["-o",p.sourceFile.slice(0,-5)+".olean"]:[]),p.sourceFile];
+      const args=[...lean,...(p.query||p.review?["-o",p.sourceFile.slice(0,-5)+".olean"]:[]),p.sourceFile];
       const checked=Bun.spawnSync(args,{stdout:"inherit",stderr:"inherit"});if(checked.exitCode!==0)process.exit(checked.exitCode??1);
+      ${review ? sanityReviewScript : ''}
       if(p.query){fs.writeFileSync(p.queryFile,p.query);
         process.exit(Bun.spawnSync(["lean","--json",p.queryFile],{stdout:"inherit",stderr:"inherit"}).exitCode??1);}`;
     const pathSetup = mathlib
@@ -926,12 +936,14 @@ export class DockerWebRunner implements WebRunner {
             timedOut = true;
             child.kill('SIGKILL');
           },
-          (projectCheck ? Math.min(900, 90 + 10 * ordered.length + Math.floor(bytes / 4096)) : mathlib ? 90 : 30) *
+          ((projectCheck ? Math.min(900, 90 + 10 * ordered.length + Math.floor(bytes / 4096)) : mathlib ? 90 : 30) +
+            (review ? 18 : 0)) *
             1_000,
         );
         signal.addEventListener('abort', abort, { once: true });
         child.stdout.setEncoding('utf8');
         child.stdout.on('data', chunk => {
+          if (review) reviewOutput = (reviewOutput + chunk).slice(-192 * 1024);
           if (diagnostics) {
             projectOutputBytes += Buffer.byteLength(chunk);
             if (projectOutputBytes > 16 * 1024 * 1024) {

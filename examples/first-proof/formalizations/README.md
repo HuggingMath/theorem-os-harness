@@ -1,7 +1,5 @@
-# 真实题目的形式化入口
+# First Proof 题面目录
 
-当前没有经过审核的 First Proof Batch 3 形式化。此目录不放占位定理、模拟批准或练习题。
+`first-proof --phase catalog` 和 `check` 默认从这里读取每题的 `Statement.lean` 和 `formalization.json`。题号从 `first_proof_batch3_01` 到 `first_proof_batch3_10`。仓库只附原题，审核通过的译稿由使用者提供。
 
-实际编写材料可存放在其他目录，并通过 `--formalizations-root DIR` 选择。每题使用 `first_proof_batch3_01` 至 `first_proof_batch3_10` 的固定标识，包含 `Statement.lean` 和 `formalization.json`。
-
-制作、审核及准备流程见[上级文档](../README.md)。`draft` 只能创建未审核材料；可由人工批准，或通过 `formalize` 生成并完成独立自动审核后，使用 `first-proof --phase import` 导入完整证据，再准备求解工作区。
+用 `--formalizations-root DIR` 指定自己的目录。手写稿用 `draft` 创建，模型独立审核的产物用 `import` 导入。[编写、审核和检查题面](../README.md)

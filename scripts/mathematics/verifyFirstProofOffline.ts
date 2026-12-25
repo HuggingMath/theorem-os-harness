@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFlags, required } from './arguments';
 import { bootstrapLeanTask } from '../../src/math/leanTask';
+import { failedCandidate, repairedCandidate, replayStatement, replayTask } from './proofReplay';
 import { readMathBuildManifest } from '../../src/math/mathBuildManifest';
 import { mathDigest, readMathText, writeMathFrozen } from '../../src/math/mathRuntimeIo';
 import { assertMathCanonicalPath, isMathPathWithin } from '../../src/math/paths';
@@ -13,12 +14,6 @@ import { proofReceiptsMatch, type ProofCheck } from '../../src/solver/modules/ev
 import { readRunInspection } from '../../src/solver/inspection';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const fixtureSource = (left: string, right: string) =>
-  '-- Offline integration fixture only. This is not a First Proof problem or result.\n' +
-  'namespace FirstProofOfflineFixture\n' +
-  `theorem add_zero (n : Nat) : n + 0 = n := by ${left}\n` +
-  `theorem zero_add (n : Nat) : 0 + n = n := by ${right}\n` +
-  'end FirstProofOfflineFixture\n';
 
 /** Exercise the native lean-task run and fixed S3 with real Lean and two preset candidates. No provider is opened. */
 export async function verifyFirstProofOffline(argv: string[]): Promise<number> {
@@ -26,7 +21,7 @@ export async function verifyFirstProofOffline(argv: string[]): Promise<number> {
   if (flags.has('help')) {
     console.log(
       'Usage: bun scripts/mathematics/verifyFirstProofOffline.ts --directory NEW_DIR --build-manifest FILE\n' +
-        'Checks two preset addition proofs with real Lean through lean-task and independent S3.\n' +
+        'Checks two preset candidates with real Lean through lean-task and independent S3.\n' +
         'No model, provider, formalization approval, or First Proof benchmark result is produced.',
     );
     return 0;
@@ -39,10 +34,9 @@ export async function verifyFirstProofOffline(argv: string[]): Promise<number> {
   const buildManifest = path.resolve(required(flags, 'build-manifest'));
   readMathBuildManifest(buildManifest, root, path.join(root, 'out/main'), 'runtime');
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const task =
-    'Offline integration fixture, not a benchmark case. Prove both original natural-number addition targets.';
+  const task = 'Offline integration fixture. ' + replayTask;
   const receipt = bootstrapLeanTask(path.join(directory, 'workspace'), {
-    source: fixtureSource('sorry', 'sorry'),
+    source: replayStatement,
     task,
     environment: 'standard',
   });
@@ -55,7 +49,7 @@ export async function verifyFirstProofOffline(argv: string[]): Promise<number> {
     id: `${directSolverModules.id}/first-proof-offline-fixture-v1`,
     M1: {
       ...directSolverModules.M1,
-      version: 'offline-preset-addition-v1',
+      version: 'offline-preset-cantor-v1',
       open: async () => ({
         threadId: 'offline-preset-no-provider',
         run: async (_message, _messageId, worktree, onStarted) => {
@@ -63,7 +57,7 @@ export async function verifyFirstProofOffline(argv: string[]): Promise<number> {
           onStarted(`offline-preset-${attempts}`);
           fs.writeFileSync(
             path.join(worktree, 'generated/problem/Submission.lean'),
-            fixtureSource('rfl', attempts === 1 ? 'rfl' : 'exact Nat.zero_add n'),
+            attempts === 1 ? failedCandidate : repairedCandidate,
           );
           return 'completed';
         },

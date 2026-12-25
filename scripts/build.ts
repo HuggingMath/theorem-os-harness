@@ -27,7 +27,10 @@ const option = (name: string): string | undefined => {
   return value;
 };
 if (args.includes('--help') || args.includes('-h')) {
-  console.log('Usage: bun run build [--state-root DIRECTORY]\nBuilds the isolated mathematics solver.');
+  console.log(
+    'Usage: theorem-os build [--state-root DIRECTORY]\n' +
+      'Build the solver and print buildManifestRef for --build-manifest. Choose a state directory outside the checkout.',
+  );
 } else {
   const startedAt = new Date().toISOString();
   const stateRoot = path.resolve(

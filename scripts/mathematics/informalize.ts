@@ -411,7 +411,7 @@ export async function informalize(argv: string[]): Promise<number> {
         '  [--formalization DIR] (an approved formalization run or its artifact; its original problem becomes the statement and\n' +
         '    the proof must keep its declarations; excludes --statement-file)\n' +
         `  [--alignment ${INFORMALIZATION_ALIGNMENT}|none] (default ${INFORMALIZATION_ALIGNMENT}: phrases paired with Lean, steps checked against goals)\n` +
-        '  [--language zh|en] [--model deepseek-flash] [--effort max] [--profile DIR] [--codex FILE] [--harness codex --harness-profile DIR --harness-executable FILE] [--auditors 2] (source reviews, default 1 for exposition v2)\n' +
+        '  [--language zh|en] [--model deepseek-flash] [--effort max] [--profile DIR] [--codex FILE] [--harness codex --harness-profile DIR --harness-executable FILE] [--auditors 2] (1–5 source auditors, default 1 with an independent reader, otherwise 2)\n' +
         '  [--explanation-policy mathematical-steps-v1|mathematical-steps-v2|mathematical-exposition-v1|mathematical-exposition-v2|mathematical-exposition-v3|mathematical-exposition-v4|mathematical-exposition-v5|mathematical-exposition-v6|mathematical-exposition-v7|mathematical-exposition-v8|mathematical-exposition-v9|mathematical-exposition-v10|mathematical-exposition-v11|none] (prepare default mathematical-steps-v2: connected reasoning in ordinary mathematical notation)\n' +
         '  [--outline-policy proof-outline-v1|proof-outline-v2|none] (v2 for mathematical-exposition-v2 through v11, v1 otherwise)\n' +
         '  [--max-rounds-per-batch 6] [--max-units-per-batch 12] [--max-batch-source-bytes 60000]\n' +

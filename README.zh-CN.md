@@ -1,6 +1,6 @@
 <div align="center">
-  <h1>TheoremOS</h1>
-  <p><strong>开源人机协同 Lean 4 数学研究工作台与模块化可编程运行时</strong></p>
+  <h1>TheoremOS Harness</h1>
+  <p><strong>用单个智能体或研究团队编写、检查和续跑 Lean 4 证明</strong></p>
   <p>
     由<a href="https://www.westlake.edu.cn/">西湖大学</a> <a href="https://westlakenlp.com/"><strong>WestlakeNLP 实验室</strong></a>开源研发
   </p>
@@ -8,19 +8,18 @@
     <a href="./README.md" lang="en">English</a> · 简体中文
   </p>
   <p>
-    <a href="https://github.com/HuggingMath/theorem-os-harness"><strong>⭐ 点赞收藏</strong></a> ·
     <a href="#demo-video">1 分钟演示</a> ·
     <a href="https://theoremos.top/archive.html">浏览证明档案</a> ·
     <a href="https://app.theoremos.top/">在线工作台</a> ·
-    <a href="#快速开始">快速开始</a> ·
-    <a href="https://github.com/HuggingMath/theorem-os-harness/releases/tag/rust-cli-v0.1.0">Rust CLI v0.1.0</a> ·
+    <a href="#quick-start">快速开始</a> ·
+    <a href="#runtime">求解机制</a> ·
+    <a href="#lean-task">求解自己的题目</a> ·
+    <a href="#modules">扩展 Harness</a> ·
+    <a href="#verified-proof-highlights">验收记录</a> ·
     <a href="./docs/README.md">文档导航</a> ·
     <a href="./CITATION.cff">引用本项目</a>
   </p>
   <p>
-    <a href="https://github.com/HuggingMath/theorem-os-harness"><img alt="GitHub stars" src="https://img.shields.io/github/stars/HuggingMath/theorem-os-harness?style=flat&amp;labelColor=292524&amp;color=1e3a5f"></a>
-    <a href="https://westlakenlp.com/"><img alt="WestlakeNLP Lab" src="https://img.shields.io/badge/Lab-WestlakeNLP-1e3a5f?style=flat&amp;labelColor=292524"></a>
-    <a href="https://github.com/HuggingMath/theorem-os-harness/releases/tag/rust-cli-v0.1.0"><img alt="Rust CLI v0.1.0" src="https://img.shields.io/badge/Rust%20CLI-v0.1.0-57534e?style=flat&amp;labelColor=292524"></a>
     <a href="https://github.com/HuggingMath/theorem-os-harness/actions/workflows/verify.yml"><img alt="Verify TheoremOS CI" src="https://img.shields.io/github/actions/workflow/status/HuggingMath/theorem-os-harness/verify.yml?branch=main&amp;style=flat&amp;labelColor=292524&amp;label=CI"></a>
     <a href="./examples/README.md"><img alt="Lean 4.36.0" src="https://img.shields.io/badge/Lean-4.36.0-2f6f56?style=flat&amp;labelColor=292524"></a>
     <a href="./LICENSE"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-c95633?style=flat&amp;labelColor=292524"></a>
@@ -31,113 +30,99 @@
   </a>
 </div>
 
-**TheoremOS** 是西湖大学 **WestlakeNLP 实验室**开源的**人机协同 Lean 4 数学研究工作台与模块化运行底座**（`AGPL-3.0-only`）。你可以输入自然语言、TeX 或 Lean 题目，在启动搜索前先核对形式化题意，再由单个 Agent 或研究团队推进证明、保存每轮源码与 Lean 诊断；最终由宿主环境在洁净 Lean 内核里**零信任重验完整原题**后，才把证明记为通过。
+TheoremOS Harness 接受 Lean 文件、自然语言或 TeX 题目。每次运行都会固定原题，建立独立的 Git 工作树，保存候选证明和 Lean 诊断。宿主对照原题逐一复核全部目标，通过后才把整题记为已解决。[验收实现](./src/solver/evaluation.ts)
 
-> [!TIP]
-> **觉得这个开源研究底座有帮助？** 欢迎点击右上角给 [**HuggingMath/theorem-os-harness**](https://github.com/HuggingMath/theorem-os-harness) 点亮 **⭐ Star**，收藏工作台、CLI 与 M1–M5 更新，并欢迎来 [GitHub Discussions](https://github.com/HuggingMath/theorem-os-harness/discussions) 交流！
-
----
-
-## 核心验证记录
-
-| 🏆 Lean-Eval 档案（10 份通过） | 📐 IMO 2026：`6/6`（`15/15` 目标） | 🔬 OpenAI Math 研究轨迹 |
-| :--- | :--- | :--- |
-| 收录 **10 份官方 LeanEval 通过证明**（含*单位猜想*、*Hopf–Rinow 定理*、*Dimitrov 下界*、*向日葵引理改进界*、*Lorentzian 多项式*等）；[`accepted/README.md`](./accepted/README.md) 标明了每份证明的来源系统与官方回复。 | **`TheoremOS + GPT-5.6`** 在 6 道对齐形式化题目的全部 **15 个目标**上通过本地 Lean 内核验收（`official: false`）。逐题源码与计时口径见 [`examples/imo2026/RESULTS.md`](./examples/imo2026/RESULTS.md)。 | **免登录**在[公开证明档案](https://theoremos.top/archive.html)交互浏览 OpenAI Math 轨迹与本地检查结果，或直接查看仓库内 [`results/openai-math/`](./results/openai-math/README.md)。 |
-
-> [!NOTE]
-> 以上均为固定题面上的历史成果。本地独立 Lean 内核核验（`official: false`）与官方托管通过（`official: true`）严格区分；选出的成功轨迹不能用来外推当前求解器的通用零样本通过率。
-
----
-
-## 为什么选择 TheoremOS？（对比纯黑盒大模型证明器）
-
-| 维度 | 传统黑盒自动证明器 | TheoremOS（`HuggingMath/theorem-os-harness`） |
-| :--- | :--- | :--- |
-| **题面保真度** | 静默形式化；漏掉一个前提条件就把整轮算力全白烧 | 证明前先做[形式化题意核对](./docs/formalization-fidelity.md)，确认无误再开搜 |
-| **长证明卡死** | 黑盒循环难介入，停掉就前功尽弃 | 支持**引理路线点拨**、完整保留源码与诊断，并支持**断点续跑** |
-| **验收可信度** | 容易被 `sorry`、局部引理或环境漂移蒙混过关 | **零信任宿主终验**（[`evaluation.ts`](./src/solver/evaluation.ts)），洁净重验完整原题 |
-| **策略消融实验** | Prompt、检索与调度耦合在一个脚本里难以对比 | 将策略拆分为**可替换 `M1–M5` 接口**（[`solver-modules.md`](./docs/solver-modules.md)），与终验契约物理隔离 |
-
----
+本仓库维护 TypeScript CLI、求解器、验收器和工作台后端。浏览器客户端、官网与公开证明档案由 [HuggingMath/TheoremOS](https://github.com/HuggingMath/TheoremOS) 维护。构建所用的前端版本由 `frontend-revision` 指定。
 
 <a id="demo-video"></a>
 
-## 1 分钟官方演示视频
+[观看 1 分钟演示](https://github.com/user-attachments/assets/57562769-aa15-474c-87ff-73265f097ec8) · [本地部署工作台](./docs/web-workbench.md)
 
-[观看 TheoremOS 1 分钟官方演示视频（1080p）](https://github.com/user-attachments/assets/57562769-aa15-474c-87ff-73265f097ec8) · [本地部署网页工作台](./docs/web-workbench.md) · [申请云端内测访问](https://github.com/HuggingMath/TheoremOS/issues/new?template=early-access.yml)
+<a id="quick-start"></a>
 
----
+## 快速开始
 
-<a id="快速开始"></a>
-
-## 快速开始（从零配置试玩到自部署）
-
-| 你想做什么 | 推荐入口 | 需要准备 |
-| :--- | :--- | :--- |
-| **1. 浏览器零配置浏览轨迹** | [公开证明档案](https://theoremos.top/archive.html) · [在线工作台](https://app.theoremos.top/) | 浏览器即可（档案页面免登录） |
-| **2. 下载预编译 Rust CLI 回放（Linux）** | [`rust-cli-v0.1.0` 发布页](https://github.com/HuggingMath/theorem-os-harness/releases/tag/rust-cli-v0.1.0) · [`migration/rust` 分支](https://github.com/HuggingMath/theorem-os-harness/tree/migration/rust) | x86-64 Linux、Git、Bubblewrap、Lean 4.36.0（无需密钥） |
-| **3. 源码运行 5 条命令本地回放** | [下方 5 条命令回放](#5-条命令本地-lean-验收回放无需模型密钥) · [`docs/usage.md`](./docs/usage.md) | Linux、Bun、Git、Bubblewrap（`user_namespaces`）、Elan |
-| **4. 本地复现 Dimitrov 下界证明** | [Dimitrov 复验指南](./examples/dimitrov/README.md) | 本地 Lean 4（无需模型密钥） |
-| **5. 自部署工作台或替换 `M1–M5` 策略** | [网页工作台部署](./docs/web-workbench.md) · [M1–M5 模块接口](./docs/solver-modules.md) | Linux、Docker Compose + Responses API Key |
-
-### 5 条命令本地 Lean 验收回放（无需模型密钥与 Mathlib）
-
-需要 Linux、Bun、Git、能创建用户命名空间的 Bubblewrap 以及 Elan：
+用两份预设证明回放康托尔定理。两个目标分别排除从原集合到幂集的满射，以及从幂集到原集合的单射。每次回放都用新目录，只需 Lean 标准库，无需模型密钥。请在 Linux 上安装 Git、Node.js 22 及以上版本、Bun、Python 3、util-linux、Elan 和 Bubblewrap，并启用用户命名空间。
 
 ```bash
-git clone https://github.com/HuggingMath/theorem-os-harness.git && cd theorem-os-harness
+git clone https://github.com/HuggingMath/theorem-os-harness.git
+cd theorem-os-harness
 bun install --frozen-lockfile
 elan toolchain install leanprover/lean4:v4.36.0
 bun run math doctor --lean-only
 
 # 选择仓库外尚未使用的目录。
 export THEOREMOS_REPLAY="$PWD/../theorem-os-runs/first-replay"
-bun run math example replay --dir "$THEOREMOS_REPLAY"
+DEEPSCIENTIST_MATH_SANDBOX_BACKEND=bwrap bun run math example replay --dir "$THEOREMOS_REPLAY"
 bun run math inspect --run "$THEOREMOS_REPLAY/result.json"
 ```
 
-第一次尝试会在 `0 + n = n` 处被 Lean 拒绝；第二次用 `Nat.zero_add` 修复，两个目标全部通过（`evaluated_passed`、`official: false`、`modelInvoked: false`）。要把自己的题交给单个 Agent 或研究团队，请继续看 [CLI 指南](./docs/usage.md)。
+第一份证明在应用单射性时颠倒了两个谓词的次序，Lean 报告类型不匹配。第二份修正了次序。两次 `proof_checked` 事件的 `passed` 应依次为 `false`、`true`。宿主独立复核两个原始目标后，`inspect` 显示 `evaluated_passed`。[对照两份证明](./scripts/mathematics/proofReplay.ts) · [查看回放文件](./examples/getting-started/README.md)
 
-<details>
-<summary><b>或直接下载预编译 Linux Rust CLI（<code>rust-cli-v0.1.0</code>）体验离线回放</b></summary>
+<a id="runtime"></a>
 
-Rust CLI 的实现与构建说明维护在 [`migration/rust` 分支](https://github.com/HuggingMath/theorem-os-harness/tree/migration/rust)（参见 [`docs/rust-migration.md`](./docs/rust-migration.md)）。你也可以直接从 [v0.1.0 Release](https://github.com/HuggingMath/theorem-os-harness/releases/tag/rust-cli-v0.1.0) 下载 x86-64 Linux 二进制运行离线回放：
+## 求解机制
 
-```sh
-sha256sum --check theorem-os-x86_64-linux-gnu-7fca2fe79ab2.tar.gz.sha256
-tar -xzf theorem-os-x86_64-linux-gnu-7fca2fe79ab2.tar.gz
-./theorem-os-x86_64-linux-gnu-7fca2fe79ab2/bin/theorem-os example replay --dir ./replay
+![Lean 将诊断和未解目标反馈给下一轮求解。宿主依据原始声明和固定的 Lean 环境独立复核选中的提交。](./docs/assets/harness-architecture.zh-CN.svg)
+
+单人模式（`--workers 1`）由一个智能体在同一会话中逐步求证。团队模式由 Codex Lead 按文件分工，成员共用工作树，同一时间每个文件只有一名写者。默认团队上限为 4 人，包含 Lead。[协作方式](./docs/codex-skill-runtime.md)
+
+宿主在 S1 检查点保存候选提交、诊断和用量，最后由 S3 独立复核选中提交的全部原始目标。在回放目录里，可将 `workspace/generated/problem/Submission.lean` 与 `result.json` 中的 `solution_commit` 和 `evaluator` 对照。`summary.json` 记录 `modelInvoked: false` 和 `official: false`。[验收步骤](./docs/solver-modules.md#从候选证明到整题通过)
+
+<a id="lean-task"></a>
+
+## 提交自己的题目
+
+**自然语言或 TeX**。工作台在题面编译通过后即可启动证明，后台审核会核对陈述与原文。选「先审路线再开工」可在证明前核对题面并批准团队的首轮路线。[形式化流程](./docs/formalization.md) · [题意核对](./docs/formalization-fidelity.md)
+
+**Lean 题面**。在仓库外准备只用标准库的 `Problem.lean` 和说明证明要求的 `task.md`。为待证定理命名。从仓库根目录执行以下命令，生成新的 `workspace` 目录。
+
+```bash
+export THEOREMOS_CASE="/absolute/path/to/my-problem"
+bun run build --state-root "$THEOREMOS_CASE/build-state"
+bun run math bootstrap-lean-task \
+  --source "$THEOREMOS_CASE/Problem.lean" \
+  --task-file "$THEOREMOS_CASE/task.md" \
+  --environment standard \
+  --workspace "$THEOREMOS_CASE/workspace"
 ```
 
-</details>
+安装 Codex CLI，把 `THEOREMOS_MANIFEST` 设为构建输出的 `buildManifestRef`，填入已认证的配置目录和服务商支持的模型 ID。下面的命令使用单人模式，最多求解 3 轮，跳过验收后的自动讲解。[Codex 配置](./docs/codex-skill-runtime.md#codex-configuration)
 
----
+```bash
+export THEOREMOS_MANIFEST="/absolute/path/to/manifest.json"
+DEEPSCIENTIST_MATH_SANDBOX_BACKEND=bwrap bun run math run \
+  --build-manifest "$THEOREMOS_MANIFEST" \
+  --workspace "$THEOREMOS_CASE/workspace" \
+  --task-file "$THEOREMOS_CASE/task.md" \
+  --output "$THEOREMOS_CASE/result.json" \
+  --harness-profile /path/to/authenticated-codex-profile \
+  --model your-model-id \
+  --workers 1 --max-turns 3 --no-explanations
+```
 
-## 按任务找入口
+- 先预检时，在命令末尾加上 `--startup-only --check-statement`。状态为 `prepared` 后，将这两个参数换成 `--resume` 开始求解。
+- 团队需要先审路线时，在新任务中把 `--workers 1` 换成 `--agent-team 4 --plan-approval`。[查看与审批路线](./docs/usage.md#5-查看研究状态与审批路线)
+- 求解中断后，执行 `bun run math inspect --run "$THEOREMOS_CASE/result.json"` 查看检查点。保留 `result.json.runtime/` 目录，沿用原求解命令并加上 `--resume`。[预算与恢复](./docs/usage.md#4-恢复运行)
 
-| 要做的事 | 从这里开始 |
-| :--- | :--- |
-| 提交题目、读诊断、恢复运行 | [CLI 指南](./docs/usage.md) · [网页工作台](./docs/web-workbench.md) |
-| 在证明前核对形式化题意 | [形式化流程](./docs/formalization.md) · [题意保持](./docs/formalization-fidelity.md) |
-| 阅读求解器与终验源码 | [运行入口](./src/solver/run.ts) · [研究编排](./src/solver/research.ts) · [最终验收](./src/solver/evaluation.ts) · [归档](./src/solver/archive.ts) |
-| 替换 `M1–M5` 研究策略、复验基准 | [M1–M5 模块接口](./docs/solver-modules.md) · [示例索引](./examples/README.md) |
-| 参与贡献、认领 `good first issue` 或跑测试 | [贡献指南](./CONTRIBUTING.zh-CN.md) · [Good First Issues](https://github.com/HuggingMath/theorem-os-harness/labels/good%20first%20issue) · [CI 工作流](./.github/workflows/verify.yml) |
+<a id="modules"></a>
 
----
+## 扩展 Harness
 
-## 仓库定位与社区参与
+`runSolver(args, root, modules)` 接受带版本号的求解模块。回放用 `M1.open` 依次提供两份预设证明。M2 检查候选，M3 决定下一步，M4 组装上下文，M5 记录分工策略的版本。修改策略后更新对应模块的版本号，另开一次运行。恢复时宿主会核对 `methodDigest`。[试改 M4](./examples/components/README.md#调整-m4-的可选上下文) · [模块接口](./docs/solver-modules.md)
 
-| 仓库 | 定位与内容 | 许可证 |
-| :--- | :--- | :--- |
-| [**HuggingMath/theorem-os-harness**](https://github.com/HuggingMath/theorem-os-harness)（本仓库） | 开源网页工作台、TypeScript / Rust CLI、`M1–M5` 运行底座、宿主核验与测试 | [`AGPL-3.0-only`](./LICENSE) |
-| [**HuggingMath/TheoremOS**](https://github.com/HuggingMath/TheoremOS) | 产品官网（[theoremos.top](https://theoremos.top/)）、公开证明档案与指南 | [Rights reserved](https://github.com/HuggingMath/TheoremOS/blob/main/LICENSE) |
+<a id="verified-proof-highlights"></a>
+<a id="lean-eval-and-public-records"></a>
+<a id="核心验证记录"></a>
 
-- **⭐ Star 本仓库**（`HuggingMath/theorem-os-harness`）持续追踪工作台、CLI 与 `M1–M5` 更新。
-- **💬 欢迎来 Discussions 交流** — 在 [GitHub Discussions](https://github.com/HuggingMath/theorem-os-harness/discussions) 分享你的本地复现、Lean 4 技巧或自定义策略。
-- **🤝 欢迎提 PR** — 查看 [`CONTRIBUTING.zh-CN.md`](./CONTRIBUTING.zh-CN.md) 或认领 [`good first issue`](https://github.com/HuggingMath/theorem-os-harness/labels/good%20first%20issue)。
+## 查验证明
 
----
+- **LeanEval 官方回执**。按题目查看提交来源、所用系统和官方回复。[通过记录](./accepted/README.md)
+- **本地 Lean 检查**。按固定题面查看源码、证明目标和验收证据，记录标为 `official: false`。[IMO 2026](./examples/imo2026/RESULTS.md) · [OpenAI Math](./research/openai-math/)
+- **本地复验**。按说明运行 [Dimitrov 下界证明](./examples/dimitrov/README.md)，或从[示例索引](./examples/README.md)选择其他题目。
 
-## 许可证、致谢与引用
+## 贡献与引用
 
-本项目自有代码采用 **[AGPL-3.0-only](./LICENSE)** 许可证。第三方软件及题目来源见 **[NOTICE](./NOTICE)**；引用本项目请参照 **[CITATION.cff](./CITATION.cff)** 并注明所用版本。
+[贡献指南](./CONTRIBUTING.zh-CN.md) · [适合首次参与的问题](https://github.com/HuggingMath/theorem-os-harness/labels/good%20first%20issue) · [社区讨论](https://github.com/HuggingMath/theorem-os-harness/discussions)
+
+本项目自有代码采用 [AGPL-3.0-only](./LICENSE) 许可证。引用时请注明使用的版本或提交。[第三方软件与题目来源](./NOTICE) · [引用信息](./CITATION.cff)
