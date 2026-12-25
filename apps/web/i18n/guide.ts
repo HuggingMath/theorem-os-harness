@@ -68,8 +68,8 @@ export const guide: Record<string, string> = {
   查看证明进度和结果: 'Follow progress and check the result',
   '在对话里核对 Lean 陈述是否符合原意，再到「结果」里看证明是否通过 Lean 验收。复杂题目可能需要数小时，可以关闭页面，稍后从「历史」回到这次解题。':
     'In the conversation, check whether the Lean statement matches your intent. Open “Result” to see if Lean accepted the proof. Hard problems can take hours. You can close the page and return through “History”.',
-  '这道练习无需 API Key。工作台提供完整示例时，也可以展开「试试例题」，点击「查看完整示例」。':
-    'This exercise needs no API key. If your workbench includes a sample run, expand “Try an example” and click “View a complete example”.',
+  '工作台提供完整示例时，也可以展开「试试例题」，点击「查看完整示例」。':
+    'If your workbench includes a sample run, expand “Try an example” and click “View a complete example”.',
   '顶栏「历史」可展开研究记录。打开一次运行后，对话主栏直接展示题意确认、研究计划、实时进展与验收结果；展开右侧「研究与证明」分栏可进一步查看结果、路线图、协作、源码和活动五个视图。运行中随时可点「取消运行」停下。':
     'Open History in the top bar to see your research runs. Once you open a run, the main conversation shows statement confirmation, the research plan, live progress and acceptance results. Expand the Research and proof pane on the right for five views: Result, Roadmap, Collaboration, Source and Activity. Stop a run at any time with Cancel run.',
   '谁在做哪个子任务、在等什么。从分区导航查看任务、原意与 Lean、Agent、指导和知识；详细视图还包含任务合同、交付、变更和归档记录。':
