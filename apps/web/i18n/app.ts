@@ -243,8 +243,7 @@ export const app: Record<string, string> = {
   '说明要证明的目标与约束。': 'Describe the goal to prove and its constraints.',
   '添加原始 Lean 题目，可打开「预览」查看。': 'Add the original Lean problem; open Preview to inspect it.',
   '补全配置后即可提交当前题目。': 'Complete the settings to submit this problem.',
-  '预检只检查编译。要让 Agent 研究，请把待证部分写成 sorry。':
-    'Mark the parts you want the Agents to prove with sorry.',
+  '要让 Agent 研究，请把待证部分写成 sorry。': 'Mark the parts you want the agent to prove with sorry.',
   '发送研究任务（Enter；Shift+Enter 换行）': 'Send research task (Enter; Shift+Enter for a new line)',
   '解题时间：{0}；研究轮次：{1}。': 'Solve time: {0}; research turns: {1}.',
   '{0} 行': '{0} lines',
