@@ -289,7 +289,7 @@ export function runProgress(run: WebRun, now = Date.now()) {
         ? t('已取消')
         : run.status === 'error'
           ? run.sanity?.search === 'refuted'
-            ? t('已证伪')
+            ? t('已验证反例')
             : t('运行错误')
           : terminal
             ? accepted
@@ -459,7 +459,7 @@ function recoveryGuide(run: WebRun): FailureGuide | undefined {
   if (run.sanity?.search === 'refuted')
     return {
       kind: 'source',
-      title: t('已证伪'),
+      title: t('已验证反例'),
       detail: t('Lean 已验证原题的反例，请修改陈述后重新提交。'),
       actions: guides.source.actions,
     };
