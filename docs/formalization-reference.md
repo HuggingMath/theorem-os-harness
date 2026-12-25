@@ -1,31 +1,39 @@
 # Conservative Lean reference correspondence
 
-`compareFormalizationReference` adds advisory evidence when a reviewed Lean reference statement is available. It checks a complete, explicit mapping of at most 16 candidate/reference theorem targets in a fresh local comparison directory. It never calls a model or downloads dependencies. The environment uses the runtime's pinned standard library or Mathlib and its existing sandboxed Lean diagnostics path.
+Use [`compareFormalizationReference`](../src/solver/formalizationReference.ts) to check an explicit one-to-one mapping of candidate and reference targets. Supply a fresh directory and a pinned environment. The comparison runs Lean locally. A result of `established` records correspondence with the supplied Lean reference. The original problem still needs semantic review and a separate proof check. [Whole-task fidelity](formalization-fidelity.md)
 
-This implementation borrows the reference comparison and baseline-guard ideas from [BEq+](https://github.com/augustepoiroux/LeanInteract/blob/768e18ebcb5c7ec34d308768a785389eeac37798/examples/beq_plus.py), but implements a narrower check independently. The legacy method `cardinality-correspondence-v5` accepts definitionally identical closed propositions or bijective binder permutations with definitionally identical domains and conclusions, including binder renaming, rigid universe-parameter renaming and reducible definitions. It additionally applies closed, host-owned representation conversions for conjugacy, finite families, the exact prime-product cardinality template below, and the final `Bool.false` proposition; it does not reproduce BEq+'s tactic search. New task-fidelity-v2 comparisons use `cardinality-correspondence-v7`, which retains v6's exact center-of-product equality/isomorphism correspondence, strict proper finite conditions, and fixed nonzero finite-cardinality value, and allows complete definitional identity for simple baseline claims. Target binders must be explicit in the declaration: section `variable`/`include`/`omit` commands are unsupported because Lean generalizes them differently for theorem and definition commands. Unsupported source syntax and transformations outside the fixed rules yield `not-established`. New receipts also expose `check: completed | unsupported | unavailable`, separating an actual unresolved comparison from unsupported input and compiler/dependency/cancellation failures. None means that the statements are inequivalent.
+## Compare complete claims
 
-Universe parameters are renamed consistently in first-use order within each closed proposition, and remain universally quantified in the generated proof declarations. They are never specialized to level zero or replaced by solvable metavariables. Two independent universes stay distinct; a candidate ranging over two independent universes does not match a reference restricted to one shared universe. The final Lean kernel checks the polymorphic implication declarations at their full declared universes.
+Write binders explicitly on each target. The host erases theorem proofs, preserves supported definitions and wraps the candidate and reference in separate namespaces. It represents each theorem as a predicate returning `Prop` and reconstructs the closed claim. Each universe stays universally quantified. The host renames universe parameters in order of first use and keeps independent universes distinct.
 
-The host first erases every supplied theorem proof. It replaces theorem headers by definitions returning `Prop`, preserves supported complete definitions and scopes, and wraps the candidate and reference in separate modules and namespaces. No source theorem is admitted as an axiom or `sorry`. A trusted query reconstructs each closed universal proposition from its predicate value and checks definitional equality. It also matches all explicit universal binders bijectively using only target-local variables: matched domain types and the final conclusions must be definitionally equal. On this structural path no binder may be dropped or reused. It adds two kernel-checked declarations of the form `oppositeProposition → targetProposition`, whose structural-path proofs consist only of lambda abstraction and application of the opposite proposition to the matched variables. The implication argument is the only additional assumption. The structural path performs no theorem search or premise synthesis, and no path uses a proof obtained from a previously admitted source theorem. If the structural path does not match, the implementation may apply the fixed representation conversions described below; callers never supply rules or tactics.
+For `task-fidelity-v2`, the host tries the following checks in order.
 
-Before accepting, the query rejects a limited family of independent baseline proofs: conclusions that reduce to `True`, reflexive equalities, conclusions already present as a local proposition assumption, and a local assumption reducing to `False`. This catches the tautological `(p : Prop) (h : p) : p` and explicit false-premise cases. Task-fidelity requests allow an exception only when the complete closed candidate and reference propositions are definitionally equal; both opposite-assumption conversions still undergo Lean checking. This covers an unchanged simple task such as `∀ n : Nat, n + 0 = n`. Two different reflexive claims, extra binders or changed assumptions do not gain this exception. The guard does not detect every inconsistent or redundant hypothesis. Two unrelated provable propositions are not accepted merely because both are true. Missing correspondence proofs remain unknown.
+1. In `identity/` it checks definitional equality of every pair of closed propositions. Lean checks both implications using the opposite proposition as the premise. The check accepts identical complete claims even if they are trivial.
+2. If identity fails to establish the whole mapping and the operation still has time and has not been cancelled, `correspondence/` checks all pairs again. It can permute universal binders bijectively when their domains, dependencies and conclusions match, or apply one of the fixed representation conversions below. Both checks share a deadline and a verified dependency environment. Each has its own query and evidence.
 
-The receipt records raw source hashes, exact generated source/configuration text and hashes, the pinned environment digest, the Lean tool identity, complete hashed diagnostic captures and results for both directions. The query emits its result as a Lean JSON diagnostic as well as a local JSON file; receipt validation binds that result to the exact compiled query capture. The validator recomputes source/configuration identities and rejects changed, truncated or duplicate evidence. Synthetic unit fixtures are not native Lean evidence. Native integration tests require `THEOREMOS_TEST_REFERENCE_LEAN=1` and use the actual sandbox path.
+The structural comparison guards against trivial conclusions, reflexive equalities, a conclusion already assumed and hypotheses reducing to `False`. For task fidelity, the exception requires definitional equality of the complete closed propositions, including all binders and assumptions. Lean still checks both directions. An extra binder or a changed premise can defeat identity even when each conclusion holds independently. The design draws on the comparison and baseline guards in [BEq+](https://github.com/augustepoiroux/LeanInteract/blob/768e18ebcb5c7ec34d308768a785389eeac37798/examples/beq_plus.py).
 
-`status: "established"` means conservative structural or fixed-rule representation correspondence to the supplied reference. It does not prove that the reference or candidate faithfully expresses the natural-language problem. Semantic model review remains required; a reviewed reference also needs its own provenance. Receipts carry `semanticEquivalenceClaimed: false` and `proofVerified: false`. The comparison directory is temporary advisory evidence and must never be imported by the final native problem or proof workspace. Subsequent proof search still requires independent S3 acceptance of the frozen statement.
+Check `comparison.json` for the result and each direction's evidence. The receipt binds the source hashes, generated program, configuration, environment, Lean tool identity and diagnostics. The validator compares the Lean JSON diagnostic with the saved result. A status of `not-established` leaves the correspondence unresolved. Receipts record `semanticEquivalenceClaimed: false` and `proofVerified: false`. Keep the comparison directory outside the proof project.
 
+Set `THEOREMOS_TEST_REFERENCE_LEAN=1` to enable native Lean integration checks.
 
 ## Proved representation conversion
 
 The first representation rule handles `IsConj x y` and the corresponding existential conjugation equation for arbitrary group elements. It admits multiplication reassociation and equation orientation only within the recognized conjugation expression. It does not invoke the theorem that the products `a*b` and `b*a` are conjugate, and cannot replace arbitrary provable goals by `True`. Outer parameters must still match bijectively with rigid universes and preserved dependencies. Two kernel-checked implications relate the original complete propositions.
 
-A proof of an arbitrary `P ↔ Q` is insufficient evidence of statement correspondence: two unrelated true statements can be separately proved. Only the fixed representation templates and their structural matching are allowed here. Cardinality transformations outside the exact prime-product and fixed nonzero-value templates below remain outside these rules. The v2 center-of-product template is described below; it does not generalize to arbitrary ambient subgroup equality versus abstract isomorphism.
-
-The query report records whether representation conversion was used and its trace. The trace is bound to the exact host-generated query and captured Lean report; it is explanatory evidence, not a user-supplied proof or a substitute for native compilation. The receipt retains `proofVerified:false` and `semanticEquivalenceClaimed:false`.
+Read the conversion trace in the captured Lean report to see which fixed rule applied. The cardinality rules require the exact templates below. The center-of-product rule applies only to the specified subgroup and equivalence.
 
 ## Receipt versions
 
-The legacy method is `cardinality-correspondence-v5`, with receipt schema `theoremos.formalization-reference.v4` and report schema `theoremos.reference-report.v4`. Task-fidelity-v2 added the host-owned proper finite condition, fixed nonzero finite cardinality, and center-product conversions in method v6 / receipt v5. New task-fidelity-v2 comparisons use `cardinality-correspondence-v7`, receipt schema `theoremos.formalization-reference.v6` and report schema `theoremos.reference-report.v6`; this corrects method v6's unconditional refusal of even definitionally identical baseline claims. Saved v5 receipts retain their exact program and original decision. Earlier schema-v1/method-v2, schema-v2/method-v3, schema-v3/method-v4 and task-fidelity-v1/cardinality-correspondence-v5 receipts also retain their frozen bytes and validators. They are not relabeled or regenerated with current rules. Changing a receipt's schema or method is not a migration.
+Read the method alongside the receipt schema. Each schema version here applies to both `theoremos.formalization-reference` and `theoremos.reference-report`.
+
+| Method | Schema | Use |
+| --- | --- | --- |
+| `definitional-identity-v1` | v7 | First check of every pair for `task-fidelity-v2` |
+| `cardinality-correspondence-v7` | v6 | Full fallback for `task-fidelity-v2`, including complete definitional identity |
+| `cardinality-correspondence-v5` | v4 | Standalone reference comparison and `task-fidelity-v1` |
+
+Recovery validates each saved receipt against its original query and decision. For a v5 receipt, the validator uses the baseline guard recorded by `cardinality-correspondence-v6`. [Receipt validation](../src/math/formalizationReference.ts)
 
 ### Finite-family reindexing
 
@@ -53,7 +61,7 @@ The rule has no group assumption and does not use a theorem about groups of orde
 
 ### Proper finite subobjects
 
-The v6 task-fidelity path also recognizes the exact Finset suffix
+The full `task-fidelity-v2` comparison also recognizes the exact Finset suffix
 `∀ s, (∀ a ∈ s, a < ⊤) → Q s` and converts it to
 `∀ s, (∀ a ∈ s, a ≠ ⊤) → Q s` with the host-owned Lean theorem
 `finiteProperFinsetIff`. The theorem requires only `PartialOrder` and `OrderTop`,
@@ -64,7 +72,7 @@ reindexing rule. Non-strict conditions such as `a ≤ ⊤` remain unsupported.
 
 ### Fixed nonzero finite cardinality
 
-The v6 task-fidelity path recognizes the suffix
+The full `task-fidelity-v2` comparison recognizes the suffix
 `∀ [Fintype α], Fintype.card α = n → Q` when `n` is a closed natural-number
 expression for which the Lean kernel can prove `n ≠ 0`. It converts it to
 `Nat.card α = n → Q`. The conversion derives `Finite α` from the nonzero
@@ -89,9 +97,7 @@ no side conditions. Other subgroup equalities and abstract isomorphisms remain u
 
 Lean's lowercase `false` can elaborate as `Bool.false` coerced to `Prop`, namely `Bool.false = Bool.true`. A separate fixed theorem relates this proposition to `False`. The host converts only this recognized final leaf and lifts the proof through the preserved universal binders. It does not evaluate arbitrary Boolean conditions or turn arbitrary contradictory propositions into `False`. The usual `¬ P` and `P → False` already match definitionally; this rule handles the distinct Boolean coercion.
 
-These conversions establish representation correspondence only. They do not certify natural-language fidelity, prove the original theorem, or replace semantic reviewer approval and independent S3 proof acceptance. A completed `not-established` comparison remains unknown, not evidence that either statement is wrong.
-
-The programmatic interface is:
+## Call the comparison API
 
 ```ts
 const receipt = await compareFormalizationReference(freshDirectory, {
@@ -102,4 +108,4 @@ const receipt = await compareFormalizationReference(freshDirectory, {
 }, { env: process.env, timeoutMs: 60_000 });
 ```
 
-Both target lists must be covered exactly once. Existing directories, symlink destinations, malformed input and invalid budgets are rejected before the comparison starts. Source or context restrictions produce a saved `not-established` receipt. The returned receipt can be validated without running Lean using `assertFormalizationReferenceResult(input, receipt)`; this checks saved evidence integrity and bindings, not an independent kernel replay.
+Cover every target on each side exactly once. Use a new directory and a nonnegative timeout. A source or context restriction produces a saved `not-established` result. To check the recorded evidence and bindings offline, call `assertFormalizationReferenceResult(input, receipt)`.

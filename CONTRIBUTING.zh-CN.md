@@ -12,6 +12,8 @@
 bun install --frozen-lockfile
 ```
 
+日常开发可用 `git sparse-checkout set --no-cone '/*' '!/results/' '!/theoremos-review/'` 跳过旧实验和审查快照，用 `git sparse-checkout disable` 恢复完整目录。`git archive` 导出的源码包也会跳过这两处归档。原始记录可从[历史索引](docs/history/README.md)查看。
+
 需要验证真实证明时，再安装 Lean。Linux x86_64 和 aarch64 可用 [install-elan.sh](scripts/install-elan.sh) 安装指定版本的 elan；该脚本不安装默认工具链，Lean 版本应与所查项目或测试夹具保持一致。验证本地改动无需模型密钥，也不应调用真实模型或改全局 Codex 配置。
 
 ## 从哪里改起
@@ -20,38 +22,36 @@ bun install --frozen-lockfile
 | --- | --- |
 | CLI 与证明运行 | [CLI 入口](bin/math.ts)、[求解器](src/solver/)。从 [run.ts](src/solver/run.ts) 看运行生命周期，从 [evaluation.ts](src/solver/evaluation.ts) 看最终验收。 |
 | 数学服务与模型连接 | [src/math/](src/math/) 负责形式化、检索和检查；[src/runtime/](src/runtime/) 连接模型。 |
-| 网页工作台 | [apps/web/](apps/web/) 包含可选服务及其客户端。CLI 和数学服务必须能独立运行。 |
+| 网页工作台 | [apps/web/](apps/web/) 包含可选的服务端，客户端由[产品仓](https://github.com/HuggingMath/TheoremOS/tree/main/frontend/apps/web/client)维护。CLI 和数学服务必须能独立运行。 |
 | 官网 | 源码和构建说明在[产品仓](https://github.com/HuggingMath/TheoremOS/tree/main/frontend)。 |
 | 测试 | 后端测试在 `tests/`，浏览器测试在[产品仓](https://github.com/HuggingMath/TheoremOS/tree/main/frontend/scripts/e2e)。 |
-| 研究与证明工具 | [skills/](skills/) 存放固定的研究指令，[resources/](resources/) 存放证明环境和数学库输入，[research/](research/) 存放研究协议和决策。[examples/](examples/) 里有运行实例与基准适配。 |
+| 研究与证明工具 | [skills/](skills/) 存放固定的研究指令，[resources/](resources/) 存放证明环境和数学库输入，[research/](research/) 存放团队协议和公开的 OpenAI Math 记录。[examples/](examples/) 里有运行实例与基准适配。 |
 
 ## 怎样验证改动
 
-合并到 `main` 前必须通过 GitHub Actions 的三项检查：`verify`（含类型检查与 CLI 构建）、`verify-solver (4.34.1)` 和 `verify-solver (4.36.0)`（原生 Lean 测试）。修改必需作业名称或 Lean 版本矩阵时，请同步更新 [main 的分支规则](https://github.com/HuggingMath/theorem-os/rules?ref=refs%2Fheads%2Fmain)。
+[CI](.github/workflows/verify.yml) 运行 `verify`、`verify-research-workflows` 和原生 Lean 测试 `verify-solver`（4.34.1、4.36.0）。修改必需作业名称或 Lean 版本矩阵时，同步更新 [main 的分支规则](https://github.com/HuggingMath/theorem-os-harness/rules?ref=refs%2Fheads%2Fmain)。
 
-开发时先跑就近的测试，例如 `bunx vitest run tests/webFonts.test.ts`。提交代码前运行：
+开发时先跑就近的测试，例如 `bun x vitest run tests/webOperations.test.ts`。提交代码前运行：
 
 ```bash
 bun run check
 ```
 
-这条命令检查主要指南中的本地 Markdown 文件链接、代码格式以及 CLI、工作台和官网的类型，再运行 Vitest。只改文档时运行 `bun run check:docs`；在命令后追加 Markdown 文件路径可单独检查该页。它不检查外部网址或章节锚点。需要自动格式化时，运行 `bun run format`；[package.json](package.json) 列出处理范围，[Prettier 配置](.prettierrc.json) 定义格式。构建、依赖真实 Lean 的专项检查和浏览器测试另有入口：
+`bun run check` 检查本地 Markdown 链接、代码格式以及 CLI、工作台和官网的类型，再运行 Vitest。只改文档时运行 `bun run check:docs`，覆盖使用指南、示例、工具和 Skill 说明、许可说明及 GitHub 模板。追加 Markdown 文件路径可单独检查该页。外部网址和章节锚点需另行核对。运行 `bun run format` 可按 [Prettier 配置](.prettierrc.json) 格式化 [package.json](package.json) 列出的源码。
 
 | 改动范围 | 额外验证 |
 | --- | --- |
 | CLI 或求解运行时边界 | 运行受影响的测试，并执行 `bun run build` 构建独立 CLI。 |
 | 依赖真实 Lean 的求解可靠性 | `bun run test:solver-reliability`。Lean 版本和 Linux 隔离环境要求见 [CI](.github/workflows/verify.yml) 中的 **verify-solver** 作业。 |
 | 网页工作台行为 | 用 `bun run build:web` 构建，再跑对应的 Playwright 场景，例如 `bun run test:web-login`。缺少浏览器时运行 `bunx playwright install chromium`。 |
-| 官网 | 源码和构建说明在[产品仓](https://github.com/HuggingMath/TheoremOS/tree/main/frontend)。 |
+| 官网 | 执行 `bun run build:site` 和[目录数据检查](docs/website.md)。 |
 
-CI 会选跑 Vitest 测试，构建项目，并检查原生 Lean 和浏览器场景。扩展浏览器测试在手动触发或上游工作流要求全量检查时运行。新增浏览器测试放在 [scripts/e2e/](scripts/e2e/)，复用其中的公共模块，并在 [package.json](package.json) 中添加对应的测试命令。
+扩展浏览器测试在手动触发或上游工作流要求全量检查时运行。新增场景放在[产品仓](https://github.com/HuggingMath/TheoremOS/tree/main/frontend/scripts/e2e)，再更新 `frontend-revision` 指向对应提交。
 
 ## 哪些文件需要原样保留
 
 - 保留公开归档的路径和文件内容：`accepted/`、`submitted/`、`in-progress/`、`results/`、`theoremos-review/`。已有证明、研究笔记和运行记录是历史证据；历史文档中的路径和版本号也应保留原貌。
-- 格式化跳过 `tests/fixtures/`、`docs/assets/` 和 `examples/knowledge-reuse/` 中的证据。[忽略清单](.prettierignore) 也排除了生成的源码和按字节比对的 CSS。
-工作台样式和浏览器回归测试在产品仓维护。
-
+- 保留测试夹具、截图和 `examples/knowledge-reuse/` 中的证据。格式化生成文件或夹具前请核对[忽略清单](.prettierignore)。
 
 做维护时，先在隔离环境复现，再修正通用机制。未经明确授权，不得直接指导正在求解的研究者、改证明与责任分配、改进度或替题目提交。不要将凭据放进提交。
 
@@ -59,4 +59,4 @@ CI 会选跑 Vitest 测试，构建项目，并检查原生 Lean 和浏览器场
 
 发现疑似漏洞时，请按[安全问题报告说明](SECURITY.md#私下报告安全问题)私下联系。
 
-升级前，可在 [GitHub Releases](https://github.com/HuggingMath/theorem-os/releases) 查看已发布的标签版本。[v0.1.0 版本说明](docs/releases/v0.1.0.md) 介绍了研究预览版的适用范围，以及项目更名后仍可使用的 CLI 命令。升级工作台时，可在[按日期归档的发布记录](docs/releases/)中查找对应构建。
+升级前可在 [GitHub Releases](https://github.com/HuggingMath/theorem-os-harness/releases) 查看已发布的标签。工作台部署和回滚见[运维指南](docs/web-operations.md)。

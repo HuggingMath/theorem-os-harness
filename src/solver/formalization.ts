@@ -887,7 +887,7 @@ export async function runFormalization(directory: string, root: string, options:
                 : 'Use lean directly to inspect declarations when necessary; LEAN_PATH is already configured. The installed library cache is read-only and does not need Lake setup.',
               ...(direct && role === 'generate'
                 ? [
-                    'For a specific unresolved library API, batch related lookups in one command: /usr/bin/python3 /opt/formalization/library-api.py --name Nat.add_zero --name Nat.succ --query Fin.cast --limit 4. Use at most 32 names, 8 queries and --limit 1..8. Names are exact and case-sensitive; queries match literal name fragments case-insensitively. Query matches contain only names, defining modules, kinds and class/structure status. Inspect only the selected declarations with --name to obtain actual closed types and direct field projection types; broad discovery does not expand those types. Each invocation uses one pinned Lean process. Missing exact names are explicit; query truncation is explicit. It returns no declaration bodies or proofs. Use the returned module as the import location; do not guess import paths. Treat results as library observations, not evidence of mathematical fidelity or proof acceptance.',
+                    'For a specific unresolved library API, batch related lookups in one command: /usr/bin/python3 /opt/formalization/library-api.py --name List.Perm.trans --name List.Perm --query List.Perm --limit 4. Use at most 32 names, 8 queries and --limit 1..8. Names are exact and case-sensitive; queries match literal name fragments case-insensitively. Query matches contain only names, defining modules, kinds and class/structure status. Inspect only the selected declarations with --name to obtain actual closed types and direct field projection types; broad discovery does not expand those types. Each invocation uses one pinned Lean process. Missing exact names are explicit; query truncation is explicit. It returns no declaration bodies or proofs. Use the returned module as the import location; do not guess import paths. Treat results as library observations, not evidence of mathematical fidelity or proof acceptance.',
                     'Use contiguous declaration-name fragments, such as IsSplittingField, rather than prose such as "splitting field". If a broad fragment returns unrelated areas, narrow its defining modules with --module-prefix Mathlib.FieldTheory (for field-theory APIs), or repeat --module-prefix for an OR of up to 8 areas. Module prefixes are case-sensitive whole module names or dot-separated subtrees. Only fragment results and their counts are filtered; explicit --name inspection is unchanged. The packet reports queryModulePrefixes when filtered. No scoped match does not establish absence outside those modules.',
                     'A running exec_command session is not a timeout or failed lookup. If a library query yields a session ID, wait on that same session with write_stdin and empty chars until it returns. Do not restart or interrupt a healthy lookup merely because the yield interval elapsed; keep its eventual result for the candidate.',
                   ]
@@ -2320,8 +2320,8 @@ export async function runFormalization(directory: string, root: string, options:
 /** Preset outputs exercise compilation failure, semantic rejection, repair and native seed creation. Never a benchmark result. */
 export async function replayFormalization(directory: string, root: string, buildManifestRef: string) {
   prepareFormalization(directory, {
-    problemId: 'formalization_replay_addition',
-    statement: 'For every natural number n, prove both n + 0 = n and 0 + n = n.',
+    problemId: replayPreset.request.problemId,
+    statement: replayPreset.request.statement,
     environment: 'standard',
     execution: 'replay',
     model: 'preset-replay',

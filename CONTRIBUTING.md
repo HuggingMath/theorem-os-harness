@@ -12,6 +12,8 @@ Run commands from the repository root. The project pins Bun 1.4.0; CI also uses 
 bun install --frozen-lockfile
 ```
 
+For a smaller development checkout, run `git sparse-checkout set --no-cone '/*' '!/results/' '!/theoremos-review/'`. Use `git sparse-checkout disable` to restore the complete tree. The [archive index](docs/history/README.md) links to the experiment records and review snapshots omitted from `git archive`.
+
 Native proof checks need Lean. On Linux x86_64 or aarch64, [install-elan.sh](scripts/install-elan.sh) installs the pinned elan manager without selecting a toolchain. Use the Lean release pinned by the project or fixture you are checking. Local development checks do not need model credentials; do not call a live model or change global Codex configuration to validate a change.
 
 ## Find the code
@@ -20,38 +22,36 @@ Native proof checks need Lean. On Linux x86_64 or aarch64, [install-elan.sh](scr
 | --- | --- |
 | CLI and proof runs | [CLI entry](bin/math.ts), [solver](src/solver/). Start with [run.ts](src/solver/run.ts) for the run lifecycle and [evaluation.ts](src/solver/evaluation.ts) for final acceptance. |
 | Mathematics and model sessions | [Mathematics services](src/math/) own formalization, retrieval and verification; [runtime](src/runtime/) owns model connections. |
-| Web workbench | [apps/web/](apps/web/) contains the optional service and its client. The CLI and mathematics services must work without it. |
+| Web workbench | [apps/web/](apps/web/) contains the optional service. The client is in the [product repository](https://github.com/HuggingMath/TheoremOS/tree/main/frontend/apps/web/client). The CLI and mathematics services must work without it. |
 | Public website | Source and build instructions are in the [product repository](https://github.com/HuggingMath/TheoremOS/tree/main/frontend). |
 | Tests | Backend tests live in `tests/`. The browser tests are in the [product repository](https://github.com/HuggingMath/TheoremOS/tree/main/frontend/scripts/e2e). |
-| Research and proof tools | [skills/](skills/) contains pinned research instructions, [resources/](resources/) contains proof environments and library inputs, and [research/](research/) holds protocols and decisions. See [examples/](examples/) for worked runs and adapters. |
+| Research and proof tools | [skills/](skills/) contains pinned research instructions, [resources/](resources/) contains proof environments and library inputs, and [research/](research/) holds the team protocol and published OpenAI Math records. See [examples/](examples/) for worked runs and adapters. |
 
 ## Check a change
 
-Pull requests to `main` must pass three GitHub Actions checks: `verify` (including type checks and the CLI build), `verify-solver (4.34.1)` and `verify-solver (4.36.0)` (native Lean tests). If you rename a required job or change the Lean matrix, update the [main branch rules](https://github.com/HuggingMath/theorem-os/rules?ref=refs%2Fheads%2Fmain) as part of the change.
+[CI](.github/workflows/verify.yml) runs `verify`, `verify-research-workflows` and `verify-solver` for Lean 4.34.1 and 4.36.0. If you rename a required job or change the matrix, update the [main branch rules](https://github.com/HuggingMath/theorem-os-harness/rules?ref=refs%2Fheads%2Fmain).
 
-During development, run the closest test file, for example `bunx vitest run tests/webFonts.test.ts`. Before submitting code, run:
+During development, run the closest test file, for example `bun x vitest run tests/webOperations.test.ts`. Before submitting code, run:
 
 ```bash
 bun run check
 ```
 
-This checks local Markdown file links in the main guides, checks formatting, type-checks the CLI, workbench and website, then runs Vitest. For a documentation edit, run `bun run check:docs`; append a Markdown path to check just that page. This does not check external sites or section anchors. Use `bun run format` to apply [Prettier](.prettierrc.json) to the source paths listed in [package.json](package.json). Builds, native solver checks and browser scenarios have separate commands:
+`bun run check` checks local Markdown links and formatting, type-checks the CLI, workbench and website, then runs Vitest. For documentation edits, use `bun run check:docs`. It checks the guides, examples, tool and Skill instructions, license notes and GitHub templates. Append a Markdown path to check one page. Verify external URLs and section anchors separately. Run `bun run format` to apply [Prettier](.prettierrc.json) to the paths in [package.json](package.json).
 
 | When the change affects… | Additional check |
 | --- | --- |
 | CLI or solver runtime boundaries | Run the affected tests and `bun run build` (headless CLI bundle). |
 | Solver reliability with native Lean | `bun run test:solver-reliability`. See the **verify-solver** job in [CI](.github/workflows/verify.yml) for the Lean versions and Linux sandbox prerequisites. |
 | Workbench behavior | `bun run build:web`, then the relevant Playwright scenario, for example `bun run test:web-login`. Install the test browser with `bunx playwright install chromium` if needed. |
-| Public website | Source and build instructions are in the [product repository](https://github.com/HuggingMath/TheoremOS/tree/main/frontend). |
+| Public website | Run `bun run build:site` and the [catalog checks](docs/website.md). |
 
-CI runs selected Vitest suites, builds, native checks and browser scenarios. Extended browser suites run on manual dispatch or when a calling workflow requests the full set. When adding a browser scenario, put it in [scripts/e2e/](scripts/e2e/), reuse the scenario helpers and add a corresponding test script to [package.json](package.json).
+CI runs the extended browser suites on manual dispatch or when a calling workflow requests the full set. Add browser scenarios in the [product repository](https://github.com/HuggingMath/TheoremOS/tree/main/frontend/scripts/e2e) and update the `frontend-revision` file to use them here.
 
 ## Preserve evidence and generated assets
 
 - Keep published archive paths and bytes stable: `accepted/`, `submitted/`, `in-progress/`, `results/` and `theoremos-review/`. Keep existing proofs, notes, run records, and the paths and versions quoted in historical documents intact.
-- Keep `tests/fixtures/`, `docs/assets/` and the evidence in `examples/knowledge-reuse/` out of formatting passes. The [format exclusions](.prettierignore) also protect generated sources and byte-compared CSS.
-The frontend styles and browser regression tests are maintained in the product repository.
-
+- Preserve test fixtures, screenshots, and the recorded evidence under `examples/knowledge-reuse/`. Check [format exclusions](.prettierignore) before formatting generated files or fixtures.
 
 For maintenance, reproduce issues in isolation and fix the shared mechanism. Leave active proofs, researcher assignments, run progress and submissions to the solver unless explicitly authorized. Keep credentials out of commits.
 
@@ -59,4 +59,4 @@ For maintenance, reproduce issues in isolation and fix the shared mechanism. Lea
 
 Use the [private reporting instructions](SECURITY.md) for suspected vulnerabilities.
 
-Before upgrading, check [GitHub Releases](https://github.com/HuggingMath/theorem-os/releases) for tagged versions. The [v0.1.0 notes](docs/releases/v0.1.0.md) describe the research preview and the CLI names retained after the project was renamed. For a workbench deployment, consult the [dated release records](docs/releases/) for the relevant build.
+Check [GitHub Releases](https://github.com/HuggingMath/theorem-os-harness/releases) for tagged versions. For deployment and rollback, see the [operations guide](docs/web-operations.md).

@@ -1,5 +1,7 @@
 /** Error messages from the server: request checks, session and login, runs, the run environment, explanations, plans and knowledge. */
 export const errors: Record<string, string> = {
+  'Lean 已验证原题的反例，请修改陈述后重新提交。':
+    'Lean verified a counterexample. Revise the statement before submitting again.',
   '找不到这份证明。': 'Could not find this proof.',
   '请先取消正在生成的讲解。': 'Cancel the explanation in progress first.',
   '请检查证明文件、目标定理、语言与 API Key。': 'Check the proof file, target theorem, language and API key.',
@@ -10,6 +12,11 @@ export const errors: Record<string, string> = {
   '这份讲解暂时无法在线提问。': 'Online questions are temporarily unavailable for this explanation.',
   '原讲解已更新或无法核验，请刷新页面。': 'The explanation has changed or could not be verified. Refresh the page.',
   '原讲解已更新，请刷新页面。': 'The explanation has changed. Refresh the page.',
+  '找不到该成员。': 'Member not found.',
+  '私信对象无效。': 'Invalid message recipient.',
+  '私信内容与原请求不一致。': 'The message differs from the original request.',
+  '私信序号无效。': 'Invalid message sequence number.',
+  '找不到该请求。': 'Request not found.',
   '请附上手稿。': 'Attach your manuscript.',
   '请提供有效的 arXiv 编号。': 'Enter a valid arXiv ID.',
   'arXiv 未找到该论文，请核对编号。': 'Paper not found on arXiv. Check the ID.',

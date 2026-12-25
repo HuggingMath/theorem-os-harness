@@ -7,6 +7,15 @@ import type { ResearchLibraryProposalOrigin } from './researchLibraryProposalOri
 export type ResearchVisibility = 'private' | 'members' | 'public';
 export type ResearchMemberRole = 'collaborator' | 'reader';
 export type ResearchAuthor = { id: string; displayName: string };
+export type MessagePeer = { id: string; displayName?: string; avatar?: string };
+export type DirectMessage = { sequence: number; sender: string; text: string; createdAt: string };
+export type MessageSummary = { peer: MessagePeer; latest: DirectMessage; unread: number };
+export type MessageThread = {
+  peer: MessagePeer;
+  messages: DirectMessage[];
+  unread: number;
+  before?: number;
+};
 export type ResearchProfileCover = { image: string; position: number };
 export type ProfileContact = {
   wechat?: string;

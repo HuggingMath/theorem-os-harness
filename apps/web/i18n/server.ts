@@ -1,6 +1,8 @@
 import { researchExamples } from '../problemExamples';
 /** Text the server stores or sends in Chinese: run events, runtime status, templates, environments, plan validation. */
 export const server: Record<string, string> = {
+  '反例复查暂不可用，继续求证。': 'The extended search was unavailable. Proof search continues.',
+  '扩大搜索后仍未找到反例，继续求证。': 'The extended search found no counterexample. Proof search continues.',
   '添加成员前，请确认将题目改为项目成员可见。':
     'Confirm that the project may become visible to its members before adding a member.',
   ...Object.fromEntries(

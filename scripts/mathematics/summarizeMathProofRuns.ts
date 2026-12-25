@@ -96,7 +96,7 @@ function main(): void {
   ]);
   if (flags.has('help')) {
     console.log(
-      'Usage: bun scripts/mathematics/summarizeMathProofRuns.ts --input FILE --output FILE --benchmark-id ID --benchmark-commit SHA --catalog-hash SHA --random-seed SEED --problem-ids ID1,ID2 --repetitions N [--control-method METHOD --treatment-method METHOD] [--source-ledger-revision SHA --source-index-hash SHA --generator-version VERSION]',
+      'Usage: theorem-os summarize --input FILE --output FILE --benchmark-id ID --benchmark-commit SHA --catalog-hash SHA --random-seed SEED --problem-ids ID1,ID2 --repetitions N [--control-method METHOD --treatment-method METHOD] [--source-ledger-revision SHA --source-index-hash SHA --generator-version VERSION]',
     );
     return;
   }

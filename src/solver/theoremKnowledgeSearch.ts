@@ -517,7 +517,7 @@ export function knowledgeApplicationRelevant(item: TheoremKnowledgeEntry, goal: 
   if (!targetConclusion || !candidateConclusion) return false;
   // Namespaces and premises are retrieval hints, not conclusion predicates. For example,
   // toContinuousLinearMap does not establish Continuous, even inside a unitary namespace.
-  // Arithmetic normal forms remain eligible (`n = n` versus `n + 0 = n`, or Nat.succ n).
+  // Arithmetic normal forms remain eligible after normalization.
   const required = applicationIdentifiers(targetConclusion),
     available = new Set(applicationIdentifiers(candidateConclusion));
   return required.every(term => available.has(term));

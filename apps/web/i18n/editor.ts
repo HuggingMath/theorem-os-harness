@@ -1,5 +1,6 @@
 /** The source editor, plan editor and task source comparison. */
 export const editor: Record<string, string> = {
+  已验证反例: 'Refuted',
   '已定位匹配，再次点击替换': 'Match found; click again to replace',
   '替换后源码超过允许大小，请减少替换内容': 'The source would exceed the allowed size; replace less text',
   '文本相同，未修改源码': 'The text is the same; the source was not changed',

@@ -568,6 +568,8 @@ export type WebRun = {
   timings?: { preparing?: string; solving?: string; evaluating?: string };
   /** When a Lean check last passed or a checked result was integrated; kept after the activity log rotates. */
   progressAt?: string;
+  /** Independent review of the submitted statement. Never a proof acceptance receipt. */
+  sanity?: StatementSanity;
   providerId: string;
   model: string;
   effort: WebEffort;
@@ -723,7 +725,31 @@ export type WebPrecheckDiagnostic = {
  * The remaining statuses say nothing about the statement and never block a submission.
  */
 export type WebPrecheckStatus = 'invalid' | 'errors' | 'ready' | 'complete' | 'timeout' | 'busy' | 'unavailable';
+export type StatementRisk = {
+  kind: 'derivative' | 'integral' | 'denominator' | 'continuity' | 'timeDerivative';
+  name: string;
+  symbol: string;
+  line: number;
+  column: number;
+};
+export type StatementSanity = {
+  phase: 'initial' | 'stalled';
+  risks: StatementRisk[];
+  search: 'unavailable' | 'inconclusive' | 'refuted';
+  targets: number;
+  refutations: {
+    target: string;
+    line: number;
+    column: number;
+    proof: string;
+    opens: string[];
+    witness: string;
+    evidence?: { name: string; line: number; column: number };
+    axioms: string[];
+  }[];
+};
 export type WebPrecheck = {
+  sanity?: StatementSanity;
   modules?: number;
   status: WebPrecheckStatus;
   environment: WebEnvironment;

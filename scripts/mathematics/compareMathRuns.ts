@@ -827,7 +827,8 @@ export async function compareMathRuns(argv: string[]): Promise<number> {
   if (flags.has('help')) {
     console.log(
       'Usage: theorem-os compare --phase report|check-report --directory DIR\n' +
-        'Prepare and execute legacy comparisons from their pinned historical TheoremOS revision.',
+        'report: build report.json from comparison.json and saved runs.\n' +
+        'check-report: check the saved report against the run records and print freshness.',
     );
     return 0;
   }
@@ -849,10 +850,11 @@ export async function compareMathRuns(argv: string[]): Promise<number> {
     'source-file',
     'evaluator-timeout-seconds',
   ])
-    if (flags.has(name)) throw new Error(`--${name} is frozen during prepare; run and report use comparison.json`);
+    if (flags.has(name))
+      throw new Error(`--${name} is frozen during prepare. Both report commands read comparison.json.`);
   if (flags.has('knowledge-base') || flags.has('knowledge-mode'))
     throw new Error(
-      '--knowledge-base and --knowledge-mode are frozen during prepare; run and report use comparison.json',
+      '--knowledge-base and --knowledge-mode are frozen during prepare. Both report commands read comparison.json.',
     );
   const plan = json(planFile) as Plan;
   if (plan.schema !== 'deepscientist.math.comparison.v1' || !Array.isArray(plan.jobs) || !plan.jobs.length)

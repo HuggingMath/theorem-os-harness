@@ -8,5 +8,5 @@ authors:
     given-names: Zhenhao
     affiliation: "WestlakeNLP, Westlake University"
   - name: TheoremOS contributors
-repository-code: "https://github.com/HuggingMath/theorem-os"
+repository-code: "https://github.com/HuggingMath/theorem-os-harness"
 url: "https://theoremos.top"

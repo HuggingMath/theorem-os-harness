@@ -1,7 +1,6 @@
-# 跑通第一个例子
+# 在本机回放与验证证明
 
-这个例子证明两件小事：自然数加上零不变，零加上自然数也不变。
-只使用 Lean 标准库，不下载 Mathlib，也不需要 FUSE。
+回放验证康托尔定理的两个表述。对任意集合，原集合到其幂集不存在满射，幂集到原集合也不存在单射。Lean 用谓词表示子集，整个证明只依赖标准库。[题面与两份候选证明](../../scripts/mathematics/proofReplay.ts)
 
 可以先回放预设的证明尝试，看看 TheoremOS 如何检查失败、接收修复并验收结果；
 准备好模型后，再让 Agent 从未完成的证明开始求解。
@@ -27,17 +26,15 @@ elan toolchain install leanprover/lean4:v4.36.0
 ```bash
 export THEOREMOS_REPLAY="$PWD/../theorem-os-runs/first-replay"
 bun run math doctor --lean-only
-bun run math example replay --dir "$THEOREMOS_REPLAY"
+DEEPSCIENTIST_MATH_SANDBOX_BACKEND=bwrap bun run math example replay --dir "$THEOREMOS_REPLAY"
 ```
 
-这条命令会构建并固定运行时、准备题目，然后提交两个预设候选：
+这条命令构建并固定运行时，然后按顺序提交两份预设证明。
 
-1. 两个目标都尝试 `rfl`，第二个目标应被 Lean 拒绝。
-2. 用 `Nat.zero_add` 修复第二个目标，再检查并集成完整证明。
+1. 第一份用对角线论证排除满射，再由假设的单射构造满射。在应用单射性时，两个谓词的次序与等式方向相反，Lean 报告类型不匹配。
+2. 第二份修正参数次序。Lean 检查两个目标后，宿主合入候选提交并独立复核。
 
-检查在当前主机上真实运行，最终验收沿用普通求解器的独立 Lean 检查。
-回放不会连接模型服务，候选是事先写好的；它展示检查流程，不代表模型解题能力。
-只有最终状态为 `evaluated_passed`，才表示本次主机上的验收通过。
+两次 `proof_checked` 事件的 `passed` 依次为 `false`、`true`。最终验收通过时，`result.json` 中的 `status` 为 `evaluated_passed`。
 
 ```bash
 bun run math inspect --run "$THEOREMOS_REPLAY/result.json"
@@ -56,7 +53,7 @@ bun run math doctor
 bun run math example prepare --dir "$THEOREMOS_CASE" \
   --model "$THEOREMOS_MODEL" --effort high \
   --max-turns 3 --max-total-tokens 12000 --no-explanations
-bun run math doctor --project "$THEOREMOS_CASE/workspace/generated/addition"
+bun run math doctor --project "$THEOREMOS_CASE/workspace/generated/problem"
 bun run math example check --dir "$THEOREMOS_CASE"
 ```
 
@@ -74,13 +71,13 @@ bun run math example resume --dir "$THEOREMOS_CASE"
 
 | 文件 | 内容 |
 | --- | --- |
-| `workspace/generated/addition/Submission.lean` | 题目和最终集成的证明 |
+| `workspace/generated/problem/Submission.lean` | 题目和最终集成的证明 |
 | `case.json` | 固定构建与运行方式 |
 | `result.json` | 最终验收状态，以及 `example.source` 标注的候选来源 |
 | `summary.json` | 本次执行摘要，注明预设回放或模型运行 |
 | `result.json.runtime/` | 会话状态、候选、检查反馈和可恢复记录 |
 
 `prepared` 只表示预检完成；报错、超时和未完成都不会算作证明成功。
-这是教学题，使用本地验收，记录为 `official: false`。
+本地验收记录标为 `official: false`。
 运行真实公开题目可以继续看 [IMO2026 示例](../imo2026/README.md)；
 想改研究方法，可以继续看[组件示例](../components/README.md)。

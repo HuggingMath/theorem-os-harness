@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>倒数不等式 · TheoremOS E02</title>
+  <title>倒数不等式 · TheoremOS</title>
   <link rel="stylesheet" href="prototype.css">
   <script type="module" src="prototype.js"></script>
 </head>
 <body>
   <header class="app-header">
     <a class="wordmark" href="./">TheoremOS <span>数学知识层</span></a>
-    <span class="prototype-label">E02 · 本地交互原型</span>
+    <span class="prototype-label">本地回放</span>
   </header>
   <main id="app" aria-busy="true">
     <div class="page-intro">
-      <p class="eyebrow">固定案例 / 知识复用</p>
+      <p class="eyebrow">定理应用</p>
       <h1>倒数不等式</h1>
-      <p class="intro-note">回放已保存的真实 Lean 检查。页面操作只保存在本地，不启动证明任务。</p>
+      <p class="intro-note">切换 b 的取值条件，对照已保存的真实 Lean 检查和边界反例。</p>
     </div>
     <p id="loading" role="status">正在读取固定案例…</p>
     <p id="error" class="error" role="alert" hidden></p>
@@ -67,7 +67,7 @@
               <button id="try-application" type="button" class="primary">尝试应用</button>
               <button id="view-check" type="button" class="secondary" disabled>查看检查结果</button>
             </div>
-            <p class="action-note">“尝试应用”建立本地演示记录；“查看检查结果”读取该分支已保存的离线证据。</p>
+            <p class="action-note">选择“尝试应用”后，可查看该分支的检查结果。操作记录保存在本地。</p>
             <details class="source-details"><summary>来源、版本与材料</summary><dl id="source-metadata"></dl><div class="material-links"><a id="entry-source">本地完整源码</a><a id="entry-license">许可证</a><a id="upstream-source" target="_blank" rel="noreferrer">固定版本上游源码 ↗</a></div></details>
           </article>
           <section id="attempt-panel" class="evidence-panel" aria-labelledby="attempt-heading" hidden>

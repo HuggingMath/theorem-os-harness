@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebJobs } from '../apps/web/jobs';
+import { WebPrechecker, type WebPrecheckOutput, type WebPrecheckRunner } from '../apps/web/precheck';
+import { failureGuide } from '../apps/web/presentation';
 import { decodeTaskDraft } from '../apps/web/client/draft';
 import type { WebRunner } from '../apps/web/runner';
 import type { WebObservation } from '../apps/web/collaboration';
@@ -130,6 +132,152 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
   };
   afterEach(async () => {
     await Promise.all(queues.splice(0).map(jobs => jobs.close()));
+  });
+
+  const checked = (refutations: WebPrecheckOutput['refutations'] = []): WebPrecheckOutput => ({
+    output: JSON.stringify({
+      severity: 'warning',
+      data: 'declaration uses sorry',
+      kind: 'hasSorry',
+      pos: { line: 1, column: 8 },
+    }),
+    exitCode: 0,
+    timedOut: false,
+    refutations,
+  });
+  const reviewed = (prechecker: WebPrechecker) => {
+    const runner = new ControlledRunner();
+    const jobs = new WebJobs(runner, { concurrency: 1, queueLimit: 8 }, { prechecker });
+    queues.push(jobs);
+    return { jobs, runner };
+  };
+
+  it('reuses a verified counterexample at dispatch without starting a solver or sharing its key', async () => {
+    const source = 'theorem positive (n : Nat) : 0 < n := by sorry';
+    const checker = new WebPrechecker(async ({ probes }) =>
+      checked([{ ...probes!.find(p => p.witness === '0')!, axioms: [] }]),
+    );
+    const { jobs, runner } = reviewed(checker);
+    await checker.check('owner', { environment: 'standard', source }, new AbortController().signal);
+    const run = jobs.create('owner', { ...input(), source }, provider);
+    await tick();
+    expect(runner.calls).toHaveLength(0);
+    expect(run).toMatchObject({
+      status: 'error',
+      phase: 'statement_refuted',
+      sanity: { phase: 'initial', search: 'refuted' },
+      failure: { kind: 'source', reason: 'lean_task_statement_refuted' },
+    });
+    expect(failureGuide(run)?.actions[0].id).toBe('source');
+    expect(JSON.stringify(run)).not.toContain(input().apiKey);
+  });
+
+  it('keeps hints advisory and checks a stall just once after fresh proof progress', async () => {
+    const check = vi.fn<WebPrecheckRunner>(async () => checked());
+    const { jobs, runner } = reviewed(new WebPrechecker(check));
+    const run = jobs.create(
+      'owner',
+      { ...input(), source: 'theorem test (a : Nat) : a / a ≤ 1 := by sorry' },
+      provider,
+    );
+    await tick();
+    expect(check.mock.calls[0][0]).not.toHaveProperty('apiKey');
+    expect(run.sanity?.risks[0].kind).toBe('denominator');
+    const call = runner.calls[0];
+    call.send({ type: 'progress', event: 'solve_started', message: 'start' });
+    run.timings!.solving = new Date(Date.now() - 20 * 60_000).toISOString();
+    call.send({ type: 'progress', event: 'proof_checked', message: 'ok', details: { passed: true } });
+    const start = Date.parse(run.progressAt!);
+    await jobs.reviewStalled(start + 599_999);
+    expect(check).toHaveBeenCalledTimes(1);
+    await Promise.all([jobs.reviewStalled(start + 600_000), jobs.reviewStalled(start + 600_001)]);
+    await jobs.reviewStalled(start + 1_200_000);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(run.sanity?.phase).toBe('stalled');
+    expect(call.signal.aborted).toBe(false);
+    call.finish();
+    await tick();
+    expect(run.status).toBe('completed');
+  });
+
+  it('defers a busy stall review but does not repeat a timed-out compile every minute', async () => {
+    const checker = new WebPrechecker(async () => checked());
+    const { jobs, runner } = reviewed(checker);
+    const run = jobs.create('owner', { ...input(), source: 'theorem t : True := by sorry' }, provider);
+    await tick();
+    const call = runner.calls[0];
+    call.send({ type: 'progress', event: 'solve_started', message: 'start' });
+    const base = { environment: run.environment, targets: 1, sorries: 0, diagnostics: [] };
+    const review = vi
+      .spyOn(checker, 'check')
+      .mockResolvedValueOnce({ ...base, status: 'busy' })
+      .mockResolvedValueOnce({ ...base, status: 'timeout' });
+    const stalled = Date.now() + 700_000;
+    await jobs.reviewStalled(stalled);
+    await jobs.reviewStalled(stalled + 60_000);
+    await jobs.reviewStalled(stalled + 120_000);
+    expect(review).toHaveBeenCalledTimes(2);
+    expect(run.status).toBe('running');
+    expect(call.signal.aborted).toBe(false);
+    call.finish();
+    await tick();
+  });
+
+  it.each(['refuted', 'progress', 'cancelled', 'finished'] as const)(
+    'only stops an unchanged, actively stalled run (%s)',
+    async outcome => {
+      let release: () => void;
+      const checker = new WebPrechecker(async ({ probes }) => {
+        const extended = probes?.find(p => p.witness === '1 0');
+        if (!extended) return checked();
+        await new Promise<void>(resolve => {
+          release = resolve;
+        });
+        return checked([{ ...extended, axioms: ['propext'] }]);
+      });
+      const { jobs, runner } = reviewed(checker);
+      const run = jobs.create(
+        'owner',
+        { ...input(), source: 'theorem pair (a b : Nat) : a = b := by sorry' },
+        provider,
+      );
+      await tick();
+      const call = runner.calls[0];
+      call.send({ type: 'progress', event: 'solve_started', message: 'start' });
+      const review = jobs.reviewStalled(Date.now() + 700_000);
+      if (outcome === 'progress') call.send({ type: 'progress', event: 'task_integrated', message: 'integrated' });
+      if (outcome === 'cancelled') jobs.cancel('owner', run.id);
+      if (outcome === 'finished') call.finish();
+      release!();
+      await review;
+      await tick();
+      if (outcome === 'refuted') {
+        expect(call.signal.aborted).toBe(true);
+        expect(run).toMatchObject({
+          status: 'error',
+          phase: 'statement_refuted',
+          sanity: { phase: 'stalled', search: 'refuted' },
+        });
+      } else {
+        expect(run.sanity?.phase).toBe('initial');
+        expect(run.status).toBe(
+          outcome === 'progress' ? 'running' : outcome === 'finished' ? 'completed' : 'cancelled',
+        );
+      }
+    },
+  );
+
+  it('continues normally when the review worker is unavailable', async () => {
+    const { jobs, runner } = reviewed(
+      new WebPrechecker(async () => {
+        throw Error('worker unavailable');
+      }),
+    );
+    const run = jobs.create('owner', input(), provider);
+    await tick();
+    expect(run.status).toBe('running');
+    expect(runner.calls).toHaveLength(1);
+    runner.calls[0].finish();
   });
 
   it.each(['proof-first', 'review-first'] as const)(

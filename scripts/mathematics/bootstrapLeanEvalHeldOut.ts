@@ -26,7 +26,9 @@ async function main(): Promise<void> {
   ]);
   if (flags.has('help')) {
     console.log(
-      'Usage: bun scripts/mathematics/bootstrapLeanEvalHeldOut.ts --repo DIR --problem ID --workspace DIR [--receipt FILE] [--certificate-slots N] [--theory-modules M] [--library-pack FILE]\n' +
+      'Usage: theorem-os bootstrap-lean-eval --repo DIR --problem ID --workspace DIR [--receipt FILE]\n' +
+        '  [--evaluation-mode official|benchmark] [--benchmark-profile lean-eval-4.34.1-v1]\n' +
+        '  [--certificate-slots N] [--theory-modules M] [--library-pack FILE]\n' +
         'N > 0 adds solver-owned Submission/Certificates/Kernel.lean (KernelCompute library) and N empty PartNN.lean modules for kernel-certificate.\n' +
         'M > 0 adds M solver-owned Submission/Theory/TNN.lean modules (empty namespace Submission.Theory) for a reusable theory library.\n' +
         'THEOREMOS_LIBRARY_HOST_CONFIG selects a host-owned pinned release and exact problem/benchmark policy.\n' +

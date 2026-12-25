@@ -1,20 +1,7 @@
 #!/usr/bin/env node
-// Smoke-check the offline example replay (`theorem-os example replay --dir DIR`):
-// verify that the run directory contains summary.json and result.json with the
-// expected offline shape, without needing Mathlib or a model API key.
-//
-// Usage:
-//   scripts/smoke-example-replay.mjs <run-directory>
-//   scripts/smoke-example-replay.mjs --expect-runtime-error <run-directory>
-//
-// The second form is for hosts without the pinned Lean toolchain: the replay
-// then finishes with status "runtime_error" and reason
-// "math_lean_toolchain_unavailable", which is still a complete offline run
-// (no provider call). Both files and the offline markers are asserted either
-// way; only the terminal status differs.
-//
-// Exit status is 0 when every assertion passes, 1 otherwise, so CI can use it
-// directly. See docs/rust-migration.md (#109).
+// Check the saved summary, candidate source and final status after an offline replay.
+// See examples/components/README.md for the replay command.
+// Use --expect-runtime-error only to check the missing-toolchain outcome.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -86,7 +86,7 @@ try {
     $('#attempt-panel').hidden = !local.attemptId; $('#check-panel').hidden = !hasCheck;
     text('#attempt-id', local.attemptId ?? ''); text('#application-expression', branch.expression);
     metadata('#attempt-versions', [
-      ['记录范围', 'E02 本地演示；没有运行时 runId / receiptId'],
+      ['记录范围', '浏览器本地尝试'],
       ['目标版本', branch.targetVersion], ['条目版本', entry.version],
       ['包摘要', example.package.digest], ['环境摘要', example.environment.digest],
     ]);

@@ -1,15 +1,12 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { comparisonOrder, type comparisonReport } from '../../scripts/mathematics/compareMathRuns';
 import { describeModuleExperiment, moduleExperimentSchema } from '../../scripts/mathematics/moduleExperiment';
 import { mathDigest } from '../../src/math/mathRuntimeIo';
 import { IMO2026_SOURCE_COMMIT } from '../../src/math/imo2026Adapter';
+import moduleExperiment from '../fixtures/module-experiment.json';
 
 export type HistoricalPlan = Parameters<typeof comparisonReport>[1];
-export const historicalModuleExperiment = () =>
-  moduleExperimentSchema.parse(
-    JSON.parse(fs.readFileSync(new URL('../../examples/components/module-experiment.json', import.meta.url), 'utf8')),
-  );
+export const historicalModuleExperiment = () => moduleExperimentSchema.parse(moduleExperiment);
 
 export function comparisonPlan(directory: string, repetitions = 1): HistoricalPlan {
   const configuration = {

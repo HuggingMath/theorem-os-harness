@@ -11,6 +11,8 @@ target
 *.log
 **/*.runtime
 accepted
+submitted
 in-progress
 results
 theoremos-review
+research/openai-math

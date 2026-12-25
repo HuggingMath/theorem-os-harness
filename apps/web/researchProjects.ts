@@ -23,6 +23,10 @@ import type {
   ResearchIssue,
 } from './researchCollaborationTypes';
 import type {
+  DirectMessage,
+  MessagePeer,
+  MessageSummary,
+  MessageThread,
   ResearchActivity,
   ResearchAuthor,
   ResearchCommand,
@@ -350,6 +354,13 @@ type AssetContribution = {
   visibility: 'private' | 'public';
   contribution: ResearchContribution;
   activity: ResearchActivity;
+};
+const messagePageSize = 50;
+const researcherIdPattern = /^researcher-[a-f0-9]{32}$/u;
+type MessageIndex = {
+  latest: DirectMessage;
+  requests: string[];
+  readThrough: Record<string, number>;
 };
 type OwnerState = {
   owner: string;
@@ -3946,6 +3957,111 @@ export class WebResearchProjects {
     }
     return { starred: Boolean(stars[self]), starCount: Object.keys(stars).length };
   }
+  private messagePeer(id: string, existing: boolean): MessagePeer {
+    const profile = this.person(id)?.profile;
+    if (profile?.visibility === 'public') return { id, displayName: profile.displayName, avatar: profile.avatar };
+    if (!existing) throw new WebStorageError(404, '找不到该成员。');
+    return { id };
+  }
+  private messagePaths(self: string) {
+    return this.storage.listRecords(['research', 'messages']).flatMap(pair => {
+      const ids = pair.split('.');
+      if (ids.length !== 2 || !ids.includes(self) || !ids.every(id => researcherIdPattern.test(id))) return [];
+      return [{ peerId: ids[0] === self ? ids[1] : ids[0], path: ['research', 'messages', pair] }];
+    });
+  }
+  private conversation(viewer: string, peerId: string) {
+    const self = this.authenticated(viewer);
+    if (!researcherIdPattern.test(peerId) || self === peerId) throw new WebStorageError(400, '私信对象无效。');
+    const path = ['research', 'messages', [self, peerId].sort().join('.')];
+    const index = this.storage.getRecord<MessageIndex>([...path, 'index.json']);
+    return { self, path, index, peer: this.messagePeer(peerId, Boolean(index)) };
+  }
+  private unreadMessages(index: MessageIndex, self: string) {
+    return index.requests.slice(index.readThrough[self] ?? 0).filter(key => !key.startsWith(self + ':')).length;
+  }
+  messageInbox(viewer: string, countOnly = false) {
+    const self = this.authenticated(viewer);
+    const items: MessageSummary[] = [];
+    let total = 0;
+    for (const { path, peerId } of this.messagePaths(self)) {
+      const index = this.storage.getRecord<MessageIndex>([...path, 'index.json']);
+      if (!index) continue;
+      const unread = this.unreadMessages(index, self);
+      total += unread;
+      if (!countOnly) items.push({ peer: this.messagePeer(peerId, true), latest: index.latest, unread });
+    }
+    items.sort((a, b) => b.latest.createdAt.localeCompare(a.latest.createdAt));
+    return { items, unread: total };
+  }
+  private messagePage(path: string[], page: number) {
+    return this.storage.getRecord<DirectMessage[]>([...path, page + '.json']) ?? [];
+  }
+  messageThread(viewer: string, peerId: string, before: string | null): MessageThread {
+    const { self, path, index, peer } = this.conversation(viewer, peerId);
+    const size = index?.requests.length ?? 0;
+    const end =
+      before === null
+        ? size
+        : parse(
+            z.coerce
+              .number()
+              .int()
+              .min(1)
+              .max(size + 1),
+            before,
+          ) - 1;
+    const start = Math.max(0, end - messagePageSize);
+    const messages: DirectMessage[] = [];
+    for (let offset = start; offset < end;) {
+      const page = Math.floor(offset / messagePageSize);
+      const limit = Math.min(end, (page + 1) * messagePageSize);
+      messages.push(...this.messagePage(path, page).slice(offset % messagePageSize, limit - page * messagePageSize));
+      offset = limit;
+    }
+    return {
+      peer,
+      messages,
+      unread: index ? this.unreadMessages(index, self) : 0,
+      before: start ? start + 1 : undefined,
+    };
+  }
+  sendMessage(viewer: string, peerId: string, value: unknown): DirectMessage {
+    const { self, path, index } = this.conversation(viewer, peerId);
+    const input = parse(z.object({ requestId: id, text: nonempty(4000) }).strict(), value);
+    const requests = index?.requests ?? [];
+    const key = self + ':' + input.requestId;
+    const previous = requests.indexOf(key);
+    const offset = previous < 0 ? requests.length : previous;
+    const page = Math.floor(offset / messagePageSize);
+    const messages = this.messagePage(path, page);
+    const position = offset % messagePageSize;
+    if (previous >= 0) {
+      if (messages[position]?.text !== input.text.trim()) throw new WebStorageError(409, '私信内容与原请求不一致。');
+      return messages[position];
+    }
+    const message = { sequence: offset + 1, sender: self, text: input.text.trim(), createdAt: now() };
+    // Publish through the shared index last. A failed write leaves an invisible tail which the next send replaces.
+    messages.splice(position, messages.length, message);
+    this.storage.saveRecord([...path, page + '.json'], messages);
+    requests.push(key);
+    this.storage.saveRecord([...path, 'index.json'], {
+      latest: message,
+      requests,
+      readThrough: index?.readThrough ?? {},
+    } satisfies MessageIndex);
+    return message;
+  }
+  readMessages(viewer: string, peerId: string, value: unknown) {
+    const { self, path, index } = this.conversation(viewer, peerId);
+    const { through } = parse(z.object({ requestId: id, through: z.number().int().positive() }).strict(), value);
+    if (!index || through > index.requests.length) throw new WebStorageError(400, '私信序号无效。');
+    if (through > (index.readThrough[self] ?? 0)) {
+      index.readThrough[self] = through;
+      this.storage.saveRecord([...path, 'index.json'], index);
+    }
+    return { unread: this.unreadMessages(index, self) };
+  }
   follow(viewer: string, kind: 'person' | 'theorem', targetId: string, value: unknown) {
     this.authenticated(viewer);
     parse(z.enum(['person', 'theorem']), kind);
@@ -4054,6 +4170,7 @@ export class WebResearchProjects {
   /** Account cleanup keeps other owners' records while removing grants, shared run access and personal projections. */
   forgetOwner(owner: string): void {
     const researcher = this.identity(owner);
+    for (const { path } of this.messagePaths(researcher)) this.storage.deleteRecord(path);
     for (const stored of this.all()) {
       if (stored.owner === owner) {
         this.storage.deleteRecord(this.projectPath(stored.project.id));

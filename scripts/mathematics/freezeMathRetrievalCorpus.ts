@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { createMathRetrievalCorpus } from '../../src/math/mathRetrievalCorpus';
 import { canonicalMathJson, mathDigest, syncMathDirectory } from '../../src/math/mathRuntimeIo';
 
+const usage =
+  'Usage: theorem-os freeze-retrieval --workspace DIR --scope PACKAGE [--scope SECOND_PACKAGE] --output NEW_FILE';
+
 export async function freezeMathRetrievalCorpus(args: readonly string[]) {
   const { values } = parseArgs({
     args: [...args],
@@ -15,11 +18,7 @@ export async function freezeMathRetrievalCorpus(args: readonly string[]) {
       output: { type: 'string' },
     },
   });
-  if (!values.workspace || !values.output || !values.scope?.length) {
-    throw new Error(
-      'Usage: bun scripts/mathematics/freezeMathRetrievalCorpus.ts --workspace DIR --scope PACKAGE --output NEW_FILE',
-    );
-  }
+  if (!values.workspace || !values.output || !values.scope?.length) throw new Error(usage);
   const root = fs.realpathSync(values.workspace);
   const output = path.resolve(values.output);
   const corpus = await createMathRetrievalCorpus(root, values.scope);
@@ -42,11 +41,16 @@ export async function freezeMathRetrievalCorpus(args: readonly string[]) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  freezeMathRetrievalCorpus(process.argv.slice(2)).then(
-    result => console.log(JSON.stringify(result)),
-    (error: unknown) => {
-      console.error(error instanceof Error ? error.message : String(error));
-      process.exitCode = 1;
-    },
-  );
+  const args = process.argv.slice(2);
+  if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
+    console.log(usage);
+  } else {
+    freezeMathRetrievalCorpus(args).then(
+      result => console.log(JSON.stringify(result)),
+      (error: unknown) => {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+      },
+    );
+  }
 }

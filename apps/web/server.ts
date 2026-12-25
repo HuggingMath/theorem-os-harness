@@ -707,7 +707,9 @@ export function createWebService(
       throw error instanceof WebQuotaError ? new Error('explanation_quota_exhausted') : error;
     }
   });
+  const prechecker = runner.check ? new WebPrechecker(runner.check.bind(runner)) : undefined;
   const jobs = new WebJobs(runner, config, {
+    prechecker,
     storage,
     knowledge,
     onAccepted: owner => milestone(owner, 'firstAcceptedAt'),
@@ -813,7 +815,6 @@ export function createWebService(
     update: (owner, id, digest, confirmation, approved) =>
       jobs.reviewFormalization(owner, id, digest, confirmation, approved),
   });
-  const prechecker = runner.check ? new WebPrechecker(runner.check.bind(runner)) : undefined;
   const community = new WebCommunity(storage, runner.check?.bind(runner));
   const communityActor = (session?: Session): CommunityActor | undefined => {
     const owner = session && ownerOf(session);
@@ -949,6 +950,8 @@ export function createWebService(
   const maintenance = setInterval(() => {
     try {
       prune();
+      if (!operations.maintenance)
+        void jobs.reviewStalled().catch(() => console.error('[web_statement_review_failed]'));
     } catch {
       console.error('[web_cleanup_failed] background cleanup failed');
     }

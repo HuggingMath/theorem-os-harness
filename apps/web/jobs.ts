@@ -4,7 +4,11 @@ import { webProviderExecutionDigest, webHarnessResearchError } from './harness';
 import crypto from 'node:crypto';
 import type { WebConfig } from './config';
 import type { WebRunner } from './runner';
+import type { WebPrechecker } from './precheck';
+import { webProblemLibrary } from './formalizationSeed';
+import { formalizationCompiledCandidateSchema, formalizationEvidenceSchema } from '../../src/math/formalization';
 import type {
+  StatementSanity,
   WebEvent,
   WebEventDetails,
   WebProvider,
@@ -27,7 +31,7 @@ import { WebStorage, type WebCreation } from './storage';
 import { WebKnowledgeService } from './knowledgeService';
 import { freezeModuleConfiguration } from './moduleRegistry';
 import { WebStorageError } from './storage';
-import { isAcceptedRun, isStatementReviewed } from './presentation';
+import { isAcceptedRun, isStatementReviewed, stalledMinutes } from './presentation';
 import { projectStoredObservationChecks } from './observationChecks';
 import { eligibleForRecap, readRecap, recapRequest } from './recapAnalysis';
 import { WebExplainError } from './explain';
@@ -43,9 +47,11 @@ type Job = {
   compiledFormalization?: WorkerInput['compiledFormalization'];
   researchConfiguration?: WorkerInput['researchConfiguration'];
   continuation?: WorkerInput['continuation'];
+  statementReview?: 'checking' | 'finished';
 };
 const terminal = (run: WebRun) => ['completed', 'cancelled', 'error'].includes(run.status);
 const interruptedProof = (run: WebRun) => {
+  if (run.sanity?.search === 'refuted') return false;
   if (run.failure?.reason === 'math_model_turn_unconfirmed') return false;
   if (run.failure?.reason === 'math_model_turn_failed')
     return (
@@ -95,12 +101,14 @@ export class WebJobs {
     credentials: { apiKey: string; provider: WebProvider },
   ) => void;
   private readonly onStatementReview?: (owner: string, run: WebRun) => void;
+  private readonly prechecker?: WebPrechecker;
   constructor(
     private readonly runner: WebRunner,
     private readonly config: Pick<WebConfig, 'concurrency' | 'queueLimit' | 'unlimitedJobSlots'>,
     options: {
       storage?: WebStorage;
       knowledge?: WebKnowledgeService;
+      prechecker?: WebPrechecker;
       onAccepted?: (owner: string) => void;
       onFinished?: (owner: string, run: WebRun) => void;
       onPlanWaiting?: (owner: string, run: WebRun) => void;
@@ -113,6 +121,7 @@ export class WebJobs {
     this.onPlanWaiting = options.onPlanWaiting;
     this.onProofAccepted = options.onProofAccepted;
     this.onStatementReview = options.onStatementReview;
+    this.prechecker = options.prechecker;
     this.storage = options.storage ?? new WebStorage();
     this.knowledge = options.knowledge ?? new WebKnowledgeService(this.storage);
     for (const { owner, run, creation } of this.storage.loadRuns()) {
@@ -1008,6 +1017,80 @@ export class WebJobs {
             : 'Lean 陈述通过独立 Lean 验收；原题含义未记录确认方式，请核对 Lean 陈述。Lean 验收不能替代自然语言原意核对。';
     this.event(run, 'finished', result.status === 'evaluated_passed' ? acceptance : '运行结束，请查看验收状态');
   }
+  /** One wider search per frozen problem, only while the solver is actually stalled. */
+  async reviewStalled(now = Date.now()) {
+    if (this.closing || !this.prechecker) return;
+    const checks: Promise<void>[] = [];
+    for (const job of this.jobs.values()) {
+      if (job.resume || job.statementReview || job.run.result || stalledMinutes(job.run, now) === undefined) continue;
+      checks.push(this.reviewStatement(job, 'stalled', now));
+    }
+    await Promise.all(checks);
+  }
+
+  private async reviewStatement(job: Job, phase: StatementSanity['phase'], now = Date.now()) {
+    const { input, run, controller } = job;
+    if (!this.prechecker || run.source !== input.source || controller.signal.aborted) return;
+    const progressAt = run.progressAt;
+    job.statementReview = 'checking';
+    let sanity: StatementSanity | undefined;
+    try {
+      const evidence = job.compiledFormalization
+        ? formalizationCompiledCandidateSchema.parse(job.compiledFormalization)
+        : job.formalization
+          ? formalizationEvidenceSchema.parse(job.formalization)
+          : undefined;
+      const result = await this.prechecker.check(
+        job.owner,
+        {
+          environment: run.environment,
+          source: input.source,
+          libraryPack: webProblemLibrary(input, job.researchConfiguration?.libraryPack, evidence),
+          checkScope: 'run:' + run.id,
+          review: phase,
+        },
+        controller.signal,
+      );
+      if (result.status === 'busy') return;
+      sanity = result.sanity;
+    } catch {
+      // Leave the solver running if the statement could not be checked.
+    } finally {
+      delete job.statementReview;
+    }
+    if (
+      this.closing ||
+      controller.signal.aborted ||
+      this.jobs.get(run.id) !== job ||
+      job.run !== run ||
+      run.status !== 'running' ||
+      run.result ||
+      (phase === 'stalled' && (run.progressAt !== progressAt || stalledMinutes(run, now) === undefined))
+    )
+      return;
+    // Even a timed-out compile counts as an attempt. Do not rerun it on every maintenance tick.
+    if (phase === 'stalled') job.statementReview = 'finished';
+    if (!sanity) return;
+    run.sanity = clean(sanity, input.apiKey);
+    if (sanity.search === 'refuted') {
+      run.status = 'error';
+      run.phase = 'statement_refuted';
+      run.failure = { kind: 'source', reason: 'lean_task_statement_refuted' };
+      run.error = 'Lean 已验证原题的反例，请修改陈述后重新提交。';
+      run.finishedAt = new Date().toISOString();
+      controller.abort();
+      this.event(run, 'statement_refuted', run.error);
+    } else if (phase === 'stalled') {
+      this.event(
+        run,
+        'statement_reviewed',
+        sanity.search === 'unavailable' ? '反例复查暂不可用，继续求证。' : '扩大搜索后仍未找到反例，继续求证。',
+      );
+    } else {
+      this.persist(run);
+    }
+  }
+
   private async execute(job: Job) {
     const key = job.input.apiKey;
     let messageError: unknown;
@@ -1108,6 +1191,10 @@ export class WebJobs {
     };
     try {
       this.event(job.run, 'preparing', '正在准备独立运行环境');
+      if (this.prechecker && !job.resume) {
+        await this.reviewStatement(job, 'initial');
+        if (this.closing || job.controller.signal.aborted || terminal(job.run)) return;
+      }
       // Project provenance remains on the visible run; preserve the input object whose key is cleared on cancellation and completion.
       delete job.input.budgetOrigin;
       delete job.input.libraryProposalOrigin;

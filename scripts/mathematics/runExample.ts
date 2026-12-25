@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { bootstrapLocalExample, LOCAL_EXAMPLE_FAILED_PROOF, LOCAL_EXAMPLE_PROOF } from '../../src/math/localExample';
+import { bootstrapLeanTask } from '../../src/math/leanTask';
+import { failedCandidate, repairedCandidate, replayStatement, replayTask } from './proofReplay';
 import { readMathBuildManifest } from '../../src/math/mathBuildManifest';
 import { readMathJson, writeMathJsonDurable } from '../../src/math/mathRuntimeIo';
 import { runMathProcess } from '../../src/math/mathProcess';
@@ -14,8 +15,7 @@ import type { MathAgentOptions, MathAgentSession } from '../../src/runtime/codex
 import { MAX_RESEARCH_WORKERS } from '../../src/solver/modules/organization';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const task =
-  'Prove both original natural-number addition targets in generated/addition/Submission.lean. Preserve their declarations and all protected files. Use Lean feedback to repair your proofs.';
+const task = replayTask + ' Prove both targets in generated/problem/Submission.lean and preserve their declarations.';
 type ExampleCase = {
   schema: 'theorem-os.example-case.v1';
   buildManifestRef: string;
@@ -56,7 +56,11 @@ async function prepare(
   if (build.exitCode !== 0) throw new Error(`Example build failed: ${build.stderr || build.stdout}`);
   const { buildManifestRef } = JSON.parse(build.stdout);
   readMathBuildManifest(buildManifestRef, root, path.join(root, 'out/main'), 'runtime');
-  const receipt = bootstrapLocalExample(path.join(directory, 'workspace'));
+  const receipt = bootstrapLeanTask(path.join(directory, 'workspace'), {
+    source: replayStatement,
+    task,
+    environment: 'standard',
+  });
   fs.writeFileSync(path.join(directory, 'task.md'), task + '\n', { flag: 'wx', mode: 0o600 });
   writeMathJsonDurable(path.join(directory, 'case.json'), {
     schema: 'theorem-os.example-case.v1',
@@ -74,14 +78,14 @@ export function replayModules(): SolverModules {
     id: `${base.id}/tutorial-replay-v1`,
     M1: {
       ...base.M1,
-      version: 'preset-addition-replay-v1',
+      version: 'preset-cantor-replay-v1',
       open: async (_options: MathAgentOptions): Promise<MathAgentSession> => ({
         threadId: 'tutorial-preset-candidates',
         run: async (_message, _messageId, worktree, onStarted) => {
           onStarted(`preset-${++attempt}`);
           fs.writeFileSync(
-            path.join(worktree, 'generated/addition/Submission.lean'),
-            attempt === 1 ? LOCAL_EXAMPLE_FAILED_PROOF : LOCAL_EXAMPLE_PROOF,
+            path.join(worktree, 'generated/problem/Submission.lean'),
+            attempt === 1 ? failedCandidate : repairedCandidate,
           );
           console.log(
             JSON.stringify({
@@ -90,8 +94,8 @@ export function replayModules(): SolverModules {
               attempt,
               description:
                 attempt === 1
-                  ? 'Try rfl for both targets; zero_add should fail.'
-                  : 'Repair zero_add with Nat.zero_add.',
+                  ? 'Apply injectivity with the two predicates in the wrong order.'
+                  : 'Align the predicates with the equality supplied to injectivity.',
             }),
           );
           return 'completed';
@@ -122,7 +126,7 @@ export async function runExample(argsFromCli: string[]): Promise<number> {
   });
   if (values.help) {
     console.log(
-      `Usage: theorem-os example prepare|check|solve|resume|replay --dir DIR [--model MODEL] [--effort LEVEL] [--codex FILE]\nprepare: create a small Lean-only problem and freeze the build and configuration. Set --max-turns N and --max-total-tokens N here (0 or omitted: unlimited); --no-explanations skips model calls for explanations after acceptance.\ncheck: run the startup preflight without a model.\nsolve / resume: use the saved model and limits with one agent; a turn already in progress may exceed the token allowance.\nreplay: prepare a NEW directory and check two preset candidates with real Lean; no model or provider connection.\nUse the pinned historical revision to prepare cooperative or custom-component examples.\nInstall leanprover/lean4:v4.36.0 first. Keep the same build and environment when resuming.`,
+      `Usage: theorem-os example prepare|check|solve|resume|replay --dir DIR [--model MODEL] [--effort LEVEL] [--codex FILE]\nprepare: prepare a Lean standard-library problem and freeze the build and configuration. Set --max-turns N and --max-total-tokens N here (0 or omitted: unlimited); --no-explanations skips model calls for explanations after acceptance.\ncheck: run the startup preflight without a model.\nsolve / resume: use the saved model and limits with one agent; a turn already in progress may exceed the token allowance.\nreplay: prepare a NEW directory and check two preset candidates with real Lean; no model or provider connection.\nUse the pinned historical revision to prepare cooperative or custom-component examples.\nInstall leanprover/lean4:v4.36.0 first. Keep the same build and environment when resuming.`,
     );
     return 0;
   }
