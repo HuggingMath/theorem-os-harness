@@ -879,8 +879,8 @@ export const app: Record<string, string> = {
   你: 'You',
   '正在读取对话…': 'Loading conversation…',
   '今天想证明什么？': 'What would you like to prove?',
-  'TheoremOS 先把命题写成 Lean 陈述并核对题意，再由 Agent 团队尝试证明，最后由 Lean 独立检查结果。研究级问题可能需要数小时，可以关闭页面，稍后回来查看。':
-    'TheoremOS writes your statement in Lean and checks its meaning, then a team of agents works on the proof, and Lean checks the result on its own. Research-level problems can take hours; you can close the page and come back later.',
+  '写下已知条件和要证明的结论，或从「试试例题」选一道题。点击「开始解题」后，在对话里查看证明进度和 Lean 检查结果。':
+    'Enter your assumptions and what you want to prove, or choose a problem under “Try an example”. Click “Start solving” to follow the proof and Lean checks in the conversation.',
   '正在思考…': 'Thinking…',
   已停止回答: 'Response stopped',
   '回答未完成，请重试。': 'The response failed. Please try again.',

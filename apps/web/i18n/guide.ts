@@ -7,9 +7,21 @@ export const guide: Record<string, string> = {
   跳到正文: 'Skip to content',
   打开工作台: 'Open the workbench',
   本页目录: 'On this page',
-  'TheoremOS 把自然语言或 TeX 原题转成 Lean 陈述，经模型回译与审核后尝试构造证明，最后由隔离的 Lean 环境独立验收。你也可以从已有 Lean 文件开始。自然语言含义的审核与 Lean 证明验收分别展示。':
-    'TheoremOS turns a natural-language or TeX problem into a Lean statement, checks it through model back-translation and review, then attempts a proof and independently checks it in an isolated Lean environment. You can also start from an existing Lean file. Meaning review and Lean proof acceptance are shown separately.',
-  五步开始: 'Start in five steps',
+  '选择你想做的事，直接进入工作台。': 'Choose a task to open it in the workbench.',
+  解题: 'Solve',
+  '有一道题想证明？写下条件和结论，让 TheoremOS 尝试证明并用 Lean 检查结果。':
+    'Have a statement to prove? Enter the assumptions and conclusion. TheoremOS tries to prove it and checks the result with Lean.',
+  读证明: 'Read proofs',
+  '已有完整的 Lean 4 证明？导入代码，逐步对照讲解，理解每一步为什么成立。':
+    'Have a complete Lean 4 proof? Import it to see how the proof works and why each key step follows.',
+  读论文: 'Read papers',
+  '上传论文、输入 arXiv 链接或粘贴原文。选中难懂的段落，点击「追问选段」。':
+    'Upload a paper, enter an arXiv link or paste the text. Highlight a passage and click “Ask about selection”.',
+  讨论: 'Discuss',
+  '写下你的思路和卡住的那一步，和模型一起推敲下一步。':
+    'Share your reasoning and where you got stuck to explore the next step with the model.',
+  '讲解已有的 Lean 证明': 'Explain an existing Lean proof',
+  提交一道数学题: 'Submit a math problem',
   运行时看什么: 'What to watch during a run',
   'Lean 与自然语言': 'Lean and natural language',
   '原意与 Lean 对照': 'Compare intent and Lean',
@@ -19,19 +31,45 @@ export const guide: Record<string, string> = {
   运行结束以后: 'After a run',
   快捷键: 'Keyboard shortcuts',
   数据与费用: 'Data and cost',
-  先看示例: 'Look at the sample first',
-  '无需 API Key 就能在「已有解答」中阅读证明，或打开「先看一次完整运行」查看运行记录。点击「试试例题」会把原题填入输入框，发送后才调用模型。':
-    'Read proofs in Solutions or open “See a complete run” to browse run history without an API key. “Try an example” fills in the problem. The model runs when you send it.',
-  '直接在首页输入完整的自然语言或 TeX 原题，包括对象、假设与结论。已有 Lean 文件时，在顶栏「导航」或题目输入方式栏切换到「Lean 源码」粘贴或导入文件，待证部分用 sorry 留空。':
-    'Enter the complete problem in natural language or TeX, including its objects, assumptions and conclusion. If you already have a Lean file, choose Lean source from the top-bar navigation menu or the input mode bar, then paste the source or import the file, leaving the proof as sorry.',
-  选择服务商与模型: 'Choose a provider and model',
-  '打开输入框下方的「配置模型」（Lean 模式点「研究配置」）选择模型服务商、模型与证明环境。模型名必须是该服务商为你的账号提供的名称；切换服务商会清空未保存的 Key。':
-    'Open Configure model below the composer (Research settings in Lean mode) and choose a provider, model and proof environment. Use a model name available to your account at that provider. Switching provider clears the unsaved key.',
-  '填写所选服务商的 API Key。OpenAI 提供创建 Key 的链接；网关账号与 Key 请向该网关管理员获取。可以先点「检查 Key 与模型」，确认账号能访问哪些模型；不支持模型列表的服务需在发送时确认。':
-    'Enter the selected provider’s API key. OpenAI has a link to create one; ask the gateway administrator for a gateway account and key. “Check key and model” confirms which models your account can reach. Providers without that endpoint are checked when you send.',
-  设定预算并发送: 'Set a budget and send',
-  '形式化与证明各有时间和 Token 预算，发送前可在「配置模型」或「研究配置」调整。使用 Codex 时，原生团队默认自动推进。其他支持的执行器使用单 Agent 项目技能。费用由模型服务商收取，进行中的请求可能超过设定用量。':
-    'Set separate time and token budgets for formalization and proof in Configure model or Research settings before sending. On Codex, the native team proceeds automatically by default. Other supported runtimes use the project skill with a single agent. Your model provider bills usage, and in-flight requests can exceed the limit.',
+  载入示例或导入代码: 'Load an example or import your code',
+  '在「读证明」里点击「载入示例」，试读「前 n 个正奇数的和等于 n²」的证明。用自己的证明时，直接粘贴代码，或点击「上传文件」选择 .lean 文件。':
+    'Open Read proofs and click “Load example” to try the proof that the first n positive odd numbers sum to n². For your own proof, paste the code or click “Upload file” and choose a .lean file.',
+  选中要读的定理: 'Choose the theorem',
+  '在「要讲解的定理」里选一条定理或引理。示例已选中 Counting.sum_odds。列表较长时，可以按名称、命名空间或行号（如 L120）搜索。点「定位源码」核对所选证明。':
+    'Choose a theorem or lemma under “Theorem to explain”. The example selects Counting.sum_odds for you. In long lists, search by name, namespace or line number such as L120. Click “Show source” to check your selection.',
+  '选择语言，点击「生成讲解」': 'Choose a language and click “Explain proof”',
+  '确认 Lean 环境和讲解语言，按提示填写 API Key。载入示例只会填入代码。提交后，Lean 先检查证明，通过后模型才会撰写并复核讲解。':
+    'Check the Lean environment and explanation language. Enter your API key if prompted. Loading the example only fills in the code. When you submit, Lean checks the proof first. If it passes, the model writes and reviews the explanation.',
+  对照源码读讲解: 'Read the explanation alongside the code',
+  '在结果页先读证明思路，再打开「Lean 对照」查看关键推导对应的代码。你可以下载 Markdown，或从「我的证明」重新打开讲解。':
+    'Start with the proof idea on the result page. Open “Compare with Lean” to see the code behind each key step. Download the Markdown or return to the explanation later under “My proofs”.',
+  奇数求和的归纳步骤: 'The induction step for the sum of odd numbers',
+  '假设前 n 个正奇数的和是 n²。再加上下一个奇数 2n + 1，就得到 n² + 2n + 1 = (n + 1)²。代码里的 rw 用归纳假设替换前 n 项的和，ring 验证最后的等式。':
+    'Suppose the first n positive odd numbers sum to n². Adding the next odd number, 2n + 1, gives n² + 2n + 1 = (n + 1)². In Lean, rw uses the induction hypothesis to replace the sum of the first n terms, and ring checks the final identity.',
+  导入多个文件: 'Import several files',
+  '点「导入项目」选择文件夹，或上传 ZIP。选择包含目标定理的文件，在预览里选中定理，点「导入源码」。Lean 源码合计最多 2 MiB。':
+    'Click “Import project” to select a folder, or upload a ZIP. Choose the file that declares your theorem, select the theorem in the preview and click “Import source”. Lean source files can total up to 2 MiB.',
+  '从 GitHub 导入': 'Import from GitHub',
+  '在公开仓库打开 .lean 文件，按 Y，复制地址栏中的永久链接。回到「读证明」，点击「GitHub」，粘贴链接后点「预览」。确认定理，再点「导入源码」。':
+    'Open a .lean file in a public repository, press Y and copy the permalink from the address bar. In Read proofs, click “GitHub”, paste the link and click “Preview”. Check the theorem, then click “Import source”.',
+  '练习证明「自然数加零」': 'Try the exercise on adding zero',
+  证明还没写完: 'Incomplete proofs',
+  '含有 sorry 或 admit 的证明需要先补全，或改选其他定理。要让 TheoremOS 尝试补全，打开「解题」，点输入框下方的「研究配置」，选择「已有 Lean 代码？打开编辑器」。粘贴代码，用 sorry 标出待证部分。':
+    'If the proof contains sorry or admit, complete it or choose another theorem. To ask TheoremOS to finish it, open Solve, click “Research settings” below the input and choose “Have Lean code? Open the editor”. Paste your code and mark the missing proof with sorry.',
+  '打开「读证明」': 'Open Read proofs',
+  '打开「解题」': 'Open Solve',
+  '在「解题」输入框里用自然语言或 TeX 写清研究对象、已知条件和要证明的结论。也可以展开「试试例题」，从「选择一个题目」中选一道题填入输入框。':
+    'In Solve, use plain language or TeX to describe the objects, assumptions and conclusion. To fill in a sample problem, expand “Try an example” and pick one under “Choose a problem”.',
+  '点击输入框下方的模型名称或「配置模型」，选择服务商和模型。需要密钥时，点「填写 Key」输入服务商提供的 API Key，再点「检查 Key 与模型」。切换服务商会清空尚未保存的 Key。':
+    'Click the model name or “Configure model” below the input and choose a provider and model. If a key is required, click “Enter key”, enter your provider’s API key and click “Check key and model”. Switching providers clears an unsaved key.',
+  '确认预算，点击「开始解题」': 'Check your budget and click “Start solving”',
+  '在「研究配置」里展开「环境与预算」，设置时间和 Token 上限。如果选了「先审路线再开工」，请点「开始核对题目」，确认题意后再审批证明计划。':
+    'Open “Environment and limits” under “Research settings” to set time and token limits. If you chose “Review the route before proving”, click “Start statement review”, confirm the statement and review the proof plan.',
+  查看证明进度和结果: 'Follow progress and check the result',
+  '在对话里核对 Lean 陈述是否符合原意，再到「结果」里看证明是否通过 Lean 验收。复杂题目可能需要数小时，可以关闭页面，稍后从「历史」回到这次解题。':
+    'In the conversation, check whether the Lean statement matches your intent. Open “Result” to see if Lean accepted the proof. Hard problems can take hours. You can close the page and return through “History”.',
+  '这道练习无需 API Key。工作台提供完整示例时，也可以展开「试试例题」，点击「查看完整示例」。':
+    'This exercise needs no API key. If your workbench includes a sample run, expand “Try an example” and click “View a complete example”.',
   '顶栏「历史」可展开研究记录。打开一次运行后，对话主栏直接展示题意确认、研究计划、实时进展与验收结果；展开右侧「研究与证明」分栏可进一步查看结果、路线图、协作、源码和活动五个视图。运行中随时可点「取消运行」停下。':
     'Open History in the top bar to see your research runs. Once you open a run, the main conversation shows statement confirmation, the research plan, live progress and acceptance results. Expand the Research and proof pane on the right for five views: Result, Roadmap, Collaboration, Source and Activity. Stop a run at any time with Cancel run.',
   '谁在做哪个子任务、在等什么。从分区导航查看任务、原意与 Lean、Agent、指导和知识；详细视图还包含任务合同、交付、变更和归档记录。':
@@ -48,13 +86,18 @@ export const guide: Record<string, string> = {
     'Turn on "Notify me when done" in Result to receive browser alerts while the page stays open, when research ends or a plan awaits approval. Research continues on the server after you close the page; accounts with email notifications enabled receive email, or you can return to the run history. On a phone, use Compose / Preview at the top to switch between the input and the Lean workspace.',
   '在「协作」的「原意与 Lean」分区选择一份声明审阅，查看数学原意、Lean 形式声明、独立回译和审阅结论。研究进行中就能查看已记录的审阅；没有记录时会显示空态。声明审阅通过后，完整证明仍需独立验收。':
     'Under Collaboration, open Intent and Lean and choose a statement review to read the mathematical intent, formal Lean statement, independent back-translation and review outcome. Recorded reviews are available while research is running; an empty state appears if none exist. A reviewed statement still needs a complete proof that passes independent acceptance.',
-  '验收通过且原题含义审核完成后，系统会自动生成讲解，并在对话中显示进度与详细解答。也可点「结果」或「源码」中的「Lean → 自然语言」打开讲解页，切换目标与中英文，逐步对照 Lean 行、引理和自然语言，下载已通过审核的 Markdown。自动生成未完成时，可在讲解页查看原因并重新生成。':
-    'Once the proof is accepted and the problem statement review has passed, the system automatically generates explanations and shows progress and the detailed solution in the conversation. You can also open Lean → Natural language from Result or Source to switch targets and languages, compare steps with Lean lines and lemmas, and download approved Markdown. If automatic generation did not finish, open the explanation page to see why and generate it again.',
+  解题后的证明讲解: 'Explanations after solving',
+  '解题时，原题含义审核和证明验收都通过后，系统会自动生成讲解。你可以在对话里看进度和解答，也可以在「结果」或「源码」中点「Lean → 自然语言」，切换定理和语言、对照代码或下载审核通过的讲解。自动生成中断时，在讲解页查看原因并重试。':
+    'Once the statement review and proof checks both pass, TheoremOS generates an explanation. Follow progress and read the solution in the conversation. Open “Lean → Natural language” in Result or Source to switch the theorem or language, compare steps with code, or download the reviewed explanation. If generation stops, open the explanation page to see why and retry.',
   '自然语言 → Lean': 'Natural language → Lean',
   '首页发送原题后，系统生成 Lean 陈述，并独立回译、审核。选择「先审路线再开工」后，你可以先核对原题与 Lean，修改题目或确认题意。确认后，原生团队会拟定路线并等你批准。「完整审核」保留每次模型审核的结论。':
     'Send a problem from the home page to generate a Lean statement with independent back-translation and review. Choose Review the route before starting to compare the problem with Lean first, then edit or confirm the statement. After you confirm, the native team drafts the route and waits for your approval. Full review preserves each model’s verdict.',
-  '证明讲解目前仅支持使用 Sub2API 与 deepseek-flash 的已验收运行，服务也需提供讲解运行环境；不支持时页面会说明原因。示例运行可以打开对照页，但没有预生成讲解，也不能生成。':
-    'Proof explanations currently require an accepted run using Sub2API and deepseek-flash, with an explanation runtime provided by the service. The page explains why generation is unavailable when these conditions are not met. Sample runs can open the comparison page, but have no pre-generated explanations and cannot generate them.',
+  '解题记录中的自动讲解需要使用 Sub2API 的 deepseek-flash，且服务已启用讲解功能。「查看完整示例」里的运行记录仅供阅读。':
+    'Automatic explanations for solver runs require deepseek-flash through Sub2API and a service with proof explanations enabled. The run in “View a complete example” is read-only.',
+  '已有自己的 Lean 证明？': 'Already have a Lean proof?',
+  查看导入和讲解步骤: 'See how to import and explain it',
+  '服务商按模型用量计费。将题目写成 Lean 陈述和尝试证明各有一份预算。达到上限时，已经发出的请求仍可能产生费用。':
+    'Your provider bills you for model usage. Translating the problem into Lean and proving it have separate budgets. Requests already in progress can incur charges beyond your budget.',
   审阅研究计划: 'Review the research plan',
   '使用 Codex 时，可在自然语言研究设置或 Lean 的执行配置中开启「先审路线再开工」。初始路线显示在对话中，核对后点击批准即可开始证明。拟定路线计入证明预算，等待批准期间暂停证明计时。关闭页面后，可以从历史记录返回同一次运行并批准。':
     'On Codex, enable Review the route before starting in the natural-language research settings or the Lean execution settings. The initial route appears in the conversation. Review it and approve it to start proving. Drafting uses the proof budget, and the proof timer pauses while waiting for approval. If you close the page, you can return to the same run from History and approve it there.',
@@ -107,8 +150,6 @@ export const guide: Record<string, string> = {
     'When you sign in, records belong to your account, and the account page can delete the account with all its records. Without sign-in, records belong only to the current browser session.',
   '任务草稿保存在当前浏览器，可导出后换设备使用。节点指导、批注、回复和评审输入会保留在本机，也可主动保存为账号草稿。已提交的账号草稿版本会归档，其他尚未提交的修改继续保留；在「我的研究 → 账号草稿」中可恢复或丢弃。':
     'Task drafts stay in this browser and can be exported to another device. Guidance, annotations, replies and review inputs are retained locally and can also be explicitly saved as account drafts. Submitted account-draft versions are archived while other unfinished edits remain. Restore or discard them in My research → Account drafts.',
-  '工作台里带 ? 的词都可以点开查看解释，顶栏的问号按钮打开完整的术语说明。还有不清楚的地方？':
-    'Any term in the workbench marked with ? opens an explanation, and the question mark in the top bar opens the full glossary. Still unclear?',
   '需要启用 JavaScript 才能切换语言。': 'JavaScript is needed to switch the language.',
   版本与服务状态: 'Version and service status',
 };

@@ -1307,8 +1307,7 @@ export type WebAdminOverview = {
   quota?: WebAdminQuota;
 };
 
-/** The run or conversation a workbench address names (`?run=<id>` or `?chat=<id>`), kept through the login page so signing
- * in returns to it. Anything else, or a malformed id, returns to the plain workbench. */
+/** Keep the selected workbench mode or record through sign-in, forwarding only recognized parameters. */
 export function workbenchReturn(search: string): string {
   const params = new URLSearchParams(search),
     kept = new URLSearchParams(),
@@ -1487,9 +1486,11 @@ export function workbenchReturn(search: string): string {
   }
   const notebook = params.get('notebook');
   const mode = params.get('mode');
-  if (
-    !kept.size &&
-    !destination &&
+  const canOpenMode = !kept.size && !destination;
+  if (canOpenMode && notebook === null && (mode === 'proof' || mode === 'read' || mode === 'discuss')) {
+    kept.set('mode', mode);
+  } else if (
+    canOpenMode &&
     notebook &&
     /^(?:new|[a-f0-9-]{36})$/u.test(notebook) &&
     (mode === 'solve' || mode === 'read' || mode === 'discuss')

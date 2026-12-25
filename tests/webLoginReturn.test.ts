@@ -11,6 +11,13 @@ import {
 const chat = '0123abcd-0123-4abc-8def-0123456789ab',
   run = 'abcdef01-0123-4abc-8def-0123456789ab';
 describe('same-site app login returns', () => {
+  it.each(['proof', 'read', 'discuss'])('returns to the %s workspace opened from the guide', mode => {
+    const path = '?mode=' + mode + '&lang=en';
+    expect(workbenchReturn(path)).toBe(path);
+    expect(loginReturn(path)).toBe('./' + path);
+    expect(workbenchReturn(path + '&run=' + run)).toBe('?run=' + run + '&lang=en');
+  });
+
   it('resumes a notebook, including its paper section and the link back to research', () => {
     const path = `?mode=read&notebook=${run}&paper=bessel&section=2&from=notebooks&lang=zh`;
     expect(loginReturn(path)).toBe('./' + path);
