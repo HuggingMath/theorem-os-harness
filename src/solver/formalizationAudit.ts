@@ -5,18 +5,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import {
-  assertFormalizationEvidence,
   directFormalizationEvidenceSchema,
+  fixedDraftEvidenceSchema,
   formalizationDigest,
-  type DirectFormalizationEvidence,
 } from '../math/formalization';
 import {
+  assertFormalizationAuditEvidence,
   assertFormalizationAuditResult,
+  type FormalizationAuditEvidence,
   assertFormalizationAuditReview,
   formalizationAuditBindings,
   formalizationAuditInput,
   formalizationAuditInstructions,
   formalizationAuditOutputSchema,
+  fixedDraftAuditOutputSchema,
   formalizationAuditResultSchema,
   type FormalizationAuditResult,
 } from '../math/formalizationAudit';
@@ -184,12 +186,15 @@ function auditTurnMessage(inputText: string, schemaText: string, inlineView: str
 export async function runFormalizationAudit(
   directory: string,
   root: string,
-  evidence: DirectFormalizationEvidence,
+  evidence: FormalizationAuditEvidence,
   configuration: FormalizationAuditConfiguration,
   options: FormalizationAuditOptions = {},
 ): Promise<FormalizationAuditResult> {
-  evidence = directFormalizationEvidenceSchema.parse(evidence);
-  assertFormalizationEvidence(evidence);
+  evidence =
+    evidence.schema === 'theorem-os.fixed-draft.v1'
+      ? fixedDraftEvidenceSchema.parse(evidence)
+      : directFormalizationEvidenceSchema.parse(evidence);
+  assertFormalizationAuditEvidence(evidence);
   const config = formalizationModelConfigurationSchema
     .extend({ buildManifestRef: z.string().min(1) })
     .strict()
@@ -233,7 +238,9 @@ export async function runFormalizationAudit(
   fs.mkdirSync(workspace, { mode: 0o700 });
   const input = formalizationAuditInput(evidence, config),
     inputText = canonicalMathJson(input);
-  const schemaText = canonicalMathJson(formalizationAuditOutputSchema);
+  const fixedDraft = evidence.schema === 'theorem-os.fixed-draft.v1';
+  const outputSchema = fixedDraft ? fixedDraftAuditOutputSchema : formalizationAuditOutputSchema;
+  const schemaText = canonicalMathJson(outputSchema);
   const view = formalizationAuditReadingView(inputText);
   const inlineView =
     view &&
@@ -260,7 +267,16 @@ export async function runFormalizationAudit(
         )
         .join('\n')
     : formalizationAuditInstructions;
-  const instructions = submissionInstructions + (inlineView ? '\n' + FORMALIZATION_AUDIT_READING_PROTOCOL : '');
+  const fixedDraftInstructions = fixedDraft
+    ? [
+        '',
+        'Compare the fixed statement as submitted. Check boundary cases and the direction of each implication. Under definitions check argument order and roles even when all terms type-check.',
+        'In each explanation describe the mathematical impact of the quoted difference. Prefer quotes from the submitted statement over expanded types.',
+        'Also return questions: an empty array for approved, otherwise one or more specific questions for the author about the discrepancy or the missing information. Write the summary, explanations and questions in the language of the original.',
+      ].join('\n')
+    : '';
+  const instructions =
+    submissionInstructions + fixedDraftInstructions + (inlineView ? '\n' + FORMALIZATION_AUDIT_READING_PROTOCOL : '');
   const frozen = { 'INPUT.json': inputText, 'ROLE.md': instructions, 'OUTPUT.schema.json': schemaText };
   for (const [file, text] of Object.entries(frozen)) writeMathFrozen(path.join(workspace, file), text);
   const outputFile = path.join(workspace, 'OUTPUT.json');
@@ -345,7 +361,7 @@ export async function runFormalizationAudit(
                 },
               },
             }
-          : { outputSchema: formalizationAuditOutputSchema }),
+          : { outputSchema }),
         onUsage: usage => {
           if (record.requestUsageAccounting) return;
           receivedUsage = recordThreadUsage(record, usage);
@@ -377,10 +393,10 @@ export async function runFormalizationAudit(
     );
     controller.signal.throwIfAborted();
     record.threadId = session.threadId;
-    if (evidence.sessions.some(author => author.threadId === record.threadId))
+    if ('sessions' in evidence && evidence.sessions.some(author => author.threadId === record.threadId))
       throw new Error('formalization_audit_generation_thread_reused');
     state.isolationReceipt = session.isolationReceipt;
-    if (!options.openSession || evidence.execution === 'model' || session.isolationReceipt)
+    if (!options.openSession || evidence.request.execution === 'model' || session.isolationReceipt)
       assertFormalizationReviewIsolation(
         session.isolationReceipt,
         evidence.request.environment,

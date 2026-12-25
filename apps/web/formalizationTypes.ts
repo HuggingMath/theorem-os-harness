@@ -9,7 +9,7 @@ import {
 } from './shared';
 import type { HuggingMathProblemSource } from './huggingMathProblem';
 import type { LeanStatementContextProtocol } from '../../src/math/leanStatementSemantic';
-import type { FormalizationAuditResult } from '../../src/math/formalizationAuditProtocol';
+import type { FormalizationAuditResult, FixedDraftReview } from '../../src/math/formalizationAuditProtocol';
 
 export const webFormalizationLimits = Object.freeze({
   maxOriginalBytes: 32_768,
@@ -62,11 +62,13 @@ export type WebFormalizationBackgroundReview = {
 export type WebFormalization = {
   id: string;
   original: string;
+  /** Present only for a standalone review of an author's verbatim Lean draft. */
+  fixedDraft?: string;
   communitySource?: HuggingMathProblemSource;
   environment: WebEnvironment;
   model: string;
   effort: 'low' | 'high' | 'max';
-  status: 'queued' | 'running' | 'review' | 'confirmed' | 'exhausted' | 'cancelled' | 'error';
+  status: 'queued' | 'running' | 'review' | 'confirmed' | 'audited' | 'exhausted' | 'cancelled' | 'error';
   createdAt: string;
   updatedAt: string;
   finishedAt?: string;
@@ -74,6 +76,8 @@ export type WebFormalization = {
   reason?: string;
   progress?: WebFormalizationProgress;
   report?: WebFormalizationReport;
+  /** Returned on the record detail only, after validating the saved audit. */
+  draftReview?: FixedDraftReview;
   /** Live waiting position, projected on reads; never persisted as execution authority. */
   queue?: { position: number; ahead: number; running: number; slots: number };
   compiled?: {
@@ -125,6 +129,8 @@ export type WebFormalizationCapabilities = {
 };
 export type WebFormalizationRequest = {
   original: string;
+  /** Present only for a standalone review of an author's verbatim Lean draft. */
+  fixedDraft?: string;
   communitySource?: HuggingMathProblemSource;
   environment: WebEnvironment;
   apiKey: string;
@@ -238,6 +244,7 @@ export type WorkerFormalizationMessage =
   | { type: 'compiled'; candidate: unknown }
   | { type: 'activity'; activity: WebFormalizationActivityBody }
   | { type: 'result'; status: 'approved'; evidence: unknown }
+  | { type: 'result'; status: 'audited'; evidence: unknown; result: FormalizationAuditResult }
   | { type: 'result'; status: 'exhausted' | 'error'; reason: string };
 /** Generations before 2026-11-05 ran under a 200,000-token budget; their evidence stays valid. */
 export const webFormalizationTokenBudgets: readonly number[] = [0, 200_000];

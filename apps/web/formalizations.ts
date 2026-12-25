@@ -9,11 +9,12 @@ import {
   formalizationCompiledCandidateSchema,
   formalizationDigest,
   formalizationEvidenceSchema,
+  fixedDraftEvidenceSchema,
   type FormalizationCompiledCandidate,
   type FormalizationEvidence,
   type FormalizationRequest,
 } from '../../src/math/formalization';
-import { assertFormalizationAuditResult } from '../../src/math/formalizationAudit';
+import { assertFormalizationAuditResult, type FormalizationAuditResult } from '../../src/math/formalizationAudit';
 import { reportedTotalTokens } from '../../src/solver/usageBudget';
 import { getLeanTaskEnvironment, recordedLeanTaskEnvironment } from '../../src/math/leanTaskEnvironment';
 import { canonicalMathJson, mathDigest } from '../../src/math/mathRuntimeIo';
@@ -58,10 +59,12 @@ function recordProgress(item: WebFormalization, progress: WebFormalizationProgre
   return changed;
 }
 
+type DraftAudit = { evidence: unknown; result: FormalizationAuditResult };
 type Record = {
   owner: string;
   formalization: WebFormalization;
   evidenceSha256?: string;
+  draftAuditSha256?: string;
   provider?: WebProvider;
   creation?: WebCreation;
 };
@@ -191,6 +194,21 @@ function verifyWebFormalizationRequest(
     throw new Error('formalization_binding_mismatch');
 }
 
+function verifyDraftAudit(item: WebFormalization, receipt: DraftAudit, current: boolean) {
+  const evidence = fixedDraftEvidenceSchema.parse(receipt.evidence);
+  verifyWebFormalizationRequest(evidence.request, item, current);
+  const result = receipt.result;
+  if (
+    evidence.draft !== item.fixedDraft ||
+    result.model !== item.model ||
+    result.effort !== item.effort ||
+    !('questions' in result.review)
+  )
+    throw new Error('formalization_audit_binding_mismatch');
+  assertFormalizationAuditResult(evidence, result);
+  return result.review;
+}
+
 /** Credentials live only in queued inputs. Ended records belong to the session/account directory. */
 export class WebFormalizations {
   private jobs = new Map<string, Job>();
@@ -274,7 +292,7 @@ export class WebFormalizations {
   /** The saved association of an owned formalization, without reading or verifying its evidence. */
   link(owner: string, id: string): Pick<WebFormalization, 'id' | 'runId'> | undefined {
     const record = this.record(owner, id);
-    if (!record || record.owner !== owner) return undefined;
+    if (!record || record.owner !== owner || record.formalization.fixedDraft !== undefined) return undefined;
     const { id: linkedId, runId } = record.formalization;
     return runId ? { id: linkedId, runId } : { id: linkedId };
   }
@@ -327,6 +345,16 @@ export class WebFormalizations {
   read(owner: string, id: string): WebFormalization {
     const record = this.required(owner, id),
       value = record.formalization;
+    if (value.status === 'audited') {
+      try {
+        const receipt = this.storage.getRecord<DraftAudit>([...recordPath(owner, id), 'draft-audit.json']);
+        if (!receipt || formalizationDigest(receipt) !== record.draftAuditSha256)
+          throw new Error('formalization_audit_evidence_changed');
+        return { ...value, draftReview: verifyDraftAudit(value, receipt, false) };
+      } catch {
+        throw new WebStorageError(409, '草稿复核记录与提交内容不一致，请重新复核。');
+      }
+    }
     const compiled = value.compiled && this.compiled(record);
     if (value.status === 'review' || value.status === 'confirmed') return this.withReport(record);
     if (value.compiled && compiled) return { ...value, compiled: { ...value.compiled, ...draftAssessment(compiled) } };
@@ -455,6 +483,7 @@ export class WebFormalizations {
       digest: mathDigest(
         canonicalMathJson({
           original: request.original,
+          ...(request.fixedDraft !== undefined ? { fixedDraft: request.fixedDraft } : {}),
           ...(request.communitySource ? { communitySource: request.communitySource } : {}),
           environment: request.environment,
           effort: request.effort,
@@ -504,6 +533,8 @@ export class WebFormalizations {
     const previous = this.replay(owner, request, provider, model);
     if (previous) return previous;
     if (this.closing) throw new WebStorageError(503, '服务正在停止，请稍后重试。');
+    if (request.fixedDraft !== undefined && (request.solve || request.humanReview))
+      throw new WebStorageError(400, '固定草稿复核只能单独运行。');
     if (request.humanReview && !request.solve) throw new WebStorageError(400, '人工审核模式需要启用证明研究。');
     if (request.solve && !this.startResearch) throw new WebStorageError(503, '自动证明运行环境尚未就绪。');
     if (this.jobs.size >= this.limits.queueLimit) throw new WebStorageError(429, '形式化队列已满，请稍后重试。');
@@ -514,6 +545,7 @@ export class WebFormalizations {
     const formalization: WebFormalization = {
       id,
       original: request.original,
+      ...(request.fixedDraft !== undefined ? { fixedDraft: request.fixedDraft } : {}),
       ...(request.communitySource ? { communitySource: request.communitySource } : {}),
       environment: request.environment,
       model,
@@ -538,6 +570,7 @@ export class WebFormalizations {
     };
     const input: WorkerFormalizationInput = {
       original: request.original,
+      ...(request.fixedDraft !== undefined ? { fixedDraft: request.fixedDraft } : {}),
       environment: request.environment,
       effort: request.effort,
       contextProtocol: formalization.contextProtocol,
@@ -920,6 +953,7 @@ export class WebFormalizations {
               return;
             }
             if (message.type === 'compiled') {
+              if (job.input.fixedDraft !== undefined) throw new Error('formalization_fixed_draft_mismatch');
               this.publishCompiled(job, message.candidate);
               return;
             }
@@ -961,6 +995,15 @@ export class WebFormalizations {
       if (messageError) throw messageError;
       if (!this.current(job) || !active(job.record.formalization)) return;
       if (!result) throw new Error('formalization_worker_no_result');
+      if (result.status === 'audited') {
+        const receipt = { evidence: result.evidence, result: result.result };
+        const item = job.record.formalization;
+        verifyDraftAudit(item, receipt, true);
+        this.storage.saveRecord([...recordPath(job.record.owner, item.id), 'draft-audit.json'], receipt, true);
+        job.record.draftAuditSha256 = formalizationDigest(receipt);
+        this.finish(job, 'audited');
+        return;
+      }
       if (result.status !== 'approved') {
         this.finish(
           job,
@@ -969,6 +1012,7 @@ export class WebFormalizations {
         );
         return;
       }
+      if (job.input.fixedDraft !== undefined) throw new Error('formalization_fixed_draft_mismatch');
       const evidence = verifyWebFormalizationEvidence(result.evidence, job.record.formalization);
       if (
         job.record.formalization.compiled &&

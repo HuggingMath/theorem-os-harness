@@ -1,19 +1,22 @@
-import type { DirectFormalizationEvidence } from '../../src/math/formalization';
 import { formalizationDigest } from '../../src/math/formalization';
 import {
   formalizationAuditBindings,
   formalizationAuditInput,
   type FormalizationAuditResult,
+  type FormalizationAuditEvidence,
 } from '../../src/math/formalizationAudit';
 
 /** Synthetic independent opinion; it verifies transport/lifecycle contracts, never model accuracy. */
 export function formalizationAuditFixture(
-  evidence: DirectFormalizationEvidence,
+  evidence: FormalizationAuditEvidence,
   verdict: FormalizationAuditResult['review']['verdict'] = 'approved',
 ): FormalizationAuditResult {
   const review: FormalizationAuditResult['review'] = {
     verdict,
     summary: 'Synthetic background review.',
+    ...(evidence.schema === 'theorem-os.fixed-draft.v1'
+      ? { questions: verdict === 'approved' ? [] : ['Which conclusion is intended?'] }
+      : {}),
     checks: {
       domains: true,
       assumptions: true,

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   assertFormalizationEvidence,
+  fixedDraftEvidenceSchema,
   formalizationDigest,
   formalizationInputDigest,
   prepareFormalization,
@@ -262,6 +263,44 @@ describe('Codex audit delivery', () => {
     expect(options.instructions).toContain('no shell call or output file is needed');
     expect(message).toContain('Return only the final review JSON matching the native output schema');
     expect(fs.existsSync(path.join(options.workspace, 'AUDIT-REVIEW.json'))).toBe(false);
+  });
+});
+
+describe('fixed Lean draft audit', () => {
+  it('reviews the statement alone and binds the opinion to the complete submitted draft', async () => {
+    const f = fixture();
+    const { request, candidate, sourceSha256, targets, snapshot, snapshotDigest, compilation } = f.evidence;
+    const draft = candidate.source.replace('by sorry', 'by\n  -- private proof note\n  exact Nat.add_zero n');
+    const evidence = fixedDraftEvidenceSchema.parse({
+      schema: 'theorem-os.fixed-draft.v1',
+      request: { ...request, execution: 'model' },
+      draft,
+      candidate: { source: candidate.source },
+      sourceSha256,
+      targets,
+      snapshot,
+      snapshotDigest,
+      compilation,
+    });
+    const output = { ...objection(), questions: ['Which identity was intended?'] };
+    const model = reviewer({ isolated: true, output });
+    const result = await runFormalizationAudit(f.directory, f.root, evidence, f.configuration, {
+      openSession: model.open,
+    });
+    expect(model.open).toHaveBeenCalledOnce();
+    const { input, options } = model.seen[0]!;
+    expect(input.original).toBe(request.statement);
+    expect(input.source).toBe(candidate.source);
+    expect(JSON.stringify(input)).not.toContain('private proof note');
+    expect(options.outputSchema).toMatchObject({ required: expect.arrayContaining(['questions']) });
+    expect(result.review).toEqual(output);
+    expect(() => assertFormalizationAuditReview(evidence, { ...output, questions: [] })).toThrow();
+    expect(() =>
+      assertFormalizationAuditResult({ ...evidence, draft: draft.replace('private', 'edited') }, result),
+    ).toThrow('formalization_audit_evidence_mismatch');
+    expect(() =>
+      assertFormalizationAuditResult({ ...evidence, draft: draft.replace('n + 0', 'n + 1') }, result),
+    ).toThrow('formalization_fixed_draft_mismatch');
   });
 });
 

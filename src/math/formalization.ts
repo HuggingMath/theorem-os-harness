@@ -418,6 +418,30 @@ export const formalizationCompiledCandidateSchema = reviewedFormalizationEvidenc
   .extend({ schema: z.literal('theorem-os.formalization-compiled-candidate.v1') })
   .strict();
 export type FormalizationCompiledCandidate = z.infer<typeof formalizationCompiledCandidateSchema>;
+
+/** A user draft has no generation session, coverage claims or authority to start a proof. */
+export const fixedDraftEvidenceSchema = formalizationCompiledCandidateSchema
+  .omit({ requestDigest: true, inputDigest: true, round: true })
+  .extend({
+    schema: z.literal('theorem-os.fixed-draft.v1'),
+    draft: formalizationCandidateSchema.shape.source,
+    candidate: formalizationCandidateSchema.pick({ source: true }),
+  });
+export type FixedDraftEvidence = z.infer<typeof fixedDraftEvidenceSchema>;
+
+export function assertFixedDraftEvidence(evidence: FixedDraftEvidence): void {
+  const e = fixedDraftEvidenceSchema.parse(evidence);
+  assertRequestWorkflow(e.request);
+  if (
+    e.request.reviewMode !== 'direct' ||
+    e.request.execution !== 'model' ||
+    e.request.statementSha256 !== mathDigest(e.request.statement) ||
+    eraseFormalizationProofs(e.draft) !== e.candidate.source
+  )
+    throw new Error('formalization_fixed_draft_mismatch');
+  assertStatementCompilation(e, formalizationTargets(e.candidate.source));
+}
+
 export function formalizationCompiledCandidate(
   value: Omit<FormalizationCompiledCandidate, 'schema'>,
 ): FormalizationCompiledCandidate {
@@ -1051,9 +1075,14 @@ export function assertFormalizationCompiledCandidate(value: FormalizationCompile
     (r.maxRounds > 0 && e.round > r.maxRounds)
   )
     throw new Error('formalization_evidence_input_mismatch');
+  assertStatementCompilation(e, assertFormalizationCandidate(r, e.candidate));
+}
+
+type StatementCompilation = FormalizationCompiledCandidate | FixedDraftEvidence;
+function assertStatementCompilation(e: StatementCompilation, targets: StatementCompilation['targets']): void {
+  const r = e.request;
   if (hasStructureContext(r.contextProtocol) && e.snapshot.targets.some(item => !item.context.structures))
     throw new Error('formalization_context_missing_structures');
-  const targets = assertFormalizationCandidate(r, e.candidate);
   if (
     e.sourceSha256 !== mathDigest(e.candidate.source) ||
     e.snapshot.source !== e.candidate.source ||
@@ -1075,7 +1104,7 @@ export function assertFormalizationCompiledCandidate(value: FormalizationCompile
   assertCompilationEvidence(e);
 }
 
-function assertCompilationEvidence(e: FormalizationCompiledCandidate): void {
+function assertCompilationEvidence(e: StatementCompilation): void {
   const diagnostics = e.compilation.diagnostics,
     latest = diagnostics.latest as Record<string, unknown> | undefined;
   const config = requestEnvironment(e.request);
@@ -1185,7 +1214,7 @@ function assertCompilationEvidence(e: FormalizationCompiledCandidate): void {
   assertExportedContexts(e, exported.text);
 }
 
-function assertExportedContexts(e: FormalizationCompiledCandidate, text: string): void {
+function assertExportedContexts(e: StatementCompilation, text: string): void {
   const fail = () => {
     throw new Error('formalization_compilation_evidence_invalid');
   };

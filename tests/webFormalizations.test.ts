@@ -13,12 +13,14 @@ import {
   type WorkerFormalizationInput,
   type WorkerFormalizationMessage,
 } from '../apps/web/formalizationTypes';
-import type { WebRunner } from '../apps/web/runner';
+import { parseFormalizationMessage, type WebRunner } from '../apps/web/runner';
+import { formalizationAuditFixture } from './helpers/formalizationAuditFixture';
 import { WebKeyVault } from '../apps/web/keyVault';
 import { WebStorage } from '../apps/web/storage';
 import type { WebRun, WebSession, WorkerInput, WorkerMessage } from '../apps/web/shared';
 import {
   assertFormalizationEvidence,
+  fixedDraftEvidenceSchema,
   formalizationCompiledCandidate,
   formalizationCompiledCandidateDigest,
   formalizationDigest,
@@ -158,6 +160,77 @@ describe('online formalization ownership and evidence handoff', () => {
       formalizationId: formalization.id,
     };
   }
+
+  it('binds an independent review to both verbatim inputs without preparing a proof', async () => {
+    const alice = await client(),
+      bob = await client();
+    const fixedDraft = 'theorem addition (n : Nat) : n + 1 = 1 + n := by\n  exact Nat.add_comm _ _  \n';
+    const input = { ...body, fixedDraft, requestId: 'fixed-1' };
+    const url = '/api/formalizations';
+    expect((await request(alice, url, { ...input, solve: true })).status).toBe(400);
+    expect((await request(alice, url, { ...input, fixedDraft: '  ' })).status).toBe(400);
+    expect((await request(alice, url, { ...input, fixedDraft: 'α'.repeat(webLimits.maxSourceBytes) })).status).toBe(
+      400,
+    );
+    const response = await request(alice, url, input);
+    expect(response.status).toBe(201);
+    const { formalization: created } = await response.json();
+    await settle();
+    const pending = runner.pending[0]!;
+    expect(pending.input).toMatchObject({ original: input.original, fixedDraft });
+    const compiled = webDirectFormalizationEvidence(pending.input);
+    const evidence = fixedDraftEvidenceSchema.parse({
+      schema: 'theorem-os.fixed-draft.v1',
+      request: compiled.request,
+      draft: fixedDraft,
+      candidate: { source: compiled.candidate.source },
+      sourceSha256: compiled.sourceSha256,
+      targets: compiled.targets,
+      snapshot: compiled.snapshot,
+      snapshotDigest: compiled.snapshotDigest,
+      compilation: compiled.compilation,
+    });
+    const result = formalizationAuditFixture(evidence, 'changes_requested');
+    const message = parseFormalizationMessage(JSON.stringify({ type: 'result', status: 'audited', evidence, result }));
+    if (message?.type !== 'result') throw new Error('Expected a draft audit result');
+    pending.send(message);
+    pending.resolve();
+    await settle();
+    const route = url + '/' + created.id;
+    const record = (await (await request(alice, route)).json()).formalization;
+    expect(record).toMatchObject({
+      status: 'audited',
+      fixedDraft,
+      original: input.original,
+      draftReview: result.review,
+    });
+    expect(record.report).toBeUndefined();
+    expect(record.compiled).toBeUndefined();
+    expect(record.backgroundReview).toBeUndefined();
+    expect((await request(bob, route)).status).toBe(404);
+    expect((await request(alice, route + '/confirm', { evidenceSha256: result.evidenceSha256 })).status).toBe(409);
+    expect((await request(alice, route + '/research', { apiKey: KEY })).status).toBe(409);
+    expect((await request(alice, url, input)).status).toBe(200);
+    expect((await request(alice, url, { ...input, fixedDraft: fixedDraft.trimEnd() })).status).toBe(409);
+    expect(runner.inputs).toHaveLength(1);
+    expect(runner.runs).toHaveLength(0);
+  });
+
+  it('rejects a generated replacement for a fixed draft even when the statement compiles', async () => {
+    const alice = await client();
+    const fixedDraft = 'theorem addition (n : Nat) : n + 1 = 1 + n := by sorry';
+    const response = await request(alice, '/api/formalizations', { ...body, fixedDraft });
+    expect(response.status).toBe(201);
+    await settle();
+    const pending = runner.pending[0]!;
+    pending.send({ type: 'result', status: 'approved', evidence: webDirectFormalizationEvidence(pending.input) });
+    pending.resolve();
+    await settle();
+    const { formalization } = await (await request(alice, '/api/formalizations/' + pending.input.id)).json();
+    expect(formalization).toMatchObject({ fixedDraft, status: 'error', reason: 'formalization_fixed_draft_mismatch' });
+    expect(formalization.draftReview).toBeUndefined();
+    expect(runner.runs).toHaveLength(0);
+  });
 
   it('starts one proof from the compiled snapshot before review finishes and later binds the same candidate', async () => {
     const alice = await client(),

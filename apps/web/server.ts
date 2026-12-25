@@ -101,6 +101,7 @@ import { explanationMarkdownFilename, verifyExplanationEvidence } from './explan
 import { explanationKey, WebExplanations } from './explanations';
 import { citedAnswer, explanationQuestion } from './explanationQuestions';
 import { WebFormalizations } from './formalizations';
+import { webFixedDraftSchema } from './formalizationAuditTypes';
 import {
   webFormalizationDefaults,
   webFormalizationLimits,
@@ -297,6 +298,7 @@ const formalizationSchema = z
   .object({
     requestId: inputSchema.shape.requestId,
     communitySource: huggingMathProblemSourceSchema.optional(),
+    fixedDraft: webFixedDraftSchema.optional(),
     original: z
       .string()
       .min(1)
@@ -1522,6 +1524,8 @@ export function createWebService(
         };
         const readBody = async () => {
           let maxBytes: number | undefined;
+          if (url.pathname === '/api/formalizations')
+            maxBytes = (webFormalizationLimits.maxOriginalBytes + webLimits.maxSourceBytes) * 6 + 16_384;
           if (url.pathname === '/api/proof-readings') maxBytes = proofReadingMaxBytes * 6 + 16_384;
           if (url.pathname === '/api/precheck') maxBytes = 2 * projectLimits.bytes + 1024 * 1024;
           if (request.method === 'PUT' && url.pathname === '/api/research/profile') maxBytes = 512 * 1024;
@@ -2073,13 +2077,19 @@ export function createWebService(
           }
           if (request.method === 'POST') {
             const parsed = formalizationSchema.safeParse(await readBody());
-            if (!parsed.success) throw new HttpError(400, '请检查原题、证明环境与 API Key。');
+            if (!parsed.success) {
+              if (parsed.error.issues.some(issue => issue.path[0] === 'fixedDraft'))
+                throw new HttpError(400, '请提交非空的 Lean 草稿，检查文件大小和无效字符。');
+              throw new HttpError(400, '请检查原题、证明环境与 API Key。');
+            }
             // Omitted settings use separate defaults; explicit and older requests retain their chosen effort.
             const input = {
               ...parsed.data,
               effort: parsed.data.effort ?? ('high' as const),
               researchEffort: parsed.data.researchEffort ?? parsed.data.effort ?? webDefaults.effort,
             };
+            if (input.fixedDraft !== undefined && (input.solve || input.humanReview))
+              throw new HttpError(400, '固定草稿复核只能单独运行。');
             if (parsed.data.humanReview && !parsed.data.solve)
               throw new HttpError(400, '人工审核模式需要启用证明研究。');
             const provider = parsed.data.providerId
