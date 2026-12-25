@@ -27,6 +27,7 @@ export const readingQuestion = z
     practice: z.boolean().optional(),
     locateSteps: z.boolean().optional(),
     stepReview: z.boolean().optional(),
+    wholeReview: z.boolean().optional(),
     hypothesisReview: z.boolean().optional(),
     source: z.string().max(100_000),
     question: z.string().trim().min(1).max(12_000),
@@ -62,6 +63,7 @@ export function readingPrompt(request: z.infer<typeof readingQuestion>) {
       maxAnswer: 12_000,
     };
   }
+  const wholeReview = request.kind === 'review' && request.stepReview && request.wholeReview;
   const tasks: Partial<Record<typeof request.kind, string>> = {
     explain:
       'Explain only the chosen lines and their local justification. Name the assumptions used. Leave later steps to the reader.',
@@ -100,8 +102,15 @@ export function readingPrompt(request: z.infer<typeof readingQuestion>) {
     request.kind === 'review' && request.stepReview
       ? [
           'Assess every requested line in numerical order, using preceding lines and the stated hypotheses as context. Do not use a later conclusion as evidence.',
-          'Return exactly four nonempty single lines per requested step, no preamble, Markdown fences or extra lines. Preserve the literal ASCII field names. Write field contents in the requested language.',
-          '@step(N,verdict)\n@basis justification or missing link\n@conditions required hypotheses, whether supplied or missing\n@next one concrete check, test case or minimal repair',
+          wholeReview
+            ? 'Check the entire original argument. Evaluate each inference as written, even if the theorem is true. Never substitute another proof. Name the smallest local repair in @next. Explain any missing link to the target at the last step.'
+            : '',
+          wholeReview
+            ? 'Return exactly five nonempty lines per step. End each step with @uses followed by the comma-separated numbers of earlier steps directly used (e.g. @uses 1,3), @uses - for none, or @uses ? if unclear. Include dependencies on disputed steps. Judge local validity conditional on the premises and identify any provisional reliance in @conditions.'
+            : 'Return exactly four nonempty lines per step.',
+          'No preamble, Markdown fences or extra lines. Preserve the literal ASCII field names. Write field contents in the requested language.',
+          '@step(N,verdict)\n@basis justification or missing link\n@conditions required hypotheses, whether supplied or missing\n@next one concrete check, test case or minimal repair' +
+            (wholeReview ? '\n@uses earlier line numbers, - or ?' : ''),
           'Replace N with the original 1-based line number, and verdict with exactly one of sound, incorrect, gap, uncertain. For a premise identify its source. Separate a missing condition from a false implication. Never claim a computation or a formal verification.',
         ].join('\n')
       : '',
@@ -124,7 +133,7 @@ export function readingPrompt(request: z.infer<typeof readingQuestion>) {
   ]
     .filter(Boolean)
     .join('\n');
-  const input: unknown[] = (request.kind === 'audit' ? [] : request.history).flatMap(turn => [
+  const input: unknown[] = (request.kind === 'audit' || wholeReview ? [] : request.history).flatMap(turn => [
     { role: 'user', content: turn.question },
     { role: 'assistant', content: turn.answer },
   ]);

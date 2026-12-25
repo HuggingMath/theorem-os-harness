@@ -177,6 +177,14 @@ describe('reading without a solver run', () => {
       expect(await steps.json()).toMatchObject({ answer: 'test feedback' });
       expect(seen.at(-1)).toMatchObject({ instructions: expect.stringContaining('@step(N,verdict)') });
       expect(JSON.stringify(seen.at(-1))).toContain('Do not use a later conclusion as evidence');
+      expect(JSON.stringify(seen.at(-1))).not.toContain('@uses');
+      const whole = await post({ kind: 'review', stepReview: true, wholeReview: true, history });
+      expect(await whole.json()).toMatchObject({ answer: 'test feedback' });
+      expect(seen.at(-1)).toMatchObject({
+        instructions: expect.stringContaining('Never substitute another proof'),
+        input: [{ role: 'user', content: expect.stringContaining(question.source) }],
+      });
+      expect(JSON.stringify(seen.at(-1))).toContain('@uses');
       expect(run).not.toHaveBeenCalled();
     } finally {
       await service.close();
