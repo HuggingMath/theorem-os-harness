@@ -205,7 +205,8 @@ function syntheticModel(behavior?: Behavior) {
 }
 
 describe('direct semantic review CLI with disposable offline evidence', () => {
-  it.skipIf(!process.env.THEOREMOS_TEST_BINARY).each(['file', 'native-schema'] as const)(
+  const nativeDeliveries = process.env.THEOREMOS_TEST_BINARY ? (['file', 'native-schema'] as const) : [];
+  it.each(nativeDeliveries)(
     'reopens completed model decisions with %s delivery in the standalone CLI and rejects an unbound sandbox',
     async delivery => {
       const fixture = modelFixture(3);

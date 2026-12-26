@@ -41,7 +41,7 @@ The model is responsible for the interpretation of the source. Independently rev
 
 ## Regression tests
 
-Run the complete formalization regression suite with both pinned environments:
+Run the direct generation, compilation, recovery and independent review tests with both pinned environments. The suite also exercises the bundled library, local module cache and sealed package snapshots.
 
 ```bash
 bun run test:formalization \
@@ -50,15 +50,9 @@ bun run test:formalization \
   --report /absolute/path/to/formalization-tests.json
 ```
 
-The command enables native reference checks and passes the Lean 4.8 installation,
-packages and environment file to every relevant test. The environment files must
-point to the pinned toolchains and matching precompiled Mathlib packages; their
-`PATH` must include the working sandbox and FUSE tools. The legacy `ELAN_HOME`
-may identify its native toolchain or an Elan home containing the pinned 4.8.0
-toolchain. The command resolves the native binaries, rejects unresolved Elan
-shims and checks the compiler and Lake versions before starting the tests.
-The legacy trusted cache root identifies the package directory, or supply
-`--legacy-packages` explicitly. The current Lean 4.36 tests
-also require the installed toolchain under the usual `~/.elan/toolchains` path.
-The command runs offline without model calls and fails on any failed, skipped
-or todo test. Missing dependencies must be fixed before this check can pass.
+Use a Linux host with Bubblewrap, FUSE, Python 3 and the Codex CLI on `PATH`. The sandbox checks the installed CLI with `codex --version`. The suite runs offline and fails on any failed, skipped or todo test.
+
+- The current environment needs the [pinned Lean toolchain](../resources/mathlib/environment.json) under `~/.elan/toolchains` and matching precompiled Mathlib packages. Run `bun run test:formalization --help` to see the pinned versions.
+- For Lean 4.8.0, set `ELAN_HOME` in the legacy file to the native toolchain or the Elan home containing it. The runner checks the native Lean and Lake versions. Set a single trusted package cache root or pass `--legacy-packages DIRECTORY`.
+
+The context tests also read superseded standard-library exports when those toolchains are installed. Cross-runtime comparisons are opt-in. Set `THEOREMOS_TEST_BINARY`, `THEOREMOS_TEST_REVIEW_CLI` or `THEOREMOS_TEST_CLI` to the corresponding migration binary to include its checks. The standalone HTML comparison also needs `bun run build:web`.

@@ -4,9 +4,10 @@
 
 ## 查找同行并邀请协作
 
-1. 在「社区成员」（`people.html`）按姓名、简介或领域查找公开资料。打开成员主页，查看自己有权访问的研究和贡献。
-2. 选择「邀请协作」，选一个你能管理的项目，或先创建项目。成员表单会预填所选的同行。
-3. 选择「只读成员」或「协作者」，检查可见范围后保存。对「仅自己」可见的题目，添加成员前需要同意向项目成员开放。
+在「社区成员」（`people.html`）按姓名、简介或领域查找公开资料。打开成员主页，查看自己有权访问的研究和贡献。登录后可在成员主页选择以下操作。
+
+- **发私信**。只有对话双方能查看消息。打开「私信」查看未读数，滚动到对话底部后，系统会将已显示的消息标为已读。选择「加载更早的消息」可向前翻页。
+- **邀请协作**。选择你能管理的项目，或先创建项目。核对预填的成员，选择「只读成员」或「协作者」后保存。题目仅自己可见时，添加成员前需要同意向项目成员开放。
 
 在「我的主页」编辑个人资料并选择公开范围。「我的 Agent 与 Skill」可打开自己创建的研究资源。
 
@@ -37,6 +38,6 @@ bun run test:web-research-information
 bun run test:web-installed-library
 bun run test:web-library-reference
 bun run test:web-research-login-navigation
-bun run frontend -- bun scripts/e2e/test-web-project-participation.ts
-bun run frontend -- bun scripts/e2e/test-web-project-drafts.ts
+bun run test:web-project-participation
+bun run test:web-project-drafts
 ```

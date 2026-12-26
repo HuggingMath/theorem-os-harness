@@ -32,6 +32,8 @@ When checking an equivalence, keep both directions in one `iff` target. Preserve
 
 The [workbench](web-workbench.md#提交题目) uses the pinned Mathlib environment and freezes the imported library closure. Its automatic workflow can start proving a compiled candidate while a separate reviewer compares the original, source and Lean snapshot. Guided participation waits for the user to confirm the statement and approve the initial route.
 
+To compare an existing Lean draft with the original, submit both texts in [draft review](web-workbench.md#复核-lean-草稿). Read the verdict and open questions in `draftReview`. This workflow ends after the comparison.
+
 At dispatch, the workbench can also check the Lean targets for counterexamples using the frozen dependencies. If Lean verifies the negation of a target, the run stops with `statement_refuted`. Assumption warnings alone let the proof search continue. [Statement checks](web-workbench.md#lean-文件和项目)
 
 The reviewer checks domains, assumptions, conclusions, definitions, quantifier scope and instances. The result is a separate `theorem-os.formalization-audit.v1` record. Inspect `backgroundReview` for approval, requested changes, uncertainty or an interruption. The evidence keeps the source version used by the proof.

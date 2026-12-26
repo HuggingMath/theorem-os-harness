@@ -25,6 +25,7 @@ describe.skipIf(!enabled)('sandboxed Lean formalization compiler', () => {
       PATH: bin + ':/usr/bin:/bin',
       HOME: os.homedir(),
       ELAN_HOME: path.join(os.homedir(), '.elan'),
+      DEEPSCIENTIST_MATH_SANDBOX_BACKEND: process.env.DEEPSCIENTIST_MATH_SANDBOX_BACKEND || 'bwrap',
       DEEPSCIENTIST_MATH_ENV_FILE: path.join(directory, 'test.env'),
     };
     fs.writeFileSync(env.DEEPSCIENTIST_MATH_ENV_FILE, '');

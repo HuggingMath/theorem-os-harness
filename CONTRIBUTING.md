@@ -37,7 +37,9 @@ During development, run the closest test file, for example `bun x vitest run tes
 bun run check
 ```
 
-`bun run check` checks local Markdown links and formatting, type-checks the CLI, workbench and website, then runs Vitest. For documentation edits, use `bun run check:docs`. It checks the guides, examples, tool and Skill instructions, license notes and GitHub templates. Append a Markdown path to check one page. Verify external URLs and section anchors separately. Run `bun run format` to apply [Prettier](.prettierrc.json) to the paths in [package.json](package.json).
+`bun run check` runs the document, formatting and TypeScript checks in the Harness checkout. It then loads the frontend pinned by `frontend-revision` to type-check the workbench and website and run Vitest. The full suite includes browser and native Lean tests. To focus the Vitest step, pass test paths, for example `bun run check -- tests/webOperations.test.ts`.
+
+For documentation edits, run `bun run check:docs` or append a Markdown path to check one page. It follows local Markdown and HTML links, images and Markdown section anchors. Check external URLs separately. Run `bun run format` to apply [Prettier](.prettierrc.json) to the paths in [package.json](package.json).
 
 | When the change affects… | Additional check |
 | --- | --- |

@@ -705,7 +705,8 @@ print(json.dumps({'identities': identities, 'packet': packet}))`,
       expect(observed).toEqual([]);
     }, 100_000);
 
-    it.each(nativeRoleCli ? ['Python', 'Rust'] : ['Python'])(
+    const launchers = nativeRoleCli ? ['Python', 'Rust'] : ['Python'];
+    it.each(launchers)(
       'forwards only the role model route through %s with a fixed Host and disposable capability',
       async implementation => {
         if (implementation === 'Rust') useNativeRoleLauncher();
@@ -747,8 +748,8 @@ print('synthetic relay passed')`,
       },
     );
 
-    it.skipIf(!nativeRoleCli)('forwards SIGTERM and the exit status of the Codex role', async () => {
-      useNativeRoleLauncher();
+    it.each(launchers)('forwards SIGTERM and the exit status of the Codex role through %s', async implementation => {
+      if (implementation === 'Rust') useNativeRoleLauncher();
       const sandbox = await prepare(fixture());
       const role = await run(
         sandbox,

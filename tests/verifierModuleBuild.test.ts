@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { getLeanTaskEnvironment } from '../src/math/leanTaskEnvironment';
 import { checkManyFormalVerifications } from '../src/math/verifier';
 
-// Opt-in: needs bwrap and the v4.35.0-rc3 toolchain under ~/.elan (no Mathlib).
+// Opt in with bwrap and the pinned standard-library toolchain under ~/.elan.
 const elan = path.join(os.homedir(), '.elan');
 const enabled = process.env.DEEPSCIENTIST_TEST_LEAN_SANDBOX === '1';
 const roots: string[] = [];
@@ -82,7 +83,7 @@ it.skipIf(!enabled)(
     };
     const first = await run(
       write(root, {
-        'lean-toolchain': 'leanprover/lean4:v4.35.0-rc3\n',
+        'lean-toolchain': getLeanTaskEnvironment('standard').files['lean-toolchain'],
         'lakefile.toml': 'name = "fixture"\n\n[[lean_lib]]\nname = "Helper"\n',
         'Helper/A.lean': 'def Helper.a : Nat := 2\nexample : (List.range 800).length = 800 := by decide\n',
         'Helper/B.lean': 'import Helper.A\ndef Helper.b : Nat := Helper.a + Helper.a\n',

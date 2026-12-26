@@ -646,9 +646,8 @@ describe('formalize offline CLI', () => {
     expect(fs.existsSync(f.directory)).toBe(false);
   });
 
-  it.skipIf(!process.env.THEOREMOS_TEST_BINARY)(
-    'freezes identical request bytes through the native package entry',
-    async () => {
+  if (process.env.THEOREMOS_TEST_BINARY)
+    it('freezes identical request bytes through the native package entry', async () => {
       const f = fixture(),
         build = buildFixture(f.base),
         dir = path.join(f.base, 'native');
@@ -697,11 +696,9 @@ describe('formalize offline CLI', () => {
       expect(JSON.parse(native.stdout)).toEqual({ ...old.report, directory: dir });
       for (const file of ['request.json', 'retrieval-corpus.json', 'compatibility-names.txt'])
         expect(fs.readFileSync(path.join(dir, file))).toEqual(fs.readFileSync(path.join(f.directory, file)));
-    },
-  );
-  it.skipIf(!process.env.THEOREMOS_TEST_BINARY)(
-    'reads pending, approved and damaged archives with the standalone inspector',
-    async () => {
+    });
+  if (process.env.THEOREMOS_TEST_BINARY)
+    it('reads pending, approved and damaged archives with the standalone inspector', async () => {
       const f = fixture();
       await invoke([...f.args, '--statement-only']);
       const approved = await approvedFormalization(roots);
@@ -732,8 +729,7 @@ describe('formalize offline CLI', () => {
         valid: false,
         error: 'formalization_artifact_changed',
       });
-    },
-  );
+    });
 
   it('inspects without creating a run, revealing source text or attaching unvalidated approval', async () => {
     const f = fixture();
@@ -771,32 +767,33 @@ describe('formalize offline CLI', () => {
     expect(fs.existsSync(path.join(f.directory, 'workspace'))).toBe(false);
   });
 
-  it.skipIf(!process.env.THEOREMOS_TEST_BINARY || !fs.existsSync(path.join(root, 'out/web-report/formalization.js')))(
-    'exports the same standalone HTML as the Web report from a saved approval',
-    async () => {
-      const directory = await approvedFormalization(roots);
-      const output = path.join(path.dirname(directory), 'native.html');
-      const evidence = readFormalizationArtifact(path.join(directory, 'artifact'));
-      const { staticReportHtml } =
-        await vi.importActual<typeof import('../apps/web/staticReport')>('../apps/web/staticReport');
-      const expected = staticReportHtml(root, { page: 'formalization', data: formalizationReport(evidence) });
-      const result = spawnSync(
-        process.env.THEOREMOS_TEST_BINARY!,
-        ['formalize', '--phase', 'report', '--directory', directory, '--output', output],
-        {
-          encoding: 'utf8',
-          env: { ...process.env, PATH: '' },
-        },
-      );
-      expect(result.status, result.stderr).toBe(0);
-      const actual = fs.readFileSync(output, 'utf8');
-      const payload = (html: string) =>
-        JSON.parse(/<script type="application\/json" id="report-data">([^<]+)<\/script>/u.exec(html)![1]!);
-      expect(payload(actual)).toEqual(payload(expected));
-      expect(mathDigest(actual)).toBe(mathDigest(expected));
-      expect(JSON.parse(result.stdout).bytes).toBe(Buffer.byteLength(expected));
-    },
-  );
+  if (process.env.THEOREMOS_TEST_BINARY)
+    it.skipIf(!fs.existsSync(path.join(root, 'out/web-report/formalization.js')))(
+      'exports the same standalone HTML as the Web report from a saved approval',
+      async () => {
+        const directory = await approvedFormalization(roots);
+        const output = path.join(path.dirname(directory), 'native.html');
+        const evidence = readFormalizationArtifact(path.join(directory, 'artifact'));
+        const { staticReportHtml } =
+          await vi.importActual<typeof import('../apps/web/staticReport')>('../apps/web/staticReport');
+        const expected = staticReportHtml(root, { page: 'formalization', data: formalizationReport(evidence) });
+        const result = spawnSync(
+          process.env.THEOREMOS_TEST_BINARY!,
+          ['formalize', '--phase', 'report', '--directory', directory, '--output', output],
+          {
+            encoding: 'utf8',
+            env: { ...process.env, PATH: '' },
+          },
+        );
+        expect(result.status, result.stderr).toBe(0);
+        const actual = fs.readFileSync(output, 'utf8');
+        const payload = (html: string) =>
+          JSON.parse(/<script type="application\/json" id="report-data">([^<]+)<\/script>/u.exec(html)![1]!);
+        expect(payload(actual)).toEqual(payload(expected));
+        expect(mathDigest(actual)).toBe(mathDigest(expected));
+        expect(JSON.parse(result.stdout).bytes).toBe(Buffer.byteLength(expected));
+      },
+    );
 
   it('writes the offline comparison page of an approved run without a model', async () => {
     const run = await approvedFormalization(roots),
