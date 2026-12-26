@@ -7,7 +7,7 @@
     {
       "id": "theoremos",
       "name": "TheoremOS + GPT-5.6",
-      "source_url": "https://github.com/LikC1606/theorem-os/tree/main/examples/imo2026/results/20261024",
+      "source_url": "https://github.com/HuggingMath/theorem-os-harness/tree/main/examples/imo2026/results/20261024",
       "cells": [
         "✓ 17.68",
         "✓ 72.26",

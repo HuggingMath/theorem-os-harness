@@ -9,8 +9,8 @@
   </p>
   <p>
     <a href="#overview-film">1-Min Demo</a> ·
-    <a href="https://theoremos.top/en/archive.html">Browse Proof Archive</a> ·
-    <a href="https://app.theoremos.top/">Cloud Workbench</a> ·
+    <a href="https://theoremos.huggingmath.com/en/archive.html">Browse Proof Archive</a> ·
+    <a href="https://app.huggingmath.com/">Cloud Workbench</a> ·
     <a href="#quick-start">Quick start</a> ·
     <a href="#runtime">Proof loop</a> ·
     <a href="#lean-task">Your own task</a> ·
@@ -25,7 +25,7 @@
     <a href="./LICENSE"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-c95633?style=flat&amp;labelColor=292524"></a>
   </p>
   <br>
-  <a href="https://app.theoremos.top/">
+  <a href="https://app.huggingmath.com/">
     <img src="./docs/assets/workbench-desktop-en.png" alt="TheoremOS workbench with natural language, TeX, and Lean problem input, research mode selection, and budget controls" width="100%">
   </a>
 </div>
