@@ -299,6 +299,13 @@ const formalizationSchema = z
     requestId: inputSchema.shape.requestId,
     communitySource: huggingMathProblemSourceSchema.optional(),
     fixedDraft: webFixedDraftSchema.optional(),
+    revision: z
+      .object({
+        baseId: z.string().uuid(),
+        targets: z.array(z.string().min(1)).min(1).max(256),
+      })
+      .strict()
+      .optional(),
     original: z
       .string()
       .min(1)

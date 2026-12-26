@@ -179,6 +179,19 @@ export function formalizationTargets(source: string): { name: string; declaratio
   }));
 }
 
+/** UTF-16 offsets into the submitted file, including its original comments and line endings. */
+export function formalizationHeaderRanges(source: string) {
+  const { statement, targets, theoremRegions } = inspectFormalizationSource(source);
+  return theoremRegions.map((region, index) => {
+    const { startOffset: start, bodyOffset } = region;
+    const target = targets[index]!;
+    if (target.startOffset !== start || statement.slice(bodyOffset - 2, bodyOffset) !== ':=')
+      throw new Error('formalization_unsupported_declaration');
+    const end = start + statement.slice(start, bodyOffset - 2).trimEnd().length;
+    return { name: target.qualifiedName, start, end };
+  });
+}
+
 /** Check statement-only theorem bodies without changing submitted source bytes. */
 export function hasErasedFormalizationProofs(source: string): boolean {
   const inspected = inspectFormalizationSource(source);

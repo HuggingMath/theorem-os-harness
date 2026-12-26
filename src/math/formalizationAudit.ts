@@ -136,11 +136,23 @@ export const formalizationAuditOutputSchema = {
   },
 };
 
+const draftIssues = formalizationAuditOutputSchema.properties.issues;
 export const fixedDraftAuditOutputSchema = {
   ...formalizationAuditOutputSchema,
   required: [...formalizationAuditOutputSchema.required, 'questions'],
   properties: {
     ...formalizationAuditOutputSchema.properties,
+    issues: {
+      ...draftIssues,
+      items: {
+        ...draftIssues.items,
+        required: [...draftIssues.items.required, 'replacement'],
+        properties: {
+          ...draftIssues.items.properties,
+          replacement: { anyOf: [jsonText, { type: 'null' }] },
+        },
+      },
+    },
     questions: { type: 'array', maxItems: 256, items: jsonText },
   },
 };

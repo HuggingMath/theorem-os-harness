@@ -45,7 +45,17 @@ export const formalizationAuditReviewSchema = z
   .strict();
 export type FormalizationAuditReview = z.infer<typeof formalizationAuditReviewSchema>;
 export const fixedDraftReviewSchema = formalizationAuditReviewSchema
-  .extend({ questions: z.array(text).max(256) })
+  .extend({
+    questions: z.array(text).max(256),
+    // Older reviews have no suggested edit. Suggestions are never part of the checked source.
+    issues: z
+      .array(
+        formalizationAuditReviewSchema.shape.issues.element.extend({
+          replacement: text.nullable().optional(),
+        }),
+      )
+      .max(256),
+  })
   .refine(review => (review.verdict === 'approved' ? review.questions.length === 0 : review.questions.length > 0));
 export type FixedDraftReview = z.infer<typeof fixedDraftReviewSchema>;
 export const formalizationAuditResultSchema = z

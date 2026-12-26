@@ -121,7 +121,9 @@ export function statementRisks(source: string): StatementRisk[] {
   );
 }
 
-export type SanityProbe = Omit<StatementSanity['refutations'][number], 'axioms'>;
+export type SanityProbe = Omit<StatementSanity['refutations'][number], 'axioms'> & {
+  kind?: 'zero_error_converse' | 'unit_subdivision';
+};
 
 // At the jump the derivative is zero by Lean's totalization convention.
 const jumpProof = `by
@@ -147,6 +149,21 @@ const jumpProof = `by
       rw [e.deriv_eq, deriv_const]
   have bad := claim jump zeroDeriv
   norm_num [jump] at bad`;
+
+// The zero function attains zero error at any step. Test the converse of a sufficient step bound.
+const zeroErrorProof = `by
+  intro claim
+  have h := claim 0 1 1 (1 / 48) (by norm_num) (by norm_num) (by norm_num)
+    1 le_rfl (fun _ => 0) contDiffOn_const (by intro x _; simp)
+  have bound := h.2.mpr (by norm_num [trapezoidal_error])
+  have squared := (Real.le_sqrt (by norm_num) (by norm_num)).mp bound
+  norm_num at squared`;
+
+// With a misplaced subdivision count the endpoints can coincide even for a positive count.
+const unitSubdivisionProof = `by
+  intro claim
+  have bad := (claim 1 le_rfl 1 (by norm_num)).1
+  norm_num [trapezoidal_error, trapezoidal_integral] at bad`;
 
 /** Round-robin across targets. Every probe must close the negation of the full elaborated type. */
 export function sanityProbes(
@@ -213,6 +230,25 @@ export function sanityProbes(
       : ['', '0', '1', '2', '(-1)', '[]', 'false', 'true'];
   const simplify = environment === 'mathlib' ? 'norm_num at bad' : 'simp at bad';
   for (const { header, ...location } of targets) {
+    if (environment === 'mathlib' && header.includes('trapezoidal_error')) {
+      if (header.includes('↔') && header.includes('ContDiffOn')) {
+        probes.push({
+          ...location,
+          proof: zeroErrorProof,
+          kind: 'zero_error_converse',
+          witness: 'a = 0, b = M = N = 1, ε = 1/48, f ≡ 0',
+          opens: [],
+        });
+      } else if (header.includes('^ 2')) {
+        probes.push({
+          ...location,
+          proof: unitSubdivisionProof,
+          kind: 'unit_subdivision',
+          witness: 'N = 1, ε = 1',
+          opens: [],
+        });
+      }
+    }
     if (environment === 'mathlib' && /\bderiv\b/u.test(header) && /ℝ\s*→\s*ℝ/u.test(header)) {
       probes.push({
         ...location,

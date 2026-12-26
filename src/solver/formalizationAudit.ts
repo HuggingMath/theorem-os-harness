@@ -272,6 +272,7 @@ export async function runFormalizationAudit(
         '',
         'Compare the fixed statement as submitted. Check boundary cases and the direction of each implication. Under definitions check argument order and roles even when all terms type-check.',
         'In each explanation describe the mathematical impact of the quoted difference. Prefer quotes from the submitted statement over expanded types.',
+        'For each fixed-draft issue also return replacement. When the original unambiguously determines a local correction, quote a unique contiguous leanFragment within one theorem or lemma header in INPUT.source and suggest its exact Lean replacement. Keep the declaration name, use disjoint fragments, and exclude the proof delimiter, proofs, commands and comments. Return null for ambiguous changes or expanded types. This is a suggestion for the author only. Do not edit the file.',
         'Also return questions: an empty array for approved, otherwise one or more specific questions for the author about the discrepancy or the missing information. Write the summary, explanations and questions in the language of the original.',
       ].join('\n')
     : '';
