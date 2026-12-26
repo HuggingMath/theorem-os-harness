@@ -40,10 +40,9 @@ Third-party components:
   third_party/autoform-bot-LICENSE.txt.
 
   Dependencies, bundled fonts (Inter, Lora, Noto Serif SC, Noto Sans SC,
-  JetBrains Mono, Hanken Grotesk, Fira Code, Geist, Instrument Serif),
-  icons (Lucide) and other
-  files with their own license notices remain under their respective
-  terms. Frontend assets and notices ship with the TheoremOS product
+  JetBrains Mono, Fira Code, Geist), icons (Lucide) and other files
+  with their own license notices remain under their respective terms.
+  Frontend assets and notices ship with the TheoremOS product
   repository (frontend/docs/assets), and packages include their licenses.
 
   The 44 specified upstream Lean modules and their listed adaptations
