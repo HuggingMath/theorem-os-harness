@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { LOCAL_EXAMPLE_TOOLCHAIN } from '../../src/math/localExample';
 import { bootstrapLeanTask } from '../../src/math/leanTask';
 import { failedCandidate, repairedCandidate, replayStatement, replayTask } from './proofReplay';
 import { readMathBuildManifest } from '../../src/math/mathBuildManifest';
@@ -126,7 +127,7 @@ export async function runExample(argsFromCli: string[]): Promise<number> {
   });
   if (values.help) {
     console.log(
-      `Usage: theorem-os example prepare|check|solve|resume|replay --dir DIR [--model MODEL] [--effort LEVEL] [--codex FILE]\nprepare: prepare a Lean standard-library problem and freeze the build and configuration. Set --max-turns N and --max-total-tokens N here (0 or omitted: unlimited); --no-explanations skips model calls for explanations after acceptance.\ncheck: run the startup preflight without a model.\nsolve / resume: use the saved model and limits with one agent; a turn already in progress may exceed the token allowance.\nreplay: prepare a NEW directory and check two preset candidates with real Lean; no model or provider connection.\nUse the pinned historical revision to prepare cooperative or custom-component examples.\nInstall leanprover/lean4:v4.36.0 first. Keep the same build and environment when resuming.`,
+      `Usage: theorem-os example prepare|check|solve|resume|replay --dir DIR [--model MODEL] [--effort LEVEL] [--codex FILE]\nprepare: prepare a Lean standard-library problem and freeze the build and configuration. Set --max-turns N and --max-total-tokens N here (0 or omitted: unlimited); --no-explanations skips model calls for explanations after acceptance.\ncheck: run the startup preflight without a model.\nsolve / resume: use the saved model and limits with one agent; a turn already in progress may exceed the token allowance.\nreplay: prepare a NEW directory and check two preset candidates with real Lean; no model or provider connection.\nUse the pinned historical revision to prepare cooperative or custom-component examples.\nInstall ${LOCAL_EXAMPLE_TOOLCHAIN} first. Keep the same build and environment when resuming.`,
     );
     return 0;
   }

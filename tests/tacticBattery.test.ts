@@ -62,6 +62,7 @@ describe('tactic battery placement', () => {
   });
 
   it.each([
+    ['leanprover/lean4:v4.37.1', true],
     ['leanprover/lean4:v4.36.0', true],
     ['leanprover/lean4:v4.36.0-rc1', true],
     ['leanprover/lean4:v4.36.1', true],
@@ -76,7 +77,9 @@ describe('tactic battery placement', () => {
     try {
       if (toolchain) fs.writeFileSync(path.join(root, 'lean-toolchain'), `${toolchain}\n`);
       expect(toolchainHasGrind(root)).toBe(expected);
-      expect(projectTacticSupport(root).inductionWithLocals).toBe(toolchain === 'leanprover/lean4:v4.36.0');
+      expect(projectTacticSupport(root).inductionWithLocals).toBe(
+        toolchain === 'leanprover/lean4:v4.36.0' || toolchain === 'leanprover/lean4:v4.37.1',
+      );
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

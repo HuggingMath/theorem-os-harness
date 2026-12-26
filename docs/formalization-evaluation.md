@@ -196,7 +196,7 @@ Both review protocols leave `compileStatus` at `unknown` for the submitted sourc
 {
   "method": "host-lean",
   "sourceSha256": "<sha256 of header plus candidate>",
-  "toolchain": "leanprover/lean4:v4.36.0",
+  "toolchain": "leanprover/lean4:v4.37.1",
   "exitCode": 0,
   "timedOut": false,
   "logSha256": "<sha256 of the saved compiler log>"

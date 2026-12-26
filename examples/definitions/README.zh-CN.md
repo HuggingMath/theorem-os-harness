@@ -4,7 +4,7 @@
 
 ## 用 Lean 检查并回放讲解
 
-从仓库根目录执行。请先按[快速开始](../../README.zh-CN.md#快速开始)安装依赖和 Lean 4.36.0。`calibrate.ts` 核对 [Transfer.lean](Transfer.lean) 的摘要，用本地 Lean 检查像上的分解定理和上面两个例子。讲解、复述和审阅使用预录数据。
+从仓库根目录执行。请先按[快速开始](../../README.zh-CN.md#快速开始)安装依赖和 Lean 4.37.1。`calibrate.ts` 核对 [Transfer.lean](Transfer.lean) 的摘要，用本地 Lean 检查像上的分解定理和上面两个例子。讲解、复述和审阅使用预录数据。
 
 ```bash
 bun examples/definitions/calibrate.ts

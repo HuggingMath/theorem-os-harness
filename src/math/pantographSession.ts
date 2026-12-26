@@ -34,6 +34,7 @@ const manifestSchema = z
       'leanprover/lean4:v4.33.1',
       'leanprover/lean4:v4.34.1',
       'leanprover/lean4:v4.36.0',
+      'leanprover/lean4:v4.37.1',
     ]),
     executable: relative,
     libraryDirectories: z.array(relative).max(16),

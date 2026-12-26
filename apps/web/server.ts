@@ -595,8 +595,9 @@ export function createWebService(
     return [...providers, ...storage.providerUrls(`account:${session.account.id}`).map(personalProvider)];
   };
   // With login enabled, records belong to the account; otherwise to the anonymous browser session.
-  // Provider IDs, never keys, that the server can fill in for this session's admin account.
+  // Only provider IDs are visible to the browser.
   const serverKeysFor = (session: Pick<Session, 'account'>) => {
+    if (config.localGatewayKey) return [SUB2API_PROVIDER.id];
     const ids =
       config.adminKeys && session.account && auth?.isAdmin(accountLogin(session.account))
         ? Object.keys(config.adminKeys).filter(
@@ -612,10 +613,12 @@ export function createWebService(
   const vault = auth && config.keySecret ? new WebKeyVault(config.keySecret, storage) : undefined;
   const savedKeysFor = (session: Session) =>
     vault && session.account ? vault.list(session.account.id, providersFor(session)) : [];
-  // What an empty key field stands for: the account's saved key, then the server's key for admins.
+  // An empty field selects the saved account key first, then the authorized server key.
   const heldKey = (session: Session, provider: WebProvider) =>
     (vault && session.account ? vault.get(session.account.id, provider.id, provider.baseUrl) : undefined) ??
-    (serverKeysFor(session)?.includes(provider.id) ? config.adminKeys![provider.id] : undefined);
+    (serverKeysFor(session)?.includes(provider.id)
+      ? (config.localGatewayKey ?? config.adminKeys?.[provider.id])
+      : undefined);
   const ownerOf = (session: Session) => (auth ? session.account && `account:${session.account.id}` : session.id);
   /** Original theorems of the proof, each with an upper bound on the declarations its explanation covers (all of them). */
   const explanationTargets = (run: WebRun) => {
@@ -1452,6 +1455,7 @@ export function createWebService(
               .update(ownerOf(session) || session.id)
               .digest('hex'),
             csrfToken: session.csrf,
+            ...(config.localGatewayKey ? { localGateway: SUB2API_PROVIDER.id } : {}),
             auth: auth ? 'email' : 'none',
             ...(operations.maintenance ? { maintenance: true } : {}),
             ...(auth?.termsVersion ? { termsVersion: auth.termsVersion } : {}),

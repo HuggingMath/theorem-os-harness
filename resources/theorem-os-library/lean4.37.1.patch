@@ -1,0 +1,245 @@
+--- a/Submission/Library/TheoremOS/Analysis/LittlewoodPolynomial.lean
++++ b/Submission/Library/TheoremOS/Analysis/LittlewoodPolynomial.lean
+@@ -59,20 +59,20 @@
+ 
+ /-- The integral of a character: `∫ e_n = 1` if `n = 0` and `0` otherwise. -/
+ theorem integral_fourier_haarAddCircle [Fact (0 < T)] (n : ℤ) :
+-    ∫ t, fourier n t ∂(haarAddCircle (T := T)) = if n = 0 then 1 else 0 := by
+-  have h := congrFun (fourierCoeff_fourier (T := T) n) 0
+-  simp only [fourierCoeff, neg_zero, fourier_zero, one_smul] at h
++    ∫ t, AddCircle.fourier n t ∂(haarAddCircle (T := T)) = if n = 0 then 1 else 0 := by
++  have h := congrFun (AddCircle.fourierCoeff_fourier (T := T) n) 0
++  simp only [AddCircle.fourierCoeff, neg_zero, AddCircle.fourier_zero, one_smul] at h
+   rw [h, Pi.single_apply]
+   exact if_congr eq_comm rfl rfl
+ 
+-theorem norm_fourier_apply (n : ℤ) (t : AddCircle T) : ‖fourier n t‖ = 1 := by
+-  simp only [fourier_apply, Circle.norm_coe]
++theorem norm_fourier_apply (n : ℤ) (t : AddCircle T) : ‖AddCircle.fourier n t‖ = 1 := by
++  simp only [AddCircle.fourier_apply, Circle.norm_coe]
+ 
+ /-- Every point of the unit circle is `e_1 t` for some `t`. -/
+-theorem exists_fourier_one_eq [hT : Fact (0 < T)] {z : ℂ} (hz : ‖z‖ = 1) : ∃ t : AddCircle T, fourier 1 t = z := by
++theorem exists_fourier_one_eq [hT : Fact (0 < T)] {z : ℂ} (hz : ‖z‖ = 1) : ∃ t : AddCircle T, AddCircle.fourier 1 t = z := by
+   have hT0 : T ≠ 0 := hT.out.ne'
+   refine ⟨((T / (2 * Real.pi) * Complex.arg z : ℝ) : AddCircle T), ?_⟩
+-  rw [fourier_one, toCircle_apply_mk,
++  rw [AddCircle.fourier_one, toCircle_apply_mk,
+     show 2 * Real.pi / T * (T / (2 * Real.pi) * Complex.arg z) = Complex.arg z by
+       field_simp, Circle.coe_exp]
+   have := Complex.norm_mul_exp_arg_mul_I z
+@@ -81,15 +81,15 @@
+ 
+ /-- Statements over the unit circle `‖z‖ = 1` are statements over `t ↦ e_1 t`. -/
+ theorem forall_norm_eq_one_iff [Fact (0 < T)] (P : ℂ → Prop) :
+-    (∀ z : ℂ, ‖z‖ = 1 → P z) ↔ ∀ t : AddCircle T, P (fourier 1 t) := by
++    (∀ z : ℂ, ‖z‖ = 1 → P z) ↔ ∀ t : AddCircle T, P (AddCircle.fourier 1 t) := by
+   refine ⟨fun h t => h _ (norm_fourier_apply 1 t), fun h z hz => ?_⟩
+   obtain ⟨t, rfl⟩ := exists_fourier_one_eq (T := T) hz
+   exact h t
+ 
+-theorem fourier_one_pow (k : ℕ) (t : AddCircle T) : fourier 1 t ^ k = fourier (k : ℤ) t := by
++theorem fourier_one_pow (k : ℕ) (t : AddCircle T) : AddCircle.fourier 1 t ^ k = AddCircle.fourier (k : ℤ) t := by
+   induction k with
+   | zero => simp
+-  | succ k ih => rw [pow_succ, ih, ← fourier_add]; push_cast; rfl
++  | succ k ih => rw [pow_succ, ih, ← AddCircle.fourier_add]; push_cast; rfl
+ 
+ /-- A continuous real function on the circle reaches its mean from above somewhere. -/
+ theorem exists_integral_le_apply [Fact (0 < T)] {g : AddCircle T → ℝ} (hg : Continuous g) :
+@@ -119,7 +119,7 @@
+ 
+ /-- The trigonometric polynomial `t ↦ ∑_{k ∈ s} c k e_k(t)`. -/
+ def trigPoly (s : Finset ℤ) (c : ℤ → ℂ) (t : AddCircle T) : ℂ :=
+-  ∑ k ∈ s, c k * fourier k t
++  ∑ k ∈ s, c k * AddCircle.fourier k t
+ 
+ theorem continuous_trigPoly (s : Finset ℤ) (c : ℤ → ℂ) : Continuous (trigPoly (T := T) s c) := by
+   unfold trigPoly
+@@ -127,8 +127,8 @@
+ 
+ /-- The mean of a trigonometric polynomial is its constant coefficient. -/
+ theorem integrable_trigPoly_term [Fact (0 < T)] (a : ℂ) (k : ℤ) :
+-    Integrable (fun t : AddCircle T => a * fourier k t) haarAddCircle :=
+-  integrable_haarAddCircle_of_continuous (continuous_const.mul (fourier k).continuous)
++    Integrable (fun t : AddCircle T => a * AddCircle.fourier k t) haarAddCircle :=
++  integrable_haarAddCircle_of_continuous (continuous_const.mul (AddCircle.fourier k).continuous)
+ 
+ theorem integral_trigPoly [Fact (0 < T)] (s : Finset ℤ) (c : ℤ → ℂ) :
+     ∫ t, trigPoly s c t ∂(haarAddCircle (T := T)) = if 0 ∈ s then c 0 else 0 := by
+@@ -141,14 +141,14 @@
+ theorem integral_norm_sq_trigPoly [Fact (0 < T)] (s : Finset ℤ) (c : ℤ → ℂ) :
+     ∫ t, ‖trigPoly s c t‖ ^ 2 ∂(haarAddCircle (T := T)) = ∑ k ∈ s, ‖c k‖ ^ 2 := by
+   have hpt : ∀ t : AddCircle T, ((‖trigPoly s c t‖ ^ 2 : ℝ) : ℂ) =
+-      ∑ j ∈ s, ∑ l ∈ s, c j * conj (c l) * fourier (j - l) t := by
++      ∑ j ∈ s, ∑ l ∈ s, c j * conj (c l) * AddCircle.fourier (j - l) t := by
+     intro t
+     push_cast
+     rw [← Complex.mul_conj', trigPoly, map_sum, Finset.sum_mul_sum]
+     refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun l _ => ?_
+-    rw [map_mul, ← fourier_neg, sub_eq_add_neg, fourier_add]
++    rw [map_mul, ← AddCircle.fourier_neg, sub_eq_add_neg, AddCircle.fourier_add]
+     ring
+-  have hint : ∀ j l : ℤ, Integrable (fun t : AddCircle T => c j * conj (c l) * fourier (j - l) t)
++  have hint : ∀ j l : ℤ, Integrable (fun t : AddCircle T => c j * conj (c l) * AddCircle.fourier (j - l) t)
+       haarAddCircle := fun j l => integrable_trigPoly_term _ _
+   have key : ((∫ t, ‖trigPoly s c t‖ ^ 2 ∂(haarAddCircle (T := T)) : ℝ) : ℂ) =
+       ((∑ k ∈ s, ‖c k‖ ^ 2 : ℝ) : ℂ) := by
+@@ -164,7 +164,7 @@
+ 
+ theorem trigPoly_eq_add_erase {s : Finset ℤ} (hs : 0 ∈ s) (c : ℤ → ℂ) (t : AddCircle T) :
+     trigPoly s c t = c 0 + trigPoly (s.erase 0) c t := by
+-  rw [trigPoly, trigPoly, ← Finset.add_sum_erase s _ hs, fourier_zero, mul_one]
++  rw [trigPoly, trigPoly, ← Finset.add_sum_erase s _ hs, AddCircle.fourier_zero, mul_one]
+ 
+ theorem trigPoly_div (s : Finset ℤ) (c : ℤ → ℂ) (r : ℂ) (t : AddCircle T) :
+     trigPoly s (fun k => c k / r) t = trigPoly s c t / r := by
+@@ -347,27 +347,27 @@
+     _ = N := by simp
+ 
+ theorem littlewoodPoly_fourier_one (a : Fin N → ℝ) (t : AddCircle T) :
+-    littlewoodPoly a (fourier 1 t) = ∑ k : Fin N, (a k : ℂ) * fourier (k : ℤ) t := by
++    littlewoodPoly a (AddCircle.fourier 1 t) = ∑ k : Fin N, (a k : ℂ) * AddCircle.fourier (k : ℤ) t := by
+   simp_rw [littlewoodPoly, fourier_one_pow]
+ 
+ /-- On the circle, `|P|^2 = ∑_{|k| < N} c_{|k|} e_k`. -/
+ theorem norm_sq_littlewoodPoly_fourier (a : Fin N → ℝ) (t : AddCircle T) :
+-    ((‖littlewoodPoly a (fourier 1 t)‖ ^ 2 : ℝ) : ℂ) =
++    ((‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 2 : ℝ) : ℂ) =
+       trigPoly (Ioo (-(N : ℤ)) N) (fun k => ((aperiodicCorr a k.natAbs : ℝ) : ℂ)) t := by
+   have hc : ∀ k, aperiodicCorr (fun j => (a j : ℂ)) k = ((aperiodicCorr a k : ℝ) : ℂ) := fun k => by
+     simpa using aperiodicCorr_map Complex.ofRealHom a k
+   push_cast
+   rw [← Complex.mul_conj', littlewoodPoly_fourier_one, map_sum, Finset.sum_mul_sum, trigPoly]
+   simp_rw [← hc]
+-  rw [← sum_sum_mul_eq_sum_aperiodicCorr (fun j => (a j : ℂ)) (fun k => fourier k t)]
++  rw [← sum_sum_mul_eq_sum_aperiodicCorr (fun j => (a j : ℂ)) (fun k => AddCircle.fourier k t)]
+   refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun l _ => ?_
+-  rw [map_mul, Complex.conj_ofReal, ← fourier_neg, sub_eq_add_neg, fourier_add]
++  rw [map_mul, Complex.conj_ofReal, ← AddCircle.fourier_neg, sub_eq_add_neg, AddCircle.fourier_add]
+   ring
+ 
+ /-- `∫ |P|^2 = ∑ a_k^2`. -/
+ theorem integral_norm_sq_littlewoodPoly [Fact (0 < T)] (a : Fin N → ℝ) :
+-    ∫ t, ‖littlewoodPoly a (fourier 1 t)‖ ^ 2 ∂(haarAddCircle (T := T)) = ∑ k, a k ^ 2 := by
+-  have key : ((∫ t, ‖littlewoodPoly a (fourier 1 t)‖ ^ 2 ∂(haarAddCircle (T := T)) : ℝ) : ℂ) =
++    ∫ t, ‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 2 ∂(haarAddCircle (T := T)) = ∑ k, a k ^ 2 := by
++  have key : ((∫ t, ‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 2 ∂(haarAddCircle (T := T)) : ℝ) : ℂ) =
+       ((∑ k, a k ^ 2 : ℝ) : ℂ) := by
+     rw [← integral_complex_ofReal]
+     simp_rw [norm_sq_littlewoodPoly_fourier]
+@@ -381,11 +381,11 @@
+ 
+ /-- The `L^4` identity `∫ |P|^4 = c_0^2 + 2 ∑_{k=1}^{N-1} c_k^2`. -/
+ theorem integral_norm_pow_four_littlewoodPoly [Fact (0 < T)] (a : Fin N → ℝ) :
+-    ∫ t, ‖littlewoodPoly a (fourier 1 t)‖ ^ 4 ∂(haarAddCircle (T := T)) =
++    ∫ t, ‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 4 ∂(haarAddCircle (T := T)) =
+       aperiodicCorr a 0 ^ 2 + 2 * ∑ k ∈ Ico 1 N, aperiodicCorr a k ^ 2 := by
+   rcases Nat.eq_zero_or_pos N with rfl | hN
+   · simp [littlewoodPoly, aperiodicCorr]
+-  have hpt : ∀ t : AddCircle T, ‖littlewoodPoly a (fourier 1 t)‖ ^ 4 =
++  have hpt : ∀ t : AddCircle T, ‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 4 =
+       ‖trigPoly (Ioo (-(N : ℤ)) N) (fun k => ((aperiodicCorr a k.natAbs : ℝ) : ℂ)) t‖ ^ 2 := by
+     intro t
+     rw [← norm_sq_littlewoodPoly_fourier, Complex.norm_real, Real.norm_eq_abs, sq_abs]
+@@ -415,27 +415,27 @@
+   inv_div _ _
+ 
+ theorem IsSigning.integral_norm_pow_four [Fact (0 < T)] {a : Fin N → ℝ} (ha : IsSigning a) :
+-    ∫ t, ‖littlewoodPoly a (fourier 1 t)‖ ^ 4 ∂(haarAddCircle (T := T)) =
++    ∫ t, ‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 4 ∂(haarAddCircle (T := T)) =
+       N ^ 2 + 2 * offPeakEnergy a := by
+   rw [integral_norm_pow_four_littlewoodPoly, ha.aperiodicCorr_zero, offPeakEnergy]
+ 
+ theorem continuous_norm_littlewoodPoly_fourier (a : Fin N → ℝ) :
+-    Continuous fun t : AddCircle T => ‖littlewoodPoly a (fourier 1 t)‖ :=
+-  ((continuous_littlewoodPoly a).comp (fourier 1).continuous).norm
++    Continuous fun t : AddCircle T => ‖littlewoodPoly a (AddCircle.fourier 1 t)‖ :=
++  ((continuous_littlewoodPoly a).comp (AddCircle.fourier 1).continuous).norm
+ 
+ /-- The variance of `|P|^2 / N` is the inverse merit factor. -/
+ theorem IsSigning.integral_norm_sq_div_sub_one_sq [Fact (0 < T)] {a : Fin N → ℝ}
+     (ha : IsSigning a) (hN : 0 < N) :
+-    ∫ t, (‖littlewoodPoly a (fourier 1 t)‖ ^ 2 / N - 1) ^ 2 ∂(haarAddCircle (T := T)) =
++    ∫ t, (‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 2 / N - 1) ^ 2 ∂(haarAddCircle (T := T)) =
+       2 * offPeakEnergy a / N ^ 2 := by
+   have hN' : (N : ℝ) ≠ 0 := by positivity
+   have hc := continuous_norm_littlewoodPoly_fourier (T := T) a
+   have h4 := ha.integral_norm_pow_four (T := T)
+   have h2 := integral_norm_sq_littlewoodPoly (T := T) a
+   rw [ha.sum_sq] at h2
+-  have hpt : ∀ t : AddCircle T, (‖littlewoodPoly a (fourier 1 t)‖ ^ 2 / N - 1) ^ 2 =
+-      1 / N ^ 2 * ‖littlewoodPoly a (fourier 1 t)‖ ^ 4 -
+-        2 / N * ‖littlewoodPoly a (fourier 1 t)‖ ^ 2 + 1 := fun t => by
++  have hpt : ∀ t : AddCircle T, (‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 2 / N - 1) ^ 2 =
++      1 / N ^ 2 * ‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 4 -
++        2 / N * ‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 2 + 1 := fun t => by
+     field_simp
+     ring
+   simp_rw [hpt]
+@@ -455,14 +455,14 @@
+ /-- The `L^2` distance of `|P| / √N` from `1` is at most the inverse merit factor. -/
+ theorem IsSigning.integral_norm_div_sqrt_sub_one_sq_le [Fact (0 < T)] {a : Fin N → ℝ}
+     (ha : IsSigning a) (hN : 0 < N) :
+-    ∫ t, (‖littlewoodPoly a (fourier 1 t)‖ / √N - 1) ^ 2 ∂(haarAddCircle (T := T)) ≤
++    ∫ t, (‖littlewoodPoly a (AddCircle.fourier 1 t)‖ / √N - 1) ^ 2 ∂(haarAddCircle (T := T)) ≤
+       2 * offPeakEnergy a / N ^ 2 := by
+   have hc := continuous_norm_littlewoodPoly_fourier (T := T) a
+   rw [← ha.integral_norm_sq_div_sub_one_sq (T := T) hN]
+   refine integral_mono (integrable_haarAddCircle_of_continuous (by fun_prop))
+     (integrable_haarAddCircle_of_continuous (by fun_prop)) fun t => ?_
+   have := sub_one_sq_le_sq_sub_one_sq
+-    (div_nonneg (norm_nonneg (littlewoodPoly a (fourier 1 t))) (Real.sqrt_nonneg N))
++    (div_nonneg (norm_nonneg (littlewoodPoly a (AddCircle.fourier 1 t))) (Real.sqrt_nonneg N))
+   rwa [div_pow, Real.sq_sqrt (Nat.cast_nonneg N)] at this
+ 
+ /-- Lyapunov's inequality on a probability space: `∫ f^p ≤ (∫ f^q)^(p/q)` for `0 < p ≤ q`. -/
+@@ -485,18 +485,18 @@
+ /-- `L^p` flatness for `0 < p ≤ 2` from the merit factor. -/
+ theorem IsSigning.integral_abs_norm_div_sqrt_sub_one_rpow_le [Fact (0 < T)] {a : Fin N → ℝ}
+     (ha : IsSigning a) (hN : 0 < N) {p : ℝ} (hp : 0 < p) (hp2 : p ≤ 2) :
+-    ∫ t, |‖littlewoodPoly a (fourier 1 t)‖ / √N - 1| ^ p ∂(haarAddCircle (T := T)) ≤
++    ∫ t, |‖littlewoodPoly a (AddCircle.fourier 1 t)‖ / √N - 1| ^ p ∂(haarAddCircle (T := T)) ≤
+       (2 * offPeakEnergy a / N ^ 2) ^ (p / 2) := by
+   have hc := continuous_norm_littlewoodPoly_fourier (T := T) a
+-  have hg : Continuous fun t : AddCircle T => |‖littlewoodPoly a (fourier 1 t)‖ / √N - 1| := by
++  have hg : Continuous fun t : AddCircle T => |‖littlewoodPoly a (AddCircle.fourier 1 t)‖ / √N - 1| := by
+     fun_prop
+   have hL := integral_rpow_le_integral_rpow_rpow (μ := haarAddCircle (T := T))
+-    (f := fun t => |‖littlewoodPoly a (fourier 1 t)‖ / √N - 1|) (fun t => abs_nonneg _) hp hp2
++    (f := fun t => |‖littlewoodPoly a (AddCircle.fourier 1 t)‖ / √N - 1|) (fun t => abs_nonneg _) hp hp2
+     (integrable_haarAddCircle_of_continuous (hg.rpow_const fun _ => Or.inr (by norm_num)))
+     (integrable_haarAddCircle_of_continuous (hg.rpow_const fun _ => Or.inr hp.le))
+   refine hL.trans (Real.rpow_le_rpow (integral_nonneg fun t => by positivity) ?_ (by positivity))
+-  calc ∫ t, |‖littlewoodPoly a (fourier 1 t)‖ / √N - 1| ^ (2 : ℝ) ∂(haarAddCircle (T := T)) =
+-        ∫ t, (‖littlewoodPoly a (fourier 1 t)‖ / √N - 1) ^ 2 ∂(haarAddCircle (T := T)) := by
++  calc ∫ t, |‖littlewoodPoly a (AddCircle.fourier 1 t)‖ / √N - 1| ^ (2 : ℝ) ∂(haarAddCircle (T := T)) =
++        ∫ t, (‖littlewoodPoly a (AddCircle.fourier 1 t)‖ / √N - 1) ^ 2 ∂(haarAddCircle (T := T)) := by
+         simp_rw [Real.rpow_two, sq_abs]
+     _ ≤ _ := ha.integral_norm_div_sqrt_sub_one_sq_le hN
+ 
+@@ -504,20 +504,20 @@
+ theorem IsSigning.exists_sqrt_le_norm {a : Fin N → ℝ} (ha : IsSigning a) :
+     ∃ z : ℂ, ‖z‖ = 1 ∧ √N ≤ ‖littlewoodPoly a z‖ := by
+   obtain ⟨t, ht⟩ := exists_integral_le_apply (T := 1)
+-    (g := fun t => ‖littlewoodPoly a (fourier 1 t)‖ ^ 2)
++    (g := fun t => ‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 2)
+     ((continuous_norm_littlewoodPoly_fourier (T := 1) a).pow 2)
+   rw [integral_norm_sq_littlewoodPoly, ha.sum_sq] at ht
+-  refine ⟨fourier 1 t, norm_fourier_apply 1 t, ?_⟩
++  refine ⟨AddCircle.fourier 1 t, norm_fourier_apply 1 t, ?_⟩
+   simpa [Real.sqrt_sq (norm_nonneg _)] using Real.sqrt_le_sqrt ht
+ 
+ /-- Some point of the unit circle has `‖P z‖ ≤ √N`. -/
+ theorem IsSigning.exists_norm_le_sqrt {a : Fin N → ℝ} (ha : IsSigning a) :
+     ∃ z : ℂ, ‖z‖ = 1 ∧ ‖littlewoodPoly a z‖ ≤ √N := by
+   obtain ⟨t, ht⟩ := exists_apply_le_integral (T := 1)
+-    (g := fun t => ‖littlewoodPoly a (fourier 1 t)‖ ^ 2)
++    (g := fun t => ‖littlewoodPoly a (AddCircle.fourier 1 t)‖ ^ 2)
+     ((continuous_norm_littlewoodPoly_fourier (T := 1) a).pow 2)
+   rw [integral_norm_sq_littlewoodPoly, ha.sum_sq] at ht
+-  refine ⟨fourier 1 t, norm_fourier_apply 1 t, ?_⟩
++  refine ⟨AddCircle.fourier 1 t, norm_fourier_apply 1 t, ?_⟩
+   simpa [Real.sqrt_sq (norm_nonneg _)] using Real.sqrt_le_sqrt ht
+ 
+ end MeritFactor

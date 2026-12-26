@@ -1,7 +1,9 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import { getLeanTaskEnvironment } from '../../src/math/leanTaskEnvironment';
+import { SUB2API_PROVIDER } from '../../src/runtime/sub2api';
 import {
   webLimits,
   type WebEnvironment,
@@ -56,6 +58,8 @@ export type WebConfig = {
   clientIpHeader?: string;
   /** Provider keys the server holds for admin accounts, by provider ID; never sent to a browser. */
   adminKeys?: Record<string, string>;
+  /** Explicitly enabled capability for the private gateway in a local, single-user workbench. */
+  localGatewayKey?: string;
   /** 32 bytes that seal the API keys accounts choose to save (THEOREMOS_WEB_KEY_SECRET, 64 hex digits); absent turns saving off. */
   keySecret?: Buffer;
 };
@@ -146,6 +150,25 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
   const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(publicUrl.hostname);
   const authMode = env.THEOREMOS_WEB_AUTH || (loopback ? 'none' : 'email');
   if (!['none', 'email'].includes(authMode)) throw new Error('THEOREMOS_WEB_AUTH must be none or email.');
+  const host = env.THEOREMOS_WEB_HOST || '127.0.0.1';
+  let localGatewayKey: string | undefined;
+  if (env.THEOREMOS_WEB_LOCAL_GATEWAY_KEY_FILE) {
+    const gateway = providers.find(provider => provider.id === SUB2API_PROVIDER.id);
+    // Only the Docker host alias and the default Linux bridge can receive this local credential.
+    const localEndpoints = ['http://host.docker.internal:8080/v1', 'http://172.17.0.1:8080/v1'];
+    if (
+      !loopback ||
+      !['127.0.0.1', '::1'].includes(host) ||
+      authMode !== 'none' ||
+      !gateway ||
+      !localEndpoints.includes(gateway.baseUrl)
+    )
+      throw new Error(
+        'THEOREMOS_WEB_LOCAL_GATEWAY_KEY_FILE requires a loopback workbench and a local sub2api gateway.',
+      );
+    localGatewayKey = fs.readFileSync(env.THEOREMOS_WEB_LOCAL_GATEWAY_KEY_FILE, 'utf8').trim();
+    if (!/^[\x21-\x7e]{8,4096}$/u.test(localGatewayKey)) throw new Error('Invalid local gateway key.');
+  }
   if (accountProviderUrls && authMode !== 'email')
     throw new Error('THEOREMOS_WEB_ACCOUNT_PROVIDER_URLS needs THEOREMOS_WEB_AUTH=email.');
   // An allowlist is the default: one address at a time is admitted until the operator opens signup.
@@ -270,7 +293,7 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
       }
     : undefined;
   return {
-    host: env.THEOREMOS_WEB_HOST || '127.0.0.1',
+    host,
     port,
     publicUrl: publicUrl.origin,
     staticRoot: path.resolve(env.THEOREMOS_WEB_STATIC_ROOT || 'out/web'),
@@ -301,6 +324,7 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     ...(quota ? { quota } : {}),
     ...(clientIpHeader ? { clientIpHeader } : {}),
     ...(adminKeys ? { adminKeys } : {}),
+    ...(localGatewayKey ? { localGatewayKey } : {}),
     ...(keySecretText ? { keySecret: Buffer.from(keySecretText, 'hex') } : {}),
   };
 }

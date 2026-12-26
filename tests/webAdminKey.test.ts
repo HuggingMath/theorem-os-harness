@@ -61,7 +61,7 @@ class RecordingRunner implements WebRunner {
 }
 type Client = { cookie: string; csrf: string };
 
-describe('submitting with the admin key', () => {
+describe('submitting with a server-held key', () => {
   let root: string, baseUrl: string, runner: RecordingRunner;
   let service: ReturnType<typeof createWebService>;
   let mail: { to: string; text: string }[];
@@ -78,8 +78,15 @@ describe('submitting with the admin key', () => {
     coordination: 'cooperative',
   });
 
-  beforeEach(async () => {
+  beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-web-admin-key-'));
+  });
+  async function startService(
+    settings: Record<string, string> = env({
+      THEOREMOS_WEB_ALLOWLIST: 'bob@example.org',
+      THEOREMOS_WEB_ADMIN_KEYS: JSON.stringify({ sub2api: heldKey }),
+    }),
+  ) {
     const reservation = net.createServer();
     await new Promise<void>(resolve => reservation.listen(0, '127.0.0.1', resolve));
     const port = (reservation.address() as net.AddressInfo).port;
@@ -87,11 +94,8 @@ describe('submitting with the admin key', () => {
     baseUrl = `http://127.0.0.1:${port}`;
     const config = {
       ...readWebConfig({
-        ...env({
-          THEOREMOS_WEB_ALLOWLIST: 'bob@example.org',
-          THEOREMOS_WEB_ADMIN_KEYS: JSON.stringify({ sub2api: heldKey }),
-          THEOREMOS_WEB_DATA_ROOT: path.join(root, 'data'),
-        }),
+        ...settings,
+        THEOREMOS_WEB_DATA_ROOT: path.join(root, 'data'),
         THEOREMOS_WEB_PORT: String(port),
         THEOREMOS_WEB_PUBLIC_URL: baseUrl,
       }),
@@ -106,7 +110,7 @@ describe('submitting with the admin key', () => {
       captchaAnswer: () => '12345',
     });
     await new Promise<void>(resolve => service.server.listen(port, '127.0.0.1', resolve));
-  });
+  }
   afterEach(async () => {
     await service?.close();
     fs.rmSync(root, { recursive: true, force: true });
@@ -150,7 +154,46 @@ describe('submitting with the admin key', () => {
       )
       .join('\n');
 
+  it('restricts the local gateway to a loopback workbench and the Docker host', () => {
+    const local = { THEOREMOS_WEB_LOCAL_GATEWAY_KEY_FILE: path.join(root, 'gateway-key') };
+    fs.writeFileSync(local.THEOREMOS_WEB_LOCAL_GATEWAY_KEY_FILE, heldKey);
+    const provider = (baseUrl: string) => ({
+      THEOREMOS_WEB_PROVIDERS: JSON.stringify([{ id: 'sub2api', name: 'Local', baseUrl }]),
+    });
+    expect(readWebConfig({ ...local, ...provider('http://172.17.0.1:8080/v1') }).localGatewayKey).toBe(heldKey);
+    for (const setting of [
+      { THEOREMOS_WEB_HOST: '0.0.0.0' },
+      { THEOREMOS_WEB_PUBLIC_URL: 'https://workbench.example.org', THEOREMOS_WEB_AUTH: 'none' },
+      { THEOREMOS_WEB_AUTH: 'email' },
+      provider('https://api.example.org/v1'),
+      provider('http://10.0.0.9:8080/v1'),
+      provider('http://host.docker.internal:8080/other'),
+    ]) {
+      expect(() => readWebConfig({ ...local, ...setting })).toThrow(/LOCAL_GATEWAY_KEY_FILE/u);
+    }
+  });
+
+  it('lets a local session use only the configured gateway without exposing its key', async () => {
+    const file = path.join(root, 'gateway-key');
+    fs.writeFileSync(file, heldKey + '\n');
+    await startService({ THEOREMOS_WEB_LOCAL_GATEWAY_KEY_FILE: file });
+    const first = await request('/api/session');
+    const session = (await first.json()) as WebSession;
+    const client = { cookie: first.headers.get('set-cookie')!.split(';')[0], csrf: session.csrfToken };
+    expect(session).toMatchObject({ auth: 'none', localGateway: 'sub2api' });
+    expect(session.account).toBeUndefined();
+    expect(JSON.stringify(session)).not.toContain(heldKey);
+    expect((await request('/api/runs', client, input('openai', ''))).status).toBe(400);
+    const created = await request('/api/runs', client, { ...input('sub2api', ''), model: 'deepseek-flash' });
+    expect(created.status).toBe(201);
+    expect(await created.text()).not.toContain(heldKey);
+    await settle();
+    expect(runner.keys).toEqual([heldKey]);
+    expect(stored()).not.toContain(heldKey);
+  });
+
   it('tells only the admin which providers the server holds a key for, never the key', async () => {
+    await startService();
     const admin = await login('admin@example.org'),
       bob = await login('bob@example.org');
     const adminSession = await (await request('/api/session', admin)).text();
@@ -170,6 +213,7 @@ describe('submitting with the admin key', () => {
   });
 
   it('fills in the held key for an admin who leaves the field empty, and keeps it out of every record', async () => {
+    await startService();
     const admin = await login('admin@example.org');
     const created = await request('/api/runs', admin, input('sub2api', ''));
     expect(created.status).toBe(201);
@@ -188,6 +232,7 @@ describe('submitting with the admin key', () => {
   });
 
   it('refuses an empty key from other accounts and for providers without a held key', async () => {
+    await startService();
     const admin = await login('admin@example.org'),
       bob = await login('bob@example.org');
     const refused = await request('/api/runs', bob, input('sub2api', ''));

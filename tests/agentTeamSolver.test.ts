@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildSync } from 'esbuild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { pinnedLeanRoot } from './helpers/lean';
 import { bootstrapLeanTask } from '../src/math/leanTask';
 import { mathBuildFile, mathBuildSource, MATH_BUILD_INPUTS, MATH_RUNTIME_BUNDLES } from '../src/math/mathBuildManifest';
 import { mathDigest, writeMathJsonDurable } from '../src/math/mathRuntimeIo';
@@ -90,8 +91,8 @@ describe.skipIf(process.platform !== 'linux')('CLI native team startup and histo
     const taskFile = path.join(directory, 'task.md'),
       output = path.join(directory, 'result.json');
     fs.writeFileSync(taskFile, task);
-    const toolchain = path.join(os.homedir(), '.elan/toolchains/leanprover--lean4---v4.33.0');
-    if (!fs.existsSync(path.join(toolchain, 'bin/lean'))) throw new Error('Real Lean 4.33.0 is required.');
+    const toolchain = pinnedLeanRoot;
+    if (!fs.existsSync(path.join(toolchain, 'bin/lean'))) throw new Error('Lean is required at ' + toolchain);
     const environmentFile = path.join(directory, 'math-environment.json');
     writeMathJsonDurable(
       environmentFile,
@@ -213,7 +214,7 @@ describe.skipIf(process.platform !== 'linux')('CLI native team startup and histo
       writeMathJsonDurable(
         environmentFile,
         projectMathematicsRuntimeEnvironment({
-          PATH: path.join(elanHome, 'toolchains/leanprover--lean4---v4.33.0/bin') + ':' + process.env.PATH,
+          PATH: path.join(pinnedLeanRoot, 'bin') + ':' + process.env.PATH,
           ELAN_HOME: elanHome,
           LEAN_PATH: '',
           LEAN_SYSROOT: '',

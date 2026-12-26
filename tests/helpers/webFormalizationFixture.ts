@@ -24,8 +24,7 @@ import { candidateFixture, semanticReviewFixture, syntheticElaboration } from '.
 
 export const webFormalizationStatement = 'For every natural number n, prove n + 1 = 1 + n.';
 // Compilation and model receipts below are synthetic contract data. The saved guarded correspondence
-// receipt was generated locally on 2026-11-29 with Lean 4.36.0 by the real comparator and no model. Tests replay it unchanged.
-// The Lean 4.33.0 receipt of 2026-11-02 stays in web-formalization-fidelity-v2.json.gz for saved-evidence checks.
+// receipts come from the local Lean comparator. Replay each with its recorded environment.
 /** `environment` may be a recorded older environment, for saved evidence generated before a Lean upgrade. */
 export function webReviewedFormalizationEvidence(
   input: WorkerFormalizationInput,
@@ -124,7 +123,9 @@ export function webReviewedFormalizationEvidence(
   const fixture =
     environment.toolchain === 'leanprover/lean4:v4.33.0'
       ? 'web-formalization-fidelity-v2.json.gz'
-      : 'web-formalization-fidelity-v2-lean4.36.json.gz';
+      : environment.toolchain === 'leanprover/lean4:v4.36.0'
+        ? 'web-formalization-fidelity-v2-lean4.36.json.gz'
+        : 'web-formalization-fidelity-v2-lean4.37.json.gz';
   const saved = JSON.parse(gunzipSync(fs.readFileSync(new URL('../fixtures/' + fixture, import.meta.url))).toString());
   const reviews = workflow.reviewers.map(({ id }) => {
     const reviewInput = formalizationReviewInput(r, candidate, snapshot, translation, { reviewerId: id, planDigest });

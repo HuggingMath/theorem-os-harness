@@ -21,7 +21,7 @@
   </p>
   <p>
     <a href="https://github.com/HuggingMath/theorem-os-harness/actions/workflows/verify.yml"><img alt="Verify TheoremOS CI" src="https://img.shields.io/github/actions/workflow/status/HuggingMath/theorem-os-harness/verify.yml?branch=main&amp;style=flat&amp;labelColor=292524&amp;label=CI"></a>
-    <a href="./examples/README.md"><img alt="Lean 4.36.0" src="https://img.shields.io/badge/Lean-4.36.0-2f6f56?style=flat&amp;labelColor=292524"></a>
+    <a href="./examples/README.md"><img alt="Lean 4.37.1" src="https://img.shields.io/badge/Lean-4.37.1-2f6f56?style=flat&amp;labelColor=292524"></a>
     <a href="./LICENSE"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-c95633?style=flat&amp;labelColor=292524"></a>
   </p>
   <br>
@@ -48,7 +48,7 @@ Replay two attempts at proving Cantor’s theorem with the Lean standard library
 git clone https://github.com/HuggingMath/theorem-os-harness.git
 cd theorem-os-harness
 bun install --frozen-lockfile
-elan toolchain install leanprover/lean4:v4.36.0
+elan toolchain install leanprover/lean4:v4.37.1
 bun run math doctor --lean-only
 
 # Choose a new directory outside the checkout.
@@ -87,7 +87,7 @@ bun run math bootstrap-lean-task \
   --workspace "$THEOREMOS_CASE/workspace"
 ```
 
-Install the Codex CLI. Use the build’s `buildManifestRef` for `THEOREMOS_MANIFEST` and supply an authenticated profile and a supported model. This solo run allows up to three turns and skips automatic explanations. [Codex configuration](./docs/codex-skill-runtime.md#codex-configuration)
+Install the Codex CLI 0.180.0. Use the build’s `buildManifestRef` for `THEOREMOS_MANIFEST` and supply an authenticated profile and a supported model. This solo run allows up to three turns and skips automatic explanations. [Codex configuration](./docs/codex-skill-runtime.md#codex-configuration)
 
 ```bash
 export THEOREMOS_MANIFEST="/absolute/path/to/manifest.json"

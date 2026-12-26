@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import mathlib from '../../resources/mathlib/environment.json';
 import { mathConstructionImportSpans } from './mathConstructionSources';
 import { mathDigest } from './mathRuntimeIo';
 import { parseLibraryPack, type LibraryPack } from './libraryPacks';
@@ -7,13 +8,12 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/u),
   commit = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u);
 const sourceFile = z.string().regex(/^TheoremOS(?:\/[A-Z][A-Za-z0-9_]*)+\.lean$/u);
 const sourceModule = z.string().regex(/^TheoremOS(?:\.[A-Z][A-Za-z0-9_]*)*$/u);
-export const libraryReleaseEnvironmentSchema = z
-  .object({
-    toolchain: z.literal('leanprover/lean4:v4.34.1'),
-    mathlib: z.literal('d13f23b723b8a846827a245b89c10fc7d3f11612'),
-    lake_manifest_sha256: hash,
-  })
-  .strict();
+const releaseEnvironment = (toolchain: string, revision: string) =>
+  z.object({ toolchain: z.literal(toolchain), mathlib: z.literal(revision), lake_manifest_sha256: hash }).strict();
+export const libraryReleaseEnvironmentSchema = z.union([
+  releaseEnvironment('leanprover/lean4:v4.34.1', 'd13f23b723b8a846827a245b89c10fc7d3f11612'),
+  releaseEnvironment(mathlib.toolchain, mathlib.mathlibRevision),
+]);
 export type LibraryReleaseEnvironment = z.infer<typeof libraryReleaseEnvironmentSchema>;
 const artifactNames = ['pack.json', 'library.json', 'verification.json', 'declaration-metadata.jsonl'] as const;
 export type LibraryReleaseArtifacts = Readonly<

@@ -5,6 +5,8 @@ import { text } from 'node:stream/consumers';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
+import { LOCAL_EXAMPLE_TOOLCHAIN } from '../src/math/localExample';
+import { pinnedLeanRoot } from './helpers/lean';
 import { checkLeanType } from '../src/math/leanTypeDiagnostics';
 import { runLeanDiagnostics } from '../src/math/leanDiagnostics';
 import { readLeanResidualGoals } from '../src/math/leanResidualGoals';
@@ -21,8 +23,8 @@ it.skipIf(process.env.DEEPSCIENTIST_TEST_FUSE !== '1')(
   'elaborates a type and reads a complete residual through a real sealed nested worker environment',
   async () => {
     const directory = fs.realpathSync(fs.mkdtempSync(path.join('/var/tmp', 'typed-sealed-worker-')));
-    const toolchain = 'leanprover/lean4:v4.31.0';
-    const bin = path.join(os.homedir(), '.elan/toolchains/leanprover--lean4---v4.31.0/bin');
+    const toolchain = LOCAL_EXAMPLE_TOOLCHAIN;
+    const bin = path.join(pinnedLeanRoot, 'bin');
     const env = {
       ...process.env,
       ELAN_HOME: path.join(os.homedir(), '.elan'),

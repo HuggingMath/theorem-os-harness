@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bootstrapLocalExample, readLocalExampleReceipt, LOCAL_EXAMPLE_PROOF } from '../src/math/localExample';
-import { readSolverProblem, assertSolverSources } from '../src/solver/problem';
+import { readSolverProblem, assertSolverSources, git } from '../src/solver/problem';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -28,6 +28,27 @@ describe('local Lean tutorial', () => {
     expect(() => assertSolverSources(problem, receipt.workspaceRoot)).not.toThrow();
     fs.writeFileSync(path.join(receipt.projectRoot, 'Submission.lean'), LOCAL_EXAMPLE_PROOF);
     expect(() => assertSolverSources(problem, receipt.workspaceRoot)).not.toThrow();
+  });
+  it('keeps the toolchain pinned by an older tutorial seed', () => {
+    const { receipt } = fixture();
+    const file = path.join(receipt.projectRoot, 'lean-toolchain');
+    const current = fs.readFileSync(file);
+    fs.writeFileSync(file, 'leanprover/lean4:v4.36.0\n');
+    expect(() => readLocalExampleReceipt(receipt.activeProblemPath)).toThrow('protected file changed');
+    git(receipt.workspaceRoot, ['add', '--', 'generated']);
+    git(receipt.workspaceRoot, [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@localhost',
+      'commit',
+      '--amend',
+      '--no-gpg-sign',
+      '--no-edit',
+    ]);
+    expect(readLocalExampleReceipt(receipt.activeProblemPath)).toEqual(receipt);
+    fs.writeFileSync(file, current);
+    expect(() => readLocalExampleReceipt(receipt.activeProblemPath)).toThrow('protected file changed');
   });
   it('refuses to overwrite an existing workspace', () => {
     const { receipt } = fixture();

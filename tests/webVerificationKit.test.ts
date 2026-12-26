@@ -145,7 +145,7 @@ describe('verificationKit', () => {
     expect(fs.readFileSync(path.join(folder, 'Check.lean'), 'utf8')).toBe(
       'import Submission\n\n#print axioms A.main\n#print axioms A.other\n',
     );
-    expect(fs.readFileSync(path.join(folder, 'lean-toolchain'), 'utf8')).toBe('leanprover/lean4:v4.36.0\n');
+    expect(fs.readFileSync(path.join(folder, 'lean-toolchain'), 'utf8')).toBe('leanprover/lean4:v4.37.1\n');
     const readme = fs.readFileSync(path.join(folder, 'README.txt'), 'utf8');
     expect(readme).toContain('lake build Submission');
     expect(readme).not.toContain('lake exe cache get');
@@ -160,6 +160,18 @@ describe('verificationKit', () => {
         encoding: 'utf8',
       }),
     ).toContain('lake exe cache get');
+  });
+  it('uses the recorded Mathlib lock for older proofs and refuses unknown dependency digests', () => {
+    const environment = { dependencyDigest: 'c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5' };
+    const archived = run({ environment }, { environment: 'mathlib' });
+    const file = path.join(directory(), 'archive.zip');
+    fs.writeFileSync(file, verificationKit(archived)!.content);
+    const read = (name: string) =>
+      execFileSync('unzip', ['-p', file, 'theoremos-11111111/' + name], { encoding: 'utf8' });
+    expect(read('lean-toolchain')).toBe('leanprover/lean4:v4.36.0\n');
+    expect(read('lake-manifest.json')).toContain('fc4f59e577feb1a4956671bc04ac18aaaf8cd842');
+    environment.dependencyDigest = '0'.repeat(64);
+    expect(verificationKit(archived)).toBeUndefined();
   });
   it('names Unicode targets in their namespace', () => {
     const odd = "namespace N\ntheorem α_1' : True := by sorry\nend N\n";

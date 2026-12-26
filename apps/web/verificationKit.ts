@@ -1,6 +1,6 @@
 import instructions from './verification-readme.json';
 import { inspectScopedLeanDeclarations } from '../../src/math/leanSource';
-import { getLeanTaskEnvironment } from '../../src/math/leanTaskEnvironment';
+import { getLeanTaskEnvironment, recordedLeanTaskEnvironment } from '../../src/math/leanTaskEnvironment';
 import type { WebProofOutline, WebProofOutlineDeclaration, WebRun } from './shared';
 import { standardAxioms } from './report';
 
@@ -156,7 +156,13 @@ export function verificationKit(run: WebRun, now = new Date()): { filename: stri
   const outline = proofOutline(run);
   const targets = outline?.declarations.filter(item => item.role === 'target').map(item => item.name) ?? [];
   if (!outline || !targets.length) return;
-  const environment = getLeanTaskEnvironment(run.environment);
+  const recorded = object(run.result?.report.environment);
+  const environment =
+    recorded?.dependencyDigest === undefined
+      ? getLeanTaskEnvironment(run.environment)
+      : typeof recorded.dependencyDigest === 'string' &&
+        recordedLeanTaskEnvironment(run.environment, recorded.dependencyDigest);
+  if (!environment) return;
   const directory = `theoremos-${run.id.slice(0, 8)}`;
   const mathlib = Boolean(environment.mathlibRevision);
   const check = ['import Submission', '', ...targets.map(name => `#print axioms ${identifier(name)}`), ''].join('\n');

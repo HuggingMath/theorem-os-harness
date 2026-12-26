@@ -6,6 +6,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { buildSync } from 'esbuild';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { pinnedLeanRoot } from './helpers/lean';
 import { bootstrapLeanTask } from '../src/math/leanTask';
 import { mathBuildFile, mathBuildSource, MATH_BUILD_INPUTS, MATH_RUNTIME_BUNDLES } from '../src/math/mathBuildManifest';
 import { mathDigest, writeMathJsonDurable } from '../src/math/mathRuntimeIo';
@@ -256,7 +257,7 @@ describe.skipIf(process.platform !== 'linux')('skill mode across actual owner pr
       fs.writeFileSync(path.join(root, 'peer'), '#!' + process.execPath + '\n' + nativeFileWatchFixture + peer, {
         mode: 0o700,
       });
-      const toolchain = path.join(os.homedir(), '.elan/toolchains/leanprover--lean4---v4.33.0');
+      const toolchain = pinnedLeanRoot;
       const config = path.join(root, 'config.json');
       fs.writeFileSync(
         config,

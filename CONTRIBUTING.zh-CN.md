@@ -29,7 +29,7 @@ bun install --frozen-lockfile
 
 ## 怎样验证改动
 
-[CI](.github/workflows/verify.yml) 运行 `verify`、`verify-research-workflows` 和原生 Lean 测试 `verify-solver`（4.34.1、4.36.0）。修改必需作业名称或 Lean 版本矩阵时，同步更新 [main 的分支规则](https://github.com/HuggingMath/theorem-os-harness/rules?ref=refs%2Fheads%2Fmain)。
+[CI](.github/workflows/verify.yml) 运行 `verify`、`verify-research-workflows` 和原生 Lean 测试 `verify-solver`（4.34.1、4.36.0、4.37.1）。修改必需作业名称或 Lean 版本矩阵时，同步更新 [main 的分支规则](https://github.com/HuggingMath/theorem-os-harness/rules?ref=refs%2Fheads%2Fmain)。
 
 开发时先跑就近的测试，例如 `bun x vitest run tests/webOperations.test.ts`。提交代码前运行：
 

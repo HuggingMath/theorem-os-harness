@@ -3,12 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { expect, it } from 'vitest';
+import { pinnedLeanRoot } from './helpers/lean';
 import { bootstrapLeanTask } from '../src/math/leanTask';
 import { originalTacticSource, tryOriginalProofByTactics } from '../src/solver/originalProofTactics';
 import { readSolverProblem } from '../src/solver/problem';
 import { tacticBatteryProof } from '../src/solver/tacticBattery';
 
-const leanBin = path.join(os.homedir(), '.elan/toolchains/leanprover--lean4---v4.36.0/bin');
+const leanBin = path.join(pinnedLeanRoot, 'bin');
 const source = `def walk : List Bool → Nat → Nat
   | [], acc => acc
   | _ :: rest, acc => walk rest (acc + 1)

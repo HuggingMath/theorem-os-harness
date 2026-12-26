@@ -12,7 +12,7 @@
 安装 Elan 后，准备示例固定的编译器：
 
 ```bash
-elan toolchain install leanprover/lean4:v4.36.0
+elan toolchain install leanprover/lean4:v4.37.1
 ```
 
 从项目根目录执行 `bun install --frozen-lockfile`。配置了数学环境文件时，
@@ -42,7 +42,7 @@ bun run math inspect --run "$THEOREMOS_REPLAY/result.json"
 
 ## 再让 Agent 自己证明
 
-先安装 Codex CLI，并选用自己已认证的 Codex 配置目录。把下面两个示例值换成你的目录和服务商支持的模型名。未设置 `CODEX_HOME` 时，CLI 会查找 `~/.config/deepscientist/math-sol-codex`；仓库不包含该目录的凭据。若 `codex` 不在 PATH 中，可设置 `DEEPSCIENTIST_MATH_CODEX_EXECUTABLE` 为可执行文件的绝对路径，供预检和求解使用。
+先安装 Codex CLI 0.180.0，并选用自己已认证的 Codex 配置目录。把下面两个示例值换成你的目录和服务商支持的模型名。未设置 `CODEX_HOME` 时，CLI 会查找 `~/.config/deepscientist/math-sol-codex`；仓库不包含该目录的凭据。若 `codex` 不在 PATH 中，可设置 `DEEPSCIENTIST_MATH_CODEX_EXECUTABLE` 为可执行文件的绝对路径，供预检和求解使用。
 
 ```bash
 export CODEX_HOME="/path/to/your/authenticated/codex-profile"

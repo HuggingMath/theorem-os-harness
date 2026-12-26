@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { expect, it } from 'vitest';
+import { pinnedLeanRoot } from './helpers/lean';
 import { bootstrapLeanTask } from '../src/math/leanTask';
 import { originalTacticSource, tryOriginalProofByTactics } from '../src/solver/originalProofTactics';
 import { readSolverProblem } from '../src/solver/problem';
@@ -22,7 +23,7 @@ def alongside : List Bool → List Bool → Nat
 const oldProof =
   tacticBatteryProof(false, true) +
   ' | (induction ‹_› <;> grind +locals) | ((first | clear ‹_› | revert ‹_›); induction ‹_› <;> grind +locals)';
-const leanBin = path.join(os.homedir(), '.elan/toolchains/leanprover--lean4---v4.36.0/bin');
+const leanBin = path.join(pinnedLeanRoot, 'bin');
 
 it.each([
   '(pairs : Nat → Nat) : pairs 1 = 1',

@@ -1544,7 +1544,7 @@ describe('online formalization ownership and evidence handoff', () => {
       });
       expect(() => verifyWebFormalizationEvidence(saved, formalization)).toThrow('formalization_binding_mismatch');
     }
-    // A new 4.36 review must not carry a 4.33 correspondence receipt.
+    // A current review must not carry a historical correspondence receipt.
     const fresh = webReviewedFormalizationEvidence(reviewedInput),
       old = webReviewedFormalizationEvidence(reviewedInput, recorded);
     expect(() => verifyWebFormalizationEvidence(fresh, reviewedRecord)).not.toThrow();

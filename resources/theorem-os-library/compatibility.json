@@ -2,14 +2,14 @@
   "schema": "theorem-os.web-library-compatibility.v1",
   "originCommit": "2902dec1e973bd70dad0444a8dc2320cf81d90fd",
   "environment": "mathlib",
-  "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5",
-  "toolchain": "leanprover/lean4:v4.36.0",
-  "mathlibRevision": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023",
+  "toolchain": "leanprover/lean4:v4.37.1",
+  "mathlibRevision": "58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf",
   "release": {
+    "catalogDigest": "2fef29a83fcbbddf74bfd8f883dc70253af1c2cd0e1b3161666f3ba2d9153b5e",
+    "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023",
     "id": "theorem-os/core",
-    "revision": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
-    "catalogDigest": "3a58ad292aa13aa8f0324bf81e10ca8cb78f2b00ebf6dcaf622889ac6ddf89be",
-    "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
+    "revision": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.37.1-r6"
   },
   "modules": 53,
   "entries": 1964,
@@ -18,12 +18,12 @@
       "file": "TheoremOS/Analysis/LittlewoodPolynomial.lean",
       "upstreamSourceSha256": "b6848444e02449f5585d89b75fcaa351d7f57c1384bd57792a6b8b747ed86870",
       "importRenamedSourceSha256": "b6848444e02449f5585d89b75fcaa351d7f57c1384bd57792a6b8b747ed86870",
-      "sourceSha256": "2749040850b6f2e4f7de1abf7317911b62bdd5da4b7b4feccf7ceab30ec313df",
+      "sourceSha256": "eb1cdeade7ba6f260a3bcf9d693468c961f589f9a159b2f81acc661df1ccf04c",
       "proofAdapted": true,
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "72349dd3c1f511bdc0ebcaa0d6ba7169632d173d2ba424f71726691b657b0dac"
+        "oleanSha256": "70fa5e540f3bfcac83ee8ffa99262c53ee339e11f8971978333c41ec3277de4d"
       }
     },
     {
@@ -35,7 +35,7 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "b87a3d26378c71fa9c2ab33d31d3bb65fa42ac417e564c0be3e49c50b0a305a5"
+        "oleanSha256": "ad49fba358e27419b50337471fb81a62ba360a9f94ddde0924287a7f3963c18d"
       }
     },
     {
@@ -47,7 +47,7 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "2fd67bcaa5cfb5d8d555876cb45fcfd4d2de61e2598426b2c0fa4627eefce4be"
+        "oleanSha256": "fba1f18728eecfb71c4818e2742de4937497e6f0f8807bfd778b2672c533b1bc"
       },
       "lean4330SourceSha256": "22c52b5262712c46c1a5ec9dae24ede60be864b9d1f682cd817eb4fa9e1b3859"
     },
@@ -60,7 +60,7 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "7c1a48e8d9509946c4abb06c4461f3eb7d4a8b701475ff58ae8f4612b8d68a53"
+        "oleanSha256": "36b3d3abb3a7c11f3254f3b43f2d75d14af47b38f69500a142d2c97237d7b8a9"
       },
       "lean4330SourceSha256": "ed6621adf73595592cae28590f633f3066371e2e2166ce06b923d67b6750249d"
     },
@@ -73,7 +73,7 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "b3781484c8c83668f7f46ed5eec276875296cfef12a4e34cb1ea0461e6758f09"
+        "oleanSha256": "f789deeefbb0ac225726a3acc65abc68c425ea5f9be2b402f25a8fe842f24587"
       }
     },
     {
@@ -85,7 +85,7 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "a0ab73e1ffe9b28ed74f75aded78a2d528ba19c8903cc4e27d74a176aa1753e6"
+        "oleanSha256": "bac8ff825482e928bb734a26f80981c6f102805589618805cb13219ea820a755"
       },
       "lean4330SourceSha256": "a8739fbeb0615c8fcd1f6aef183bf15b2b9eb7f151789a3608e0b6d30f957278"
     },
@@ -98,7 +98,7 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "72fef865ee28520d5a9ccb49e0ec4264723de8b945e9b3987234e0374ec08213"
+        "oleanSha256": "ec9d66655d27647b2955c4ee6cfe3392400857f5b74a078e4c4e8a10151c0118"
       }
     },
     {
@@ -110,7 +110,7 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "8e48ed94fe61256a84835005e85dc3da5be34480684b269706750b996128269b"
+        "oleanSha256": "77b0330353e37880c2abab209f10259dddf4f02205b8a4aa5317b6dc89857827"
       },
       "lean4330SourceSha256": "7bc2540161cb898e92a1fd4c822dc8f5048d9cc5dcb2086e20ba27a13a4046b1"
     },
@@ -123,7 +123,7 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "34a5a5f4183b63f8907ac9696eade3cf767d0626fda9f29bfde1b0fce306ced6"
+        "oleanSha256": "8f3291d71f02d961a7d076d7351156214dcd8dbeab835668397235c9124d87ff"
       }
     },
     {
@@ -135,7 +135,7 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "d71551df5d484060cf1be7bde6e33c1abb4687477357fedcdc619014e298981a"
+        "oleanSha256": "482b113f1a5e0aae1b05a85bb6e99dabd7bcc50621802af63420e2803bd98277"
       },
       "lean4330SourceSha256": "db500be9d975635235705897769f341628251a3068b3248233b3fde9aab00e89"
     },
@@ -148,7 +148,7 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "f85e791fbf9bcc4af13fbb110c542788778d8c0fbb1b48162b4234ac3bbdc2c7"
+        "oleanSha256": "f9e884337f610e7f4c0b5b4aa659ba111ab2962faf495d046900aa415e31eb2c"
       },
       "lean4330SourceSha256": "3c569900ec867ad38d4f388aca9b648c3bfd18710a1280d506699e3659acce4a"
     },
@@ -161,7 +161,7 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "3509989ebbf8fafc0594279f0b45e6d8614f9b28519ba96d11e9a9f272aafb8d"
+        "oleanSha256": "b8af2669048f14a23ef0f3b001069a56577dacd1efd7c6e8b0d2a5daa5a759d1"
       }
     },
     {
@@ -173,101 +173,36 @@
       "declarationInterfacesPreserved": true,
       "compilation": {
         "status": "compiled",
-        "oleanSha256": "327253b53ad4315d8a6a9c1a7dd2b3d3c2bec31f277f0422d44afd3c58a91f51"
+        "oleanSha256": "0a5f767b67e504a48b6f777fa683cbceb730f06302abde4759d6766bcc82f8f8"
       },
       "lean4330SourceSha256": "68ac1bf40522a747f5905b2ffa7ed7de2d9ae19d3415abdcf0d92ea43552beba"
     }
   ],
   "compatibilityPatches": [
     "lean4.33.0.patch",
-    "lean4.36.0.patch"
+    "lean4.36.0.patch",
+    "lean4.37.1.patch"
   ],
   "environmentUpgrade": {
-    "date": "2026-11-29",
-    "patch": "lean4.36.0.patch",
+    "date": "2026-12-26",
+    "patch": "lean4.37.1.patch",
     "appliedTo": {
       "id": "theorem-os/core",
-      "revision": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.33.0-r4",
-      "catalogDigest": "615d45c2236296bb3e3bb7f22b0516022f7fb2d02f3444a55898a7250c728e6f",
-      "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+      "revision": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
+      "catalogDigest": "3a58ad292aa13aa8f0324bf81e10ca8cb78f2b00ebf6dcaf622889ac6ddf89be",
+      "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
     },
     "from": {
-      "toolchain": "leanprover/lean4:v4.33.0",
-      "mathlibRevision": "db584cd6d46c92f209a44c0f1c829460d327499d",
-      "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+      "toolchain": "leanprover/lean4:v4.36.0",
+      "mathlibRevision": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+      "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
     },
     "declarationInterfacesPreserved": true,
     "modules": [
       {
-        "file": "Submission/Library/TheoremOS/Analysis/FiniteInequalities.lean",
-        "r4SourceSha256": "a179021dbf37cc89a206cf2a09d18104d7113168a7045ff5ee840b5f46b498df",
-        "sourceSha256": "609d75ccb80963224bbdbdfb4f439784e698a81bc960ef68b82ef0b16c895ab2",
-        "origin": "run"
-      },
-      {
-        "file": "Submission/Library/TheoremOS/Combinatorics/GraphIndependence.lean",
-        "r4SourceSha256": "8fe8bb8b33dd9da1441c8aa2b7eb6b414295f3aff14b0777b6e0ce06ab7bcad7",
-        "sourceSha256": "a0bb9deccd78d4abd25fd10a5cffabea6ecf8a0a316e985f92fae96a8d6e207d",
-        "origin": "upstream"
-      },
-      {
-        "file": "Submission/Library/TheoremOS/LinearAlgebra/NumericalRange.lean",
-        "r4SourceSha256": "b8ec1a3f74d2d6602c8800b85dcdbba64816597bbc50e6f12417b3fd0c123f9a",
-        "sourceSha256": "05a2cca885a45cd4d2b2b8d36bf1f9897f0f329774c0b25d83da62dab2266e8f",
-        "origin": "upstream"
-      },
-      {
-        "file": "Submission/Library/TheoremOS/LinearAlgebra/Pauli.lean",
-        "r4SourceSha256": "ed6621adf73595592cae28590f633f3066371e2e2166ce06b923d67b6750249d",
-        "sourceSha256": "131b01c32b9a6e13243c3cd34a6b3b75f8354d5121268341c0608a4205439c83",
-        "origin": "upstream"
-      },
-      {
-        "file": "Submission/Library/TheoremOS/LinearAlgebra/PiTensor.lean",
-        "r4SourceSha256": "22c52b5262712c46c1a5ec9dae24ede60be864b9d1f682cd817eb4fa9e1b3859",
-        "sourceSha256": "a9d6ca5e9e51275948eb54c27df1781e11421b55fb95f9f2a706dc460b901f01",
-        "origin": "upstream"
-      },
-      {
-        "file": "Submission/Library/TheoremOS/Probability/BiasedProduct.lean",
-        "r4SourceSha256": "a8739fbeb0615c8fcd1f6aef183bf15b2b9eb7f151789a3608e0b6d30f957278",
-        "sourceSha256": "9dd1d05fd7640b7eb93176f0fe8d0d7959f3db24252acb964441dfb215475934",
-        "origin": "upstream"
-      },
-      {
-        "file": "Submission/Library/TheoremOS/Probability/Concentration.lean",
-        "r4SourceSha256": "7bc2540161cb898e92a1fd4c822dc8f5048d9cc5dcb2086e20ba27a13a4046b1",
-        "sourceSha256": "678bdfd86dacaee25d3cdebaa26c2b608caec7ac296e99fec9f92c1a644260c5",
-        "origin": "upstream"
-      },
-      {
-        "file": "Submission/Library/TheoremOS/Probability/LocalLemma.lean",
-        "r4SourceSha256": "db500be9d975635235705897769f341628251a3068b3248233b3fde9aab00e89",
-        "sourceSha256": "84818e31a40601ac1ae1d4d55ddcda830592d1fb26ced8597469cff21c076693",
-        "origin": "upstream"
-      },
-      {
-        "file": "Submission/Library/TheoremOS/Probability/SphereLaw.lean",
-        "r4SourceSha256": "3c569900ec867ad38d4f388aca9b648c3bfd18710a1280d506699e3659acce4a",
-        "sourceSha256": "7fcb2106df3b3f83d86378b89ed8c16827ce6bb63116dcf2dabec210fc212002",
-        "origin": "upstream"
-      },
-      {
-        "file": "Submission/Library/TheoremOS/Probability/TreeReconstruction.lean",
-        "r4SourceSha256": "68ac1bf40522a747f5905b2ffa7ed7de2d9ae19d3415abdcf0d92ea43552beba",
-        "sourceSha256": "103343fde66aa18239f8cb7bf48a36e281d62b049d708605b01a696edba76d77",
-        "origin": "upstream",
-        "definitionBodiesChanged": [
-          {
-            "name": "TheoremOS.Probability.pmfMixture",
-            "reason": "Mathlib fc4f59e turned PMF.uniformOfFintype into a deprecated alias of a Measure; the uniform PMF is now written with PMF.ofFintype. The type is unchanged and pmfMixture_apply still states the same values."
-          }
-        ]
-      },
-      {
-        "file": "Submission/Library/TheoremOS/RepresentationTheory/GroupFourier.lean",
-        "r4SourceSha256": "1c7941dad0d9e6c4a998b9bca99057d78a18a2b093364df4c401f1656e6a1ea7",
-        "sourceSha256": "844c91bdc1b46e8745b5863a1cd07eddcaedac6971ad85f5d57911b36bad7d30",
+        "file": "Submission/Library/TheoremOS/Analysis/LittlewoodPolynomial.lean",
+        "r5SourceSha256": "2749040850b6f2e4f7de1abf7317911b62bdd5da4b7b4feccf7ceab30ec313df",
+        "sourceSha256": "eb1cdeade7ba6f260a3bcf9d693468c961f589f9a159b2f81acc661df1ccf04c",
         "origin": "upstream"
       }
     ],
@@ -282,5 +217,106 @@
     }
   },
   "excluded": [],
-  "authoredModules": "authoring.json"
+  "authoredModules": "authoring.json",
+  "previousEnvironmentUpgrades": [
+    {
+      "date": "2026-11-29",
+      "patch": "lean4.36.0.patch",
+      "appliedTo": {
+        "id": "theorem-os/core",
+        "revision": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.33.0-r4",
+        "catalogDigest": "615d45c2236296bb3e3bb7f22b0516022f7fb2d02f3444a55898a7250c728e6f",
+        "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+      },
+      "from": {
+        "toolchain": "leanprover/lean4:v4.33.0",
+        "mathlibRevision": "db584cd6d46c92f209a44c0f1c829460d327499d",
+        "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+      },
+      "declarationInterfacesPreserved": true,
+      "modules": [
+        {
+          "file": "Submission/Library/TheoremOS/Analysis/FiniteInequalities.lean",
+          "r4SourceSha256": "a179021dbf37cc89a206cf2a09d18104d7113168a7045ff5ee840b5f46b498df",
+          "sourceSha256": "609d75ccb80963224bbdbdfb4f439784e698a81bc960ef68b82ef0b16c895ab2",
+          "origin": "run"
+        },
+        {
+          "file": "Submission/Library/TheoremOS/Combinatorics/GraphIndependence.lean",
+          "r4SourceSha256": "8fe8bb8b33dd9da1441c8aa2b7eb6b414295f3aff14b0777b6e0ce06ab7bcad7",
+          "sourceSha256": "a0bb9deccd78d4abd25fd10a5cffabea6ecf8a0a316e985f92fae96a8d6e207d",
+          "origin": "upstream"
+        },
+        {
+          "file": "Submission/Library/TheoremOS/LinearAlgebra/NumericalRange.lean",
+          "r4SourceSha256": "b8ec1a3f74d2d6602c8800b85dcdbba64816597bbc50e6f12417b3fd0c123f9a",
+          "sourceSha256": "05a2cca885a45cd4d2b2b8d36bf1f9897f0f329774c0b25d83da62dab2266e8f",
+          "origin": "upstream"
+        },
+        {
+          "file": "Submission/Library/TheoremOS/LinearAlgebra/Pauli.lean",
+          "r4SourceSha256": "ed6621adf73595592cae28590f633f3066371e2e2166ce06b923d67b6750249d",
+          "sourceSha256": "131b01c32b9a6e13243c3cd34a6b3b75f8354d5121268341c0608a4205439c83",
+          "origin": "upstream"
+        },
+        {
+          "file": "Submission/Library/TheoremOS/LinearAlgebra/PiTensor.lean",
+          "r4SourceSha256": "22c52b5262712c46c1a5ec9dae24ede60be864b9d1f682cd817eb4fa9e1b3859",
+          "sourceSha256": "a9d6ca5e9e51275948eb54c27df1781e11421b55fb95f9f2a706dc460b901f01",
+          "origin": "upstream"
+        },
+        {
+          "file": "Submission/Library/TheoremOS/Probability/BiasedProduct.lean",
+          "r4SourceSha256": "a8739fbeb0615c8fcd1f6aef183bf15b2b9eb7f151789a3608e0b6d30f957278",
+          "sourceSha256": "9dd1d05fd7640b7eb93176f0fe8d0d7959f3db24252acb964441dfb215475934",
+          "origin": "upstream"
+        },
+        {
+          "file": "Submission/Library/TheoremOS/Probability/Concentration.lean",
+          "r4SourceSha256": "7bc2540161cb898e92a1fd4c822dc8f5048d9cc5dcb2086e20ba27a13a4046b1",
+          "sourceSha256": "678bdfd86dacaee25d3cdebaa26c2b608caec7ac296e99fec9f92c1a644260c5",
+          "origin": "upstream"
+        },
+        {
+          "file": "Submission/Library/TheoremOS/Probability/LocalLemma.lean",
+          "r4SourceSha256": "db500be9d975635235705897769f341628251a3068b3248233b3fde9aab00e89",
+          "sourceSha256": "84818e31a40601ac1ae1d4d55ddcda830592d1fb26ced8597469cff21c076693",
+          "origin": "upstream"
+        },
+        {
+          "file": "Submission/Library/TheoremOS/Probability/SphereLaw.lean",
+          "r4SourceSha256": "3c569900ec867ad38d4f388aca9b648c3bfd18710a1280d506699e3659acce4a",
+          "sourceSha256": "7fcb2106df3b3f83d86378b89ed8c16827ce6bb63116dcf2dabec210fc212002",
+          "origin": "upstream"
+        },
+        {
+          "file": "Submission/Library/TheoremOS/Probability/TreeReconstruction.lean",
+          "r4SourceSha256": "68ac1bf40522a747f5905b2ffa7ed7de2d9ae19d3415abdcf0d92ea43552beba",
+          "sourceSha256": "103343fde66aa18239f8cb7bf48a36e281d62b049d708605b01a696edba76d77",
+          "origin": "upstream",
+          "definitionBodiesChanged": [
+            {
+              "name": "TheoremOS.Probability.pmfMixture",
+              "reason": "Mathlib fc4f59e turned PMF.uniformOfFintype into a deprecated alias of a Measure; the uniform PMF is now written with PMF.ofFintype. The type is unchanged and pmfMixture_apply still states the same values."
+            }
+          ]
+        },
+        {
+          "file": "Submission/Library/TheoremOS/RepresentationTheory/GroupFourier.lean",
+          "r4SourceSha256": "1c7941dad0d9e6c4a998b9bca99057d78a18a2b093364df4c401f1656e6a1ea7",
+          "sourceSha256": "844c91bdc1b46e8745b5863a1cd07eddcaedac6971ad85f5d57911b36bad7d30",
+          "origin": "upstream"
+        }
+      ],
+      "axiomCheck": {
+        "entries": 1964,
+        "axioms": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "sorryAxAbsent": true
+      }
+    }
+  ]
 }

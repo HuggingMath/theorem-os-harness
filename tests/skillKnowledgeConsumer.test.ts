@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pinnedLeanRoot, pinnedLeanVersion } from './helpers/lean';
 import { bootstrapLeanTask } from '../src/math/leanTask';
 import { mathDigest, writeMathJsonDurable } from '../src/math/mathRuntimeIo';
 import { writeSolverRunState } from '../src/solver/archive';
@@ -26,8 +27,8 @@ describe('independent skill artifacts consumed in a different real Lean project'
 
   beforeAll(async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'skill-knowledge-consumer-')));
-    const toolchain = path.join(os.homedir(), '.elan/toolchains/leanprover--lean4---v4.33.0');
-    if (!fs.existsSync(path.join(toolchain, 'bin/lean'))) throw new Error('Real Lean 4.33.0 is required.');
+    const toolchain = pinnedLeanRoot;
+    if (!fs.existsSync(path.join(toolchain, 'bin/lean'))) throw new Error('Lean is required at ' + toolchain);
     env = {
       PATH: `${toolchain}/bin:/usr/bin:/bin`,
       ELAN_HOME: path.join(os.homedir(), '.elan'),
@@ -102,7 +103,7 @@ describe('independent skill artifacts consumed in a different real Lean project'
       writeMathJsonDurable(path.join(destination, 'knowledge-consumer.json'), {
         checkedAt: new Date().toISOString(),
         modelCalls: 0,
-        verification: 'real-Lean-4.33-bwrap',
+        verification: `real-Lean-${pinnedLeanVersion}-bwrap`,
         passed: [
           'consumer-application-and-strict-check',
           'missing-premise-rejected',

@@ -652,6 +652,8 @@ export type WebSession = {
   csrfToken: string;
   /** `email` means the workbench needs a login; `account` is set once this session has one. */
   auth: 'none' | 'email';
+  /** Local workbenches can supply the gateway credential for this provider. */
+  localGateway?: string;
   /** `open` means anyone with a working inbox may register; absent means only allowlisted addresses sign in. */
   signup?: 'open';
   /** Terms shown by the login page, and whether an existing account must accept that version before continuing. */

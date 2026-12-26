@@ -427,7 +427,7 @@ describe('saved semantic verdict and compiler observation scoring', () => {
     expect(report.overall.use).toContain('not-a-held-out-result');
     expect(report.toolchain).toMatchObject({
       source: 'leanprover/lean4:v4.8.0',
-      runtimeDefault: 'leanprover/lean4:v4.36.0',
+      runtimeDefault: 'leanprover/lean4:v4.37.1',
     });
     expect(test.compileToolchains).toEqual({ 'leanprover/lean4:v4.33.0': 2 });
     expect(report.decisionsSha256).toBe(mathDigest(fs.readFileSync(decisions.file)));

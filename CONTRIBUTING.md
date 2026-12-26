@@ -29,7 +29,7 @@ Native proof checks need Lean. On Linux x86_64 or aarch64, [install-elan.sh](scr
 
 ## Check a change
 
-[CI](.github/workflows/verify.yml) runs `verify`, `verify-research-workflows` and `verify-solver` for Lean 4.34.1 and 4.36.0. If you rename a required job or change the matrix, update the [main branch rules](https://github.com/HuggingMath/theorem-os-harness/rules?ref=refs%2Fheads%2Fmain).
+[CI](.github/workflows/verify.yml) runs `verify`, `verify-research-workflows` and `verify-solver` for Lean 4.34.1, 4.36.0 and 4.37.1. If you rename a required job or change the matrix, update the [main branch rules](https://github.com/HuggingMath/theorem-os-harness/rules?ref=refs%2Fheads%2Fmain).
 
 During development, run the closest test file, for example `bun x vitest run tests/webOperations.test.ts`. Before submitting code, run:
 

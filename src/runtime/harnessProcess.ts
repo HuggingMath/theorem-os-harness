@@ -270,7 +270,8 @@ export function harnessReadRoots(
             tree = packageTree(real);
           for (const hop of linkHops(link)) add(hop);
           if (tree) add(tree);
-          else addProgramDirectory(path.dirname(real));
+          // WSL tools link to /init. Preserve the executable above without granting its parent directory.
+          else if (path.dirname(real) !== path.sep) addProgramDirectory(path.dirname(real));
         } catch {
           /* dangling */
         }

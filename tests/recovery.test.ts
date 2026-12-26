@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pinnedLeanVersion } from './helpers/lean';
 import { canonicalMathProblemStatementPayloads, type MathProblemContract } from '../src/math/contracts';
 import { LEAN_EVAL_BENCHMARK_COMMIT } from '../src/math/leanEvalCatalogAdapter';
 import { mathDigest } from '../src/math/mathRuntimeIo';
@@ -52,7 +53,7 @@ function fixture(options: { separateProjections?: boolean; nativeLean?: boolean 
     'Challenge.lean': original,
     'config.json': '{"theorem_names":["original"]}\n',
     'holes.json': '{"id":"fixture","holes":[{"name":"original"}]}\n',
-    'lean-toolchain': `leanprover/lean4:v${options.nativeLean ? (process.env.THEOREMOS_TEST_LEAN_VERSION ?? '4.36.0') : '4.31.0'}\n`,
+    'lean-toolchain': `leanprover/lean4:v${options.nativeLean ? (process.env.THEOREMOS_TEST_LEAN_VERSION ?? pinnedLeanVersion) : '4.31.0'}\n`,
     'lakefile.toml': 'name = "fixture"\n[[lean_lib]]\nname = "Submission"\n',
   };
   if (options.nativeLean) {

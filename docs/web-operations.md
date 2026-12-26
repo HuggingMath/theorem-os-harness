@@ -6,9 +6,15 @@
 
 直接调用 worker 镜像做离线实验时，将输入 JSON 的 `observationSourceRefs` 设为 `true`，由采集器按内容哈希复用重复的 Lean 源码。为每次运行使用独立的命名卷挂载到 `/var/theoremos-proof`，并设置 `THEOREMOS_WORKER_JOURNAL=/var/theoremos-proof`。如需保留求证检查点和工作树，再将另一个命名卷挂载到 `/work`，取代该路径的 tmpfs。保留容器直到读回日志卷中的 `terminal.json` 和 `artifact.json`，可对停止的容器使用 `docker cp`。结果以匹配运行 ID 的终验回执为准。
 
+## 本机 DeepSeek 网关
+
+在单用户工作台中，设置 `THEOREMOS_WEB_LOCAL_GATEWAY_KEY_FILE` 指向仓库外的网关凭据文件。本机浏览器会话可在 `sub2api` 的 API Key 栏留空。服务启动时读取凭据，轮换后重启工作台。
+
+工作台须监听 `127.0.0.1` 或 `::1`，公开地址须为回环地址，认证模式须为 `none`。将 `THEOREMOS_WEB_PROVIDERS` 中 `sub2api` 的 `baseUrl` 设为 `http://host.docker.internal:8080/v1` 或 `http://172.17.0.1:8080/v1`，工作台与 worker 都需能访问该地址。
+
 ## 发布镜像
 
-[验证工作流](../.github/workflows/verify.yml)检查 TypeScript、构建、单测、Lean 4.34.1 和 4.36.0 求解器回归与浏览器流程。手动运行 `gh workflow run verify.yml --ref 分支名` 可执行完整浏览器回归。推送 `v*` 标签或手动运行 `gh workflow run images.yml --ref main` 时，[发布工作流](../.github/workflows/images.yml)先在同一提交上完整验证，再发布 web、worker、tex。三者发布成功后，`image-release-<SHA>` 内的 `image-release.json` 记录 Harness 提交和三个镜像的仓库摘要。
+[验证工作流](../.github/workflows/verify.yml)检查 TypeScript、构建、单测、Lean 4.34.1、4.36.0 和 4.37.1 求解器回归与浏览器流程。手动运行 `gh workflow run verify.yml --ref 分支名` 可执行完整浏览器回归。推送 `v*` 标签或手动运行 `gh workflow run images.yml --ref main` 时，[发布工作流](../.github/workflows/images.yml)先在同一提交上完整验证，再发布 web、worker、tex。三者发布成功后，`image-release-<SHA>` 内的 `image-release.json` 记录 Harness 提交和三个镜像的仓库摘要。
 
 三个镜像使用 Harness 的完整提交号作为 GHCR 标签和 OCI revision。Web、worker 容器的 `THEOREMOS_SOURCE_COMMIT` 也使用该提交号。前端 `build-info.json` 中的 `commit` 标识 Harness，`frontendCommit` 标识构建所用的产品仓提交。发布工作流从 `frontend-revision` 读取产品仓版本。[构建入口](../scripts/frontend.ts) · [构建信息](../scripts/workbench-assets.ts)
 
@@ -17,6 +23,7 @@
 ```bash
 THEOREMOS_TEST_LEAN_VERSION=4.34.1 bun run test:solver-reliability
 THEOREMOS_TEST_LEAN_VERSION=4.36.0 bun run test:solver-reliability
+THEOREMOS_TEST_LEAN_VERSION=4.37.1 bun run test:solver-reliability
 ```
 
 在 GitHub Actions 确认整个工作流成功，下载对应的发布记录，再按同一提交的完整 SHA 拉取三个镜像。

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { pinnedLeanRoot } from './helpers/lean';
 import {
   leanReferenceCommands,
   parseLeanReferenceReport,
@@ -209,7 +210,7 @@ describe('explicit complete-proof reference collection', () => {
   });
 });
 
-const lean = path.join(os.homedir(), '.elan', 'toolchains', 'leanprover--lean4---v4.33.0', 'bin', 'lean');
+const lean = path.join(pinnedLeanRoot, 'bin', 'lean');
 it.skipIf(!fs.existsSync(lean))(
   'collects a real large local closure, preserving bounded failure reasons and the legacy report',
   async () => {
