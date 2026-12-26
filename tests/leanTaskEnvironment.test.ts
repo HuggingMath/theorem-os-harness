@@ -6,11 +6,25 @@ import { canonicalMathJson, mathDigest } from '../src/math/mathRuntimeIo';
 describe('fixed Lean task environments', () => {
   it('pins the current standard and Mathlib receipt bindings', () => {
     expect(getLeanTaskEnvironment('standard').dependencyDigest).toBe(
-      '7cd199b8744418ab314e29c99b9c0432a06de3564bdfcc7e1b95a9be383e01a9',
+      '1adb41c191d746a1416748c69b3d3ed321593faecfc7aa270154d72f43d23065',
     );
     expect(getLeanTaskEnvironment('mathlib').dependencyDigest).toBe(
+      '2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023',
+    );
+  });
+
+  it('resolves frozen Lean 4.36 receipts after upgrading the default environments', () => {
+    const standard = recordedLeanTaskEnvironment(
+      'standard',
+      '7cd199b8744418ab314e29c99b9c0432a06de3564bdfcc7e1b95a9be383e01a9',
+    );
+    const mathlib = recordedLeanTaskEnvironment(
+      'mathlib',
       'c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5',
     );
+    expect(standard?.toolchain).toBe('leanprover/lean4:v4.36.0');
+    expect(mathlib?.toolchain).toBe(standard?.toolchain);
+    expect(mathlib?.mathlibRevision).toBe('fc4f59e577feb1a4956671bc04ac18aaaf8cd842');
   });
 
   it('resolves a saved receipt digest to the Lean 4.33 environment it recorded, and nothing else', () => {

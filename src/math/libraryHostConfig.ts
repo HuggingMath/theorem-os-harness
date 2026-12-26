@@ -79,7 +79,7 @@ const packageSchema = z
   .strict();
 export const lockSchema = z
   .object({
-    version: z.literal('1.2.0'),
+    version: z.enum(['1.2.0', '1.3.0']),
     packagesDir: z.literal('.lake/packages'),
     lakeDir: z.literal('.lake'),
     name: z.string().min(1),

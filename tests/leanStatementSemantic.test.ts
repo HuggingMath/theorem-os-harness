@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
+import { pinnedLeanRoot, pinnedLeanVersion } from './helpers/lean';
 import { leanStatementContextCommands, parseLeanStatementContexts } from '../src/math/leanStatementContext';
 import {
   leanStatementSemanticCommands,
@@ -73,7 +74,7 @@ it('validates long application spines in linear time and still rejects every mal
     expect(leanStatementSemanticSchema.safeParse({ ...minimal, kernelType }).success).toBe(false);
 });
 
-for (const version of ['4.8.0', '4.33.0']) {
+for (const version of ['4.8.0', pinnedLeanVersion]) {
   const executable =
     version === '4.8.0'
       ? path.join(
@@ -82,7 +83,7 @@ for (const version of ['4.8.0', '4.33.0']) {
           'bin',
           'lean',
         )
-      : path.join(os.homedir(), '.elan', 'toolchains', 'leanprover--lean4---v' + version, 'bin', 'lean');
+      : path.join(pinnedLeanRoot, 'bin', 'lean');
   it(`exports canonical kernel meaning, local definitions and chosen instances in Lean ${version}`, async () => {
     expect(fs.existsSync(executable), 'Required Lean toolchain: ' + executable).toBe(true);
     const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'statement-semantic-')));

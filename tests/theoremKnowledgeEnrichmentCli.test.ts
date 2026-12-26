@@ -3,10 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { LOCAL_EXAMPLE_TOOLCHAIN } from '../src/math/localExample';
 import { mathDigest } from '../src/math/mathRuntimeIo';
 
 const cli = path.resolve('bin/math.ts');
-const pin = 'leanprover/lean4:v4.33.0';
+const pin = LOCAL_EXAMPLE_TOOLCHAIN;
 const elan = process.env.ELAN_HOME || path.join(os.homedir(), '.elan');
 const bin = path.join(elan, 'toolchains', pin.replace('/', '--').replace(':', '---'), 'bin');
 let directory: string;

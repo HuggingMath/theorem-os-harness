@@ -26,6 +26,7 @@ export function assertWebContainerBoundary(
   inspectJson: string,
   apiKey: string,
   environment: WebEnvironment = 'standard',
+  recoveryRunId?: string,
 ) {
   assert.ok(!inspectJson.includes(apiKey), 'Docker metadata must not contain the API key.');
   const container = JSON.parse(inspectJson)[0];
@@ -68,6 +69,7 @@ export function assertWebContainerBoundary(
   );
   const volumes = container.Mounts?.filter((mount: { Type?: string }) => mount.Type === 'volume') || [];
   const destinations = environment === 'mathlib' ? [webProofJournalDirectory, '/var/tmp'] : [webProofJournalDirectory];
+  if (recoveryRunId) destinations.push('/var/theoremos-recovery');
   assert.deepEqual(
     volumes.map((volume: { Destination: string }) => volume.Destination).sort(),
     destinations.sort(),
@@ -76,7 +78,11 @@ export function assertWebContainerBoundary(
   for (const volume of volumes) {
     assert.equal(volume.Driver, 'local');
     assert.equal(volume.RW, true);
-    assert.match(volume.Name, /^[a-f0-9]{64}$/, 'The worker volume must use a Docker-generated anonymous name.');
+    if (volume.Destination === '/var/theoremos-recovery') {
+      assert.equal(volume.Name, `theoremos-recovery-${recoveryRunId}`, 'Recovery volume must belong to this run.');
+    } else {
+      assert.match(volume.Name, /^[a-f0-9]{64}$/, 'The worker volume must use a Docker-generated anonymous name.');
+    }
   }
   if (environment === 'mathlib') {
     assert.equal(container.HostConfig.Devices?.length, 1, 'The worker must receive only its FUSE device.');
@@ -205,6 +211,7 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
   const jobs = new WebJobs(
     {
       readiness: () => runner.readiness(),
+      discardRecovery: id => runner.discardRecovery(id),
       command: (id, command) => runner.command(id, command),
       run: (input, onMessage, signal) =>
         runner.run(
@@ -309,8 +316,7 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
         );
         return;
       }
-      if (Date.now() >= deadline)
-        throw new Error('The anonymous verification volume was not removed with its container.');
+      if (Date.now() >= deadline) throw new Error(`Smoke volume was not removed: ${name}`);
       await pause(200);
     }
   };
@@ -341,6 +347,11 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
       'web-runtime-no-provider',
       'Refusing to run smoke against an image without the offline fixture label.',
     );
+    const recovery = metadata.Config.Labels['org.theoremos.proof-recovery'] === 'v1';
+    const trackRun = (id: string) => {
+      containerIds.add(id);
+      if (recovery) observedVolumes.add(`theoremos-recovery-${id}`);
+    };
     assert.equal((await runner.readiness()).ready, true);
     for (const name of [
       'valid',
@@ -354,7 +365,7 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
       if (values.case !== 'all' && values.case !== name) continue;
       if (name === 'cancel-early') {
         const id = crypto.randomUUID();
-        containerIds.add(id);
+        trackRun(id);
         const controller = new AbortController();
         const messages: unknown[] = [];
         // run() synchronously spawns docker create before its first await. Abort now,
@@ -367,6 +378,8 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
         controller.abort();
         await assert.rejects(execution, { name: 'AbortError' });
         await noContainer({ id });
+        // This case calls the runner directly, outside WebJobs' terminal cleanup.
+        if (recovery) await runner.discardRecovery(id).catch(() => {});
         assert.equal(messages.length, 0, 'Early cancellation must prevent the worker from starting.');
         outcomes.push({ case: name, status: 'cancelled', containerRemoved: true, workerStarted: false });
         console.log(`Smoke ${name}: passed`);
@@ -388,7 +401,7 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
       if (name === 'valid' || name === 'mathlib-valid')
         input.knowledgeDigest = jobs.knowledge.importCatalog(owner, buildTheoremKnowledge([])).digest;
       const run = jobs.create(owner, input, provider);
-      containerIds.add(run.id);
+      trackRun(run.id);
       if (name === 'cancel' || name === 'mathlib-cancel') {
         await waitFor(run, () => run.events.some(event => event.type === 'worker_activity'));
         const captured = await runner.command(run.id, { type: 'capture' });
@@ -409,7 +422,12 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
           'The recorded worker method must match the configuration frozen by the service.',
         );
         const running = await docker(['container', 'inspect', `theoremos-web-${run.id}`]);
-        const volumes = assertWebContainerBoundary(running.stdout, apiKey, input.environment);
+        const volumes = assertWebContainerBoundary(
+          running.stdout,
+          apiKey,
+          input.environment,
+          recovery ? run.id : undefined,
+        );
         for (const name of volumes) {
           observedVolumes.add(name);
           const inspected = await docker(['volume', 'inspect', name]);
@@ -417,7 +435,7 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
           assert.equal(volume.Driver, 'local');
           assert.ok(
             !volume.Options || Object.keys(volume.Options).length === 0,
-            'An anonymous worker volume must not bind a host directory.',
+            'A worker volume must not bind a host directory.',
           );
         }
         jobs.cancel(owner, run.id);
@@ -432,14 +450,14 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
           jobs.storage.getArchive(owner, run.id, archive.id),
           'Cancelled evidence must remain downloadable after container removal.',
         );
-        for (const name of volumes) await noVolume(name);
         outcomes.push({
           case: name,
           status: run.status,
           containerRemoved: true,
           containerBoundaryVerified: true,
           keyAbsentFromDockerMetadata: true,
-          anonymousVolumesRemoved: volumes.length,
+          anonymousVolumesRemoved: volumes.length - (recovery ? 1 : 0),
+          ...(recovery ? { recoveryVolumeRemoved: true } : {}),
           commandCaptureVerified: true,
           observationRetained: true,
           archiveSaved: true,
@@ -572,6 +590,7 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
       }
       console.log(`Smoke ${name}: passed`);
     }
+    for (const name of observedVolumes) await noVolume(name);
     const outputRoot = path.join(root, 'out/web-runtime-smoke');
     fs.mkdirSync(outputRoot, { recursive: true });
     const report = {
@@ -592,7 +611,7 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
     for (const id of containerIds)
       await docker(['rm', '--force', '--volumes', `theoremos-web-${id}`], { allowFailure: true });
     for (const name of observedVolumes) {
-      // Only remove volumes this script observed on its own containers, never a global prune.
+      // Limit failure cleanup to the fixture's run IDs and inspected anonymous volumes.
       await docker(['volume', 'rm', name], { allowFailure: true });
     }
     if (!values['keep-image'] && builtFixture) await docker(['image', 'rm', image], { allowFailure: true });

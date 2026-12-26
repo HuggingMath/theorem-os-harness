@@ -1,6 +1,7 @@
 import { parse as parseToml } from 'smol-toml';
 import { z } from 'zod';
 import mathlibResource from '../../resources/mathlib/environment.json';
+import mathlib436Resource from '../../resources/mathlib/environment-4.36.json';
 import mathlib433Resource from '../../resources/mathlib/environment-4.33.json';
 import mathlib48Resource from '../../resources/mathlib/environment-4.8.json';
 import openaiMathResource from '../../resources/openai-math/environment.json';
@@ -81,7 +82,11 @@ const packageSchema = z
     configFile: z.enum(['lakefile.toml', 'lakefile.lean']),
   })
   .strict();
-const pinnedResource = <Id extends 'mathlib' | 'openai-math', Toolchain extends string>(id: Id, toolchain: Toolchain) =>
+const pinnedResource = <Id extends 'mathlib' | 'openai-math', Toolchain extends string>(
+  id: Id,
+  toolchain: Toolchain,
+  manifestVersion: '1.2.0' | '1.3.0' = '1.2.0',
+) =>
   z
     .object({
       schema: z.literal('theorem-os.lean-task-mathlib.v1'),
@@ -91,7 +96,7 @@ const pinnedResource = <Id extends 'mathlib' | 'openai-math', Toolchain extends 
       lakefile: z.string().min(1),
       manifest: z
         .object({
-          version: z.literal('1.2.0'),
+          version: z.literal(manifestVersion),
           packagesDir: z.literal('.lake/packages'),
           packages: z.array(packageSchema.extend({ scope: z.string().min(1) }).strict()).min(1),
           name: z.literal('theorem_os_problem'),
@@ -101,7 +106,8 @@ const pinnedResource = <Id extends 'mathlib' | 'openai-math', Toolchain extends 
         .strict(),
     })
     .strict();
-const resource = pinnedResource('mathlib', LOCAL_EXAMPLE_TOOLCHAIN).parse(mathlibResource);
+const resource = pinnedResource('mathlib', LOCAL_EXAMPLE_TOOLCHAIN, '1.3.0').parse(mathlibResource);
+const resource436 = pinnedResource('mathlib', 'leanprover/lean4:v4.36.0').parse(mathlib436Resource);
 const resource433 = pinnedResource('mathlib', 'leanprover/lean4:v4.33.0').parse(mathlib433Resource);
 // The OpenAI math comparator challenges pin their own Lean release and Mathlib revision.
 const resourceOpenaiMath = pinnedResource('openai-math', 'leanprover/lean4:v4.34.1').parse(openaiMathResource);
@@ -126,7 +132,7 @@ const resource48 = z
   .parse(mathlib48Resource);
 
 function mathlibConfiguration(
-  selected: typeof resource | typeof resource433 | typeof resource48 | typeof resourceOpenaiMath,
+  selected: typeof resource | typeof resource436 | typeof resource433 | typeof resource48 | typeof resourceOpenaiMath,
 ): LeanTaskEnvironmentConfig {
   const rootPackage = selected.manifest.packages.find(item => item.name === 'mathlib');
   const lakefile = parseToml(selected.lakefile);
@@ -315,10 +321,17 @@ let openaiCharacter: LeanTaskEnvironmentConfig | undefined;
 export const supersededLeanTaskEnvironments: readonly LeanTaskEnvironmentConfig[] = Object.freeze([
   configuration('standard', 'leanprover/lean4:v4.33.0', standardFilesFor('leanprover/lean4:v4.33.0')),
   mathlibConfiguration(resource433),
+  configuration('standard', 'leanprover/lean4:v4.36.0', standardFilesFor('leanprover/lean4:v4.36.0')),
+  mathlibConfiguration(resource436),
 ]);
 if (
   supersededLeanTaskEnvironments.map(item => item.dependencyDigest).join() !==
-  '8967318f7399ba5ef210a638ccdb0c4b056eb41c80fc871632f34a479500eff2,c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db'
+  [
+    '8967318f7399ba5ef210a638ccdb0c4b056eb41c80fc871632f34a479500eff2',
+    'c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db',
+    '7cd199b8744418ab314e29c99b9c0432a06de3564bdfcc7e1b95a9be383e01a9',
+    'c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5',
+  ].join()
 )
   throw new Error('lean_task_superseded_environment_changed');
 

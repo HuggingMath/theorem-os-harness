@@ -61,7 +61,7 @@ export function projectTacticSupport(projectRoot: string): { grind: boolean; ind
   const match = /^leanprover\/lean4:v(\d+)\.(\d+)\.\d+(?:-rc\d+)?$/u.exec(toolchain);
   return {
     grind: !!match && (Number(match[1]) > 4 || (Number(match[1]) === 4 && Number(match[2]) >= 24)),
-    inductionWithLocals: toolchain === 'leanprover/lean4:v4.36.0',
+    inductionWithLocals: toolchain === 'leanprover/lean4:v4.36.0' || toolchain === 'leanprover/lean4:v4.37.1',
   };
 }
 

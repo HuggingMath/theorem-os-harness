@@ -1,7 +1,7 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pinnedLeanRoot } from './helpers/lean';
 import { projectWebDeclarationArtifacts } from '../apps/web/declarationArtifacts';
 import { bootstrapLeanTask } from '../src/math/leanTask';
 import { canonicalMathJson, mathDigest } from '../src/math/mathRuntimeIo';
@@ -517,9 +517,9 @@ describe('durable declaration archive growth', () => {
 describe('independent declaration checks with the real verifier and Lean', () => {
   async function realFixture(helper: string, context = '') {
     const f = fixture(helper, context);
-    const toolchain = path.join(os.homedir(), '.elan/toolchains/leanprover--lean4---v4.33.0');
+    const toolchain = pinnedLeanRoot;
     if (!fs.existsSync(path.join(toolchain, 'bin/lean')))
-      throw new Error('Lean 4.33.0 is required for declaration artifact regressions.');
+      throw new Error('Declaration artifact regressions require Lean at ' + toolchain);
     const actual = await vi.importActual<typeof import('../src/math/verifier')>('../src/math/verifier');
     host.verify.mockImplementation(actual.checkManyFormalVerifications);
     f.options.env = {

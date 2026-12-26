@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
+import { pinnedLeanRoot, pinnedLeanVersion } from './helpers/lean';
 import {
   leanStatementContextCommands,
   leanStatementStructuresSchema,
@@ -165,7 +166,7 @@ it('measures field types and the complete context in UTF-8 bytes without adding 
   expect(() => parse(context)).toThrow('math_statement_elaboration_invalid');
 });
 
-for (const version of ['4.8.0', '4.33.0']) {
+for (const version of ['4.8.0', pinnedLeanVersion]) {
   const executable =
     version === '4.8.0'
       ? path.join(
@@ -173,7 +174,7 @@ for (const version of ['4.8.0', '4.33.0']) {
             path.join(os.homedir(), '.elan/toolchains/leanprover--lean4---v4.8.0'),
           'bin/lean',
         )
-      : path.join(os.homedir(), '.elan/toolchains/leanprover--lean4---v' + version, 'bin/lean');
+      : path.join(pinnedLeanRoot, 'bin', 'lean');
   it(`exports only direct imported structure and Prop-class fields with full types in Lean ${version}`, async () => {
     expect(fs.existsSync(executable), 'Required Lean toolchain: ' + executable).toBe(true);
     const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'statement-structures-')));

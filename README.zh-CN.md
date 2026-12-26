@@ -21,7 +21,7 @@
   </p>
   <p>
     <a href="https://github.com/HuggingMath/theorem-os-harness/actions/workflows/verify.yml"><img alt="Verify TheoremOS CI" src="https://img.shields.io/github/actions/workflow/status/HuggingMath/theorem-os-harness/verify.yml?branch=main&amp;style=flat&amp;labelColor=292524&amp;label=CI"></a>
-    <a href="./examples/README.md"><img alt="Lean 4.36.0" src="https://img.shields.io/badge/Lean-4.36.0-2f6f56?style=flat&amp;labelColor=292524"></a>
+    <a href="./examples/README.md"><img alt="Lean 4.37.1" src="https://img.shields.io/badge/Lean-4.37.1-2f6f56?style=flat&amp;labelColor=292524"></a>
     <a href="./LICENSE"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-c95633?style=flat&amp;labelColor=292524"></a>
   </p>
   <br>
@@ -48,7 +48,7 @@ TheoremOS Harness 接受 Lean 文件、自然语言或 TeX 题目。每次运行
 git clone https://github.com/HuggingMath/theorem-os-harness.git
 cd theorem-os-harness
 bun install --frozen-lockfile
-elan toolchain install leanprover/lean4:v4.36.0
+elan toolchain install leanprover/lean4:v4.37.1
 bun run math doctor --lean-only
 
 # 选择仓库外尚未使用的目录。
@@ -87,7 +87,7 @@ bun run math bootstrap-lean-task \
   --workspace "$THEOREMOS_CASE/workspace"
 ```
 
-安装 Codex CLI，把 `THEOREMOS_MANIFEST` 设为构建输出的 `buildManifestRef`，填入已认证的配置目录和服务商支持的模型 ID。下面的命令使用单人模式，最多求解 3 轮，跳过验收后的自动讲解。[Codex 配置](./docs/codex-skill-runtime.md#codex-configuration)
+安装 Codex CLI 0.180.0，把 `THEOREMOS_MANIFEST` 设为构建输出的 `buildManifestRef`，填入已认证的配置目录和服务商支持的模型 ID。下面的命令使用单人模式，最多求解 3 轮，跳过验收后的自动讲解。[Codex 配置](./docs/codex-skill-runtime.md#codex-configuration)
 
 ```bash
 export THEOREMOS_MANIFEST="/absolute/path/to/manifest.json"

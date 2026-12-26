@@ -1,19 +1,19 @@
 {
   "schema": "theorem-os.library-authoring.v1",
   "library": {
+    "catalogDigest": "2fef29a83fcbbddf74bfd8f883dc70253af1c2cd0e1b3161666f3ba2d9153b5e",
+    "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023",
+    "id": "theorem-os/core",
+    "revision": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.37.1-r6"
+  },
+  "baseLibrary": {
     "id": "theorem-os/core",
     "revision": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
     "catalogDigest": "3a58ad292aa13aa8f0324bf81e10ca8cb78f2b00ebf6dcaf622889ac6ddf89be",
     "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
   },
-  "baseLibrary": {
-    "id": "theorem-os/core",
-    "revision": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.33.0-r4",
-    "catalogDigest": "615d45c2236296bb3e3bb7f22b0516022f7fb2d02f3444a55898a7250c728e6f",
-    "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
-  },
   "environment": "mathlib",
-  "toolchain": "leanprover/lean4:v4.36.0",
+  "toolchain": "leanprover/lean4:v4.37.1",
   "modules": [
     {
       "file": "Submission/Library/TheoremOS/Analysis/FiniteInequalities.lean",
@@ -31,11 +31,11 @@
       "compilation": {
         "status": "compiled",
         "sourceSha256": "609d75ccb80963224bbdbdfb4f439784e698a81bc960ef68b82ef0b16c895ab2",
-        "oleanSha256": "9ffe738f230085c2b5248f1b0ea43c2b36bee719317723f0ceccff992996bcee",
+        "oleanSha256": "47b14893146be3cf731b4b4e3a356fe7e5ee791ce11d22dc541ca03d450c27a9",
         "checkedAxiomDependencies": 25,
         "sorryAxAbsent": true,
-        "toolchain": "leanprover/lean4:v4.36.0",
-        "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
+        "toolchain": "leanprover/lean4:v4.37.1",
+        "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023"
       },
       "history": [
         {
@@ -49,6 +49,18 @@
             "sorryAxAbsent": true,
             "toolchain": "leanprover/lean4:v4.33.0",
             "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+          }
+        },
+        {
+          "library": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
+          "compilation": {
+            "status": "compiled",
+            "sourceSha256": "609d75ccb80963224bbdbdfb4f439784e698a81bc960ef68b82ef0b16c895ab2",
+            "oleanSha256": "9ffe738f230085c2b5248f1b0ea43c2b36bee719317723f0ceccff992996bcee",
+            "checkedAxiomDependencies": 25,
+            "sorryAxAbsent": true,
+            "toolchain": "leanprover/lean4:v4.36.0",
+            "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
           }
         }
       ],
@@ -69,11 +81,11 @@
       "compilation": {
         "status": "compiled",
         "sourceSha256": "7c7729ba9d431d364091964b4953e3653f13d646633de21f69e36e76561cc124",
-        "oleanSha256": "82dcfd823280bbcc256400a49e70d608dcedb97254b014a8dc2cf9276def72f0",
+        "oleanSha256": "8c6c53ffe91e916ec9c183a7140a2329b8afe2a166f192303fa1d7be2f3ce34b",
         "checkedAxiomDependencies": 30,
         "sorryAxAbsent": true,
-        "toolchain": "leanprover/lean4:v4.36.0",
-        "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
+        "toolchain": "leanprover/lean4:v4.37.1",
+        "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023"
       },
       "history": [
         {
@@ -87,6 +99,18 @@
             "sorryAxAbsent": true,
             "toolchain": "leanprover/lean4:v4.33.0",
             "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+          }
+        },
+        {
+          "library": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
+          "compilation": {
+            "status": "compiled",
+            "sourceSha256": "7c7729ba9d431d364091964b4953e3653f13d646633de21f69e36e76561cc124",
+            "oleanSha256": "82dcfd823280bbcc256400a49e70d608dcedb97254b014a8dc2cf9276def72f0",
+            "checkedAxiomDependencies": 30,
+            "sorryAxAbsent": true,
+            "toolchain": "leanprover/lean4:v4.36.0",
+            "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
           }
         }
       ],
@@ -107,11 +131,11 @@
       "compilation": {
         "status": "compiled",
         "sourceSha256": "194e2291c672a8e26aa9712466c748188f8fdf292a66a332f9fb875816e41d62",
-        "oleanSha256": "fe2a46b8f1b8f76b5eb1df1bd3b8cfe6c8946d2edcb9d1ac2c147770e6bf00c6",
+        "oleanSha256": "07649123f9f3c18eb2bade190f6acb629a0e70852ee6019ea6780d96751c54af",
         "checkedAxiomDependencies": 21,
         "sorryAxAbsent": true,
-        "toolchain": "leanprover/lean4:v4.36.0",
-        "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
+        "toolchain": "leanprover/lean4:v4.37.1",
+        "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023"
       },
       "history": [
         {
@@ -125,6 +149,18 @@
             "sorryAxAbsent": true,
             "toolchain": "leanprover/lean4:v4.33.0",
             "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+          }
+        },
+        {
+          "library": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
+          "compilation": {
+            "status": "compiled",
+            "sourceSha256": "194e2291c672a8e26aa9712466c748188f8fdf292a66a332f9fb875816e41d62",
+            "oleanSha256": "fe2a46b8f1b8f76b5eb1df1bd3b8cfe6c8946d2edcb9d1ac2c147770e6bf00c6",
+            "checkedAxiomDependencies": 21,
+            "sorryAxAbsent": true,
+            "toolchain": "leanprover/lean4:v4.36.0",
+            "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
           }
         }
       ],
@@ -145,11 +181,11 @@
       "compilation": {
         "status": "compiled",
         "sourceSha256": "3e54be77e5ff88a68165c0da00eba9f8470b98423c254acc6450005bb78cb322",
-        "oleanSha256": "b5a8ca4039aa03c69b553509b2b6cbe94fe946622c6dbcb6707c27931ce35faa",
+        "oleanSha256": "f8a9d519fa5c822a370808bb72f30ec37eccec5133990fa2ef9e47b6df566438",
         "checkedAxiomDependencies": 20,
         "sorryAxAbsent": true,
-        "toolchain": "leanprover/lean4:v4.36.0",
-        "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
+        "toolchain": "leanprover/lean4:v4.37.1",
+        "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023"
       },
       "history": [
         {
@@ -163,6 +199,18 @@
             "sorryAxAbsent": true,
             "toolchain": "leanprover/lean4:v4.33.0",
             "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+          }
+        },
+        {
+          "library": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
+          "compilation": {
+            "status": "compiled",
+            "sourceSha256": "3e54be77e5ff88a68165c0da00eba9f8470b98423c254acc6450005bb78cb322",
+            "oleanSha256": "b5a8ca4039aa03c69b553509b2b6cbe94fe946622c6dbcb6707c27931ce35faa",
+            "checkedAxiomDependencies": 20,
+            "sorryAxAbsent": true,
+            "toolchain": "leanprover/lean4:v4.36.0",
+            "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
           }
         }
       ],
@@ -183,11 +231,11 @@
       "compilation": {
         "status": "compiled",
         "sourceSha256": "538b52cbc919b06bb686863e754a1fa81b8b67767edc0bca7b24049e4edb1e3b",
-        "oleanSha256": "fd8e8de986d393f4dcc80b915fab3e47dd993fb93f10719be16703240ad87955",
+        "oleanSha256": "ad6e3c10b022b791b25f53d9c710081b6fa9978d3019d5f307be086a3729d464",
         "checkedAxiomDependencies": 23,
         "sorryAxAbsent": true,
-        "toolchain": "leanprover/lean4:v4.36.0",
-        "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
+        "toolchain": "leanprover/lean4:v4.37.1",
+        "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023"
       },
       "history": [
         {
@@ -201,6 +249,18 @@
             "sorryAxAbsent": true,
             "toolchain": "leanprover/lean4:v4.33.0",
             "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+          }
+        },
+        {
+          "library": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
+          "compilation": {
+            "status": "compiled",
+            "sourceSha256": "538b52cbc919b06bb686863e754a1fa81b8b67767edc0bca7b24049e4edb1e3b",
+            "oleanSha256": "fd8e8de986d393f4dcc80b915fab3e47dd993fb93f10719be16703240ad87955",
+            "checkedAxiomDependencies": 23,
+            "sorryAxAbsent": true,
+            "toolchain": "leanprover/lean4:v4.36.0",
+            "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
           }
         }
       ],
@@ -221,11 +281,11 @@
       "compilation": {
         "status": "compiled",
         "sourceSha256": "bfbeadbbc68d114ea341f34c49095a4575dea2641901f9ddb7b06b3715d24e85",
-        "oleanSha256": "d9899fefa561efda0a33c674793254a68a31f5688e4f6ff449f6d61537682c8e",
+        "oleanSha256": "597a939fde0dc5e6d5aa20251c87ca93003807011fe66121439c5f0ff3566f98",
         "checkedAxiomDependencies": 22,
         "sorryAxAbsent": true,
-        "toolchain": "leanprover/lean4:v4.36.0",
-        "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
+        "toolchain": "leanprover/lean4:v4.37.1",
+        "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023"
       },
       "history": [
         {
@@ -239,6 +299,18 @@
             "sorryAxAbsent": true,
             "toolchain": "leanprover/lean4:v4.33.0",
             "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+          }
+        },
+        {
+          "library": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
+          "compilation": {
+            "status": "compiled",
+            "sourceSha256": "bfbeadbbc68d114ea341f34c49095a4575dea2641901f9ddb7b06b3715d24e85",
+            "oleanSha256": "d9899fefa561efda0a33c674793254a68a31f5688e4f6ff449f6d61537682c8e",
+            "checkedAxiomDependencies": 22,
+            "sorryAxAbsent": true,
+            "toolchain": "leanprover/lean4:v4.36.0",
+            "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
           }
         }
       ],
@@ -259,11 +331,11 @@
       "compilation": {
         "status": "compiled",
         "sourceSha256": "26c26079c694d7f2dfed3d16a1082eb42a89303110374150e04f6ea7f0ef3a86",
-        "oleanSha256": "9e9ee8ac8f4f68a1285a808ea22a83188e024041930277fda8465128938e26b5",
+        "oleanSha256": "a8aa9fac9d3870ad86edf39957c5140407dc59e5757e31d63cf96a380589ed89",
         "checkedAxiomDependencies": 23,
         "sorryAxAbsent": true,
-        "toolchain": "leanprover/lean4:v4.36.0",
-        "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
+        "toolchain": "leanprover/lean4:v4.37.1",
+        "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023"
       },
       "history": [
         {
@@ -277,6 +349,18 @@
             "sorryAxAbsent": true,
             "toolchain": "leanprover/lean4:v4.33.0",
             "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+          }
+        },
+        {
+          "library": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
+          "compilation": {
+            "status": "compiled",
+            "sourceSha256": "26c26079c694d7f2dfed3d16a1082eb42a89303110374150e04f6ea7f0ef3a86",
+            "oleanSha256": "9e9ee8ac8f4f68a1285a808ea22a83188e024041930277fda8465128938e26b5",
+            "checkedAxiomDependencies": 23,
+            "sorryAxAbsent": true,
+            "toolchain": "leanprover/lean4:v4.36.0",
+            "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
           }
         }
       ],
@@ -297,11 +381,11 @@
       "compilation": {
         "status": "compiled",
         "sourceSha256": "d4829ab41942c8be057a899470f0ef8c093604e764967bfc87bd40a23d4c3345",
-        "oleanSha256": "54a4f8ce7ee7efb1b2d8d1a8154d1cb930cd6f13dcb32e610a5db1051b287b09",
+        "oleanSha256": "6995f0fe9ca764db48d8593a675b428b57dc0780298fdd616f465c4ecd964fd7",
         "checkedAxiomDependencies": 22,
         "sorryAxAbsent": true,
-        "toolchain": "leanprover/lean4:v4.36.0",
-        "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
+        "toolchain": "leanprover/lean4:v4.37.1",
+        "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023"
       },
       "history": [
         {
@@ -315,6 +399,18 @@
             "sorryAxAbsent": true,
             "toolchain": "leanprover/lean4:v4.33.0",
             "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+          }
+        },
+        {
+          "library": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
+          "compilation": {
+            "status": "compiled",
+            "sourceSha256": "d4829ab41942c8be057a899470f0ef8c093604e764967bfc87bd40a23d4c3345",
+            "oleanSha256": "54a4f8ce7ee7efb1b2d8d1a8154d1cb930cd6f13dcb32e610a5db1051b287b09",
+            "checkedAxiomDependencies": 22,
+            "sorryAxAbsent": true,
+            "toolchain": "leanprover/lean4:v4.36.0",
+            "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
           }
         }
       ],
@@ -335,11 +431,11 @@
       "compilation": {
         "status": "compiled",
         "sourceSha256": "e1f357539f3452afa5ce96d3c641b0248d7c7f60a0046effb162d6c138cb6f5f",
-        "oleanSha256": "1e9f74f2ad95752fc05aaf0c2a074941d91a6f739ad50fe7acfd7e30cf677b5c",
+        "oleanSha256": "46897bb82c52744d7257fcfe2f967ab99598948c331191bbf17e44c06344a8ff",
         "checkedAxiomDependencies": 22,
         "sorryAxAbsent": true,
-        "toolchain": "leanprover/lean4:v4.36.0",
-        "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
+        "toolchain": "leanprover/lean4:v4.37.1",
+        "environmentDigest": "2d9665c96112b8a2eed8c5c6f7222bc77c93c63cc46221e8360b7d0323e52023"
       },
       "history": [
         {
@@ -353,6 +449,18 @@
             "sorryAxAbsent": true,
             "toolchain": "leanprover/lean4:v4.33.0",
             "environmentDigest": "c3ba186edb3024032ca0d87fa85b0eaa4f62c5d71588936132acebc12625c7db"
+          }
+        },
+        {
+          "library": "2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5",
+          "compilation": {
+            "status": "compiled",
+            "sourceSha256": "e1f357539f3452afa5ce96d3c641b0248d7c7f60a0046effb162d6c138cb6f5f",
+            "oleanSha256": "1e9f74f2ad95752fc05aaf0c2a074941d91a6f739ad50fe7acfd7e30cf677b5c",
+            "checkedAxiomDependencies": 22,
+            "sorryAxAbsent": true,
+            "toolchain": "leanprover/lean4:v4.36.0",
+            "environmentDigest": "c7d5cf55e182a082cd42869ec94656a48032afee154a2bdac4ec8553e738afb5"
           }
         }
       ],

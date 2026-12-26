@@ -9,12 +9,15 @@ import { fileURLToPath } from 'node:url';
 // Build-time only: use the worker's installed Lean, never a prebuilt Pantograph binary.
 const sourceCommit = '0ee70917fb93a5421157119362ecde806a4d881b';
 const sourceArchiveSha256 = '86c5f61ac931346378eaf53b76b98c83c7f4d39d477a6be61e8304d209b8eb56';
-const toolchain = process.env.THEOREMOS_PANTOGRAPH_TOOLCHAIN ?? 'leanprover/lean4:v4.36.0';
-if (!['leanprover/lean4:v4.34.1', 'leanprover/lean4:v4.36.0'].includes(toolchain))
+const toolchain = process.env.THEOREMOS_PANTOGRAPH_TOOLCHAIN ?? 'leanprover/lean4:v4.37.1';
+if (!['leanprover/lean4:v4.34.1', 'leanprover/lean4:v4.36.0', 'leanprover/lean4:v4.37.1'].includes(toolchain))
   throw new Error('Unsupported Pantograph build toolchain.');
 const versionNumber = toolchain.split(':v')[1];
-// Lean 4.36 changed InfoTree and kernel declaration APIs; upstream has no release for it yet.
-const sourcePatchesByToolchain: Record<string, string[]> = { 'leanprover/lean4:v4.36.0': ['lean4.36.0.patch'] };
+// Both releases use the InfoTree and kernel declaration APIs introduced in Lean 4.36.
+const sourcePatchesByToolchain: Record<string, string[]> = {
+  'leanprover/lean4:v4.36.0': ['lean4.36.0.patch'],
+  'leanprover/lean4:v4.37.1': ['lean4.36.0.patch', 'lean4.37.1.patch'],
+};
 const sourceUrl = `https://codeload.github.com/stanford-centaur/Pantograph/tar.gz/${sourceCommit}`;
 const output = path.resolve(process.argv[2] || '/opt/theoremos-pantograph');
 if (fs.existsSync(output)) throw new Error('Use a new Pantograph installation directory.');

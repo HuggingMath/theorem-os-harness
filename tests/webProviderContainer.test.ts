@@ -124,6 +124,24 @@ describe('offline web runtime container inspection assertions', () => {
     metadata[0].Mounts[0].Destination = '/var/run/docker.sock';
     expect(() => assertWebContainerBoundary(JSON.stringify(metadata), key, 'mathlib')).toThrow();
   });
+  it('allows only the recovery volume for the current run alongside anonymous volumes', () => {
+    const metadata = fixture();
+    const inspect = (id?: string) => assertWebContainerBoundary(JSON.stringify(metadata), key, 'standard', id);
+    expect(() => inspect('current')).toThrow('proof journal');
+    metadata[0].Mounts.push({
+      Type: 'volume',
+      Name: 'theoremos-recovery-current',
+      Driver: 'local',
+      RW: true,
+      Source: '/docker/volumes/theoremos-recovery-current',
+      Destination: '/var/theoremos-recovery',
+    });
+    expect(inspect('current')).toEqual(['b'.repeat(64), 'theoremos-recovery-current']);
+    expect(() => inspect('another')).toThrow('Recovery volume must belong to this run');
+    expect(() => inspect()).toThrow('proof journal');
+    metadata[0].Mounts[0].Name = 'theoremos-recovery-current';
+    expect(() => inspect('current')).toThrow('anonymous name');
+  });
   it('requires reports to bind the exact pinned Mathlib environment', () => {
     const trusted = getLeanTaskEnvironment('mathlib');
     const report = {

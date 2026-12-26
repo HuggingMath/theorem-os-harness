@@ -1189,7 +1189,7 @@ describe('parallel review retries after a validated revision request', () => {
     // scheduling tests must never launch Lean or manufacture an acceptance.
     const saved = JSON.parse(
       gunzipSync(
-        fs.readFileSync(new URL('./fixtures/web-formalization-fidelity-v2-lean4.36.json.gz', import.meta.url)),
+        fs.readFileSync(new URL('./fixtures/web-formalization-fidelity-v2-lean4.37.json.gz', import.meta.url)),
       ).toString(),
     );
     const f = fixture(

@@ -56,7 +56,7 @@ describe('Web workbench frozen hand-written library', () => {
     );
     expect(release.pack.modules).toHaveLength(53);
     expect(webLibraryCatalog().identity).toMatchObject(authoring.library);
-    expect(webLibraryCatalog().identity.revision).toBe('2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5');
+    expect(webLibraryCatalog().identity.revision).toBe('2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.37.1-r6');
     expect(release.digest).toBe(libraryPackDigest(release.pack));
     const upstream = release.pack.modules.filter(module => module.origin.kind === 'upstream');
     expect(upstream).toHaveLength(44);

@@ -9,6 +9,7 @@ import {
   observationTask,
   transferTask,
 } from '../../src/math/definitionLearning';
+import { LOCAL_EXAMPLE_TOOLCHAIN } from '../../src/math/localExample';
 import { mathDigest } from '../../src/math/mathRuntimeIo';
 import { fiberFixture } from './replay';
 import examples from './examples.json';
@@ -18,7 +19,7 @@ import observed from './product.observation.json';
 
 const file = path.join(import.meta.dirname, 'Transfer.lean');
 const lean = process.env.LEAN_EXECUTABLE || 'lean';
-const toolchain = 'leanprover/lean4:v4.36.0';
+const toolchain = LOCAL_EXAMPLE_TOOLCHAIN;
 const source = fs.readFileSync(file, 'utf8');
 const sha256 = mathDigest(source);
 // Keep the mapping from a calibration question to its exact proposition host-owned.

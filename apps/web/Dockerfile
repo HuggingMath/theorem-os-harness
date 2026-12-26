@@ -43,9 +43,9 @@ ENV ELAN_HOME=/opt/elan \
     DEEPSCIENTIST_MATH_SANDBOX_BACKEND=bwrap \
     DEEPSCIENTIST_MATH_TRUSTED_ELAN_ROOTS=/opt/elan
 COPY scripts/install-elan.sh ./scripts/install-elan.sh
-RUN npm install --global @openai/codex@0.172.0 \
+RUN npm install --global @openai/codex@0.180.0 \
     && sh scripts/install-elan.sh \
-    && elan toolchain install leanprover/lean4:v4.36.0 \
+    && elan toolchain install leanprover/lean4:v4.37.1 \
     && chmod -R a+rX /opt/elan \
     && mkdir -p /work && chown 10001:10001 /work \
     && install -d -o 10001 -g 10001 -m 0700 /var/theoremos-proof /var/theoremos-recovery
@@ -56,7 +56,7 @@ RUN apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-reco
     && rm -rf /var/lib/apt/lists/*
 COPY resources/mathlib/environment.json ./resources/mathlib/environment.json
 COPY scripts/prepare-web-mathlib.ts ./scripts/prepare-web-mathlib.ts
-RUN --mount=type=cache,id=theoremos-mathlib-v4.36.0,target=/var/cache/theoremos-mathlib,sharing=locked \
+RUN --mount=type=cache,id=theoremos-mathlib-v4.37.1,target=/var/cache/theoremos-mathlib,sharing=locked \
     MATHLIB_CACHE_DIR=/var/cache/theoremos-mathlib bun scripts/prepare-web-mathlib.ts \
     && chmod -R a+rX /opt/theoremos-mathlib \
     && chown 10001:10001 /var/tmp && chmod 0700 /var/tmp
@@ -66,10 +66,11 @@ RUN bun scripts/build-pantograph.ts /opt/theoremos-pantograph
 
 FROM worker-mathlib AS worker
 ENV TMPDIR=/tmp \
-    PATH=/opt/elan/toolchains/leanprover--lean4---v4.36.0/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin \
-    DEEPSCIENTIST_MATH_TRUSTED_ELAN_ROOTS=/opt/elan/toolchains/leanprover--lean4---v4.36.0 \
+    PATH=/opt/elan/toolchains/leanprover--lean4---v4.37.1/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin \
+    DEEPSCIENTIST_MATH_TRUSTED_ELAN_ROOTS=/opt/elan/toolchains/leanprover--lean4---v4.37.1 \
     DEEPSCIENTIST_MATH_TRUSTED_CACHE_ROOTS=/opt/theoremos-mathlib/.lake/packages
-COPY --from=source /opt/theorem-os /opt/theorem-os
+# Local checkouts can contain owner-only sources. The worker imports them as UID 10001.
+COPY --from=source --chmod=a+rX /opt/theorem-os /opt/theorem-os
 RUN bun scripts/prepare-web-library.ts \
     && chmod -R a+rX /opt/theoremos-library
 # Use the installed binaries directly: the verifier mounts the toolchain read-only.

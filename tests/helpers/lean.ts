@@ -1,6 +1,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { LOCAL_EXAMPLE_TOOLCHAIN } from '../../src/math/localExample';
+
+// These fixtures bootstrap the current standard environment, even on hosts with several Lean releases.
+export const pinnedLeanVersion = LOCAL_EXAMPLE_TOOLCHAIN.split(':v')[1]!;
+export const pinnedLeanRoot = path.join(
+  process.env.ELAN_HOME || path.join(os.homedir(), '.elan'),
+  'toolchains',
+  'leanprover--lean4---v' + pinnedLeanVersion,
+);
 
 /** Use the requested release, or the newest installed elan toolchain for optional local checks. */
 export function newestLeanBinary(): string | undefined {

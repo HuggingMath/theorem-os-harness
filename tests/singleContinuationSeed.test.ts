@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pinnedLeanRoot } from './helpers/lean';
 import { canonicalMathJson, mathDigest } from '../src/math/mathRuntimeIo';
 import { projectMathematicsRuntimeEnvironment } from '../src/math/mathRuntimeEnvironment';
 import type { MathematicsVerifierBatchRequest } from '../src/math/verifier';
@@ -65,7 +66,7 @@ function fixture(keyword = 'lemma', localPackages = false, bare = false) {
       'Dependency',
     ]);
     const pin = git(dependency, ['rev-parse', 'HEAD']);
-    const compile = path.join(process.env.HOME!, '.elan', 'toolchains', 'leanprover--lean4---v4.36.0', 'bin', 'lean');
+    const compile = path.join(pinnedLeanRoot, 'bin', 'lean');
     fs.mkdirSync(path.join(dependency, '.lake/build/lib/lean'), { recursive: true });
     execFileSync(compile, ['-o', '.lake/build/lib/lean/FixtureDep.olean', 'FixtureDep.lean'], { cwd: dependency });
     fs.appendFileSync(
@@ -225,7 +226,10 @@ function fixture(keyword = 'lemma', localPackages = false, bare = false) {
   });
   writeSolverRunState(stateFile, state);
   const environmentFile = path.join(directory, 'environment-solver.json');
-  const environment = projectMathematicsRuntimeEnvironment({ PATH: process.env.PATH });
+  const environment = projectMathematicsRuntimeEnvironment({
+    PATH: process.env.PATH,
+    DEEPSCIENTIST_MATH_SANDBOX_BACKEND: process.env.DEEPSCIENTIST_MATH_SANDBOX_BACKEND,
+  });
   fs.writeFileSync(environmentFile, canonicalMathJson(environment), { mode: 0o400 });
   // This models the separately frozen skill projection owned by run.ts, outside the Lean source set.
   const skill = path.join(worktree, '.agents', 'skills', 'theoremos-research', 'SKILL.md');

@@ -8,6 +8,7 @@ import { maskLeanCommentsAndStrings } from './leanSyntax';
 import {
   getLeanTaskEnvironment,
   recordedLeanTaskEnvironment,
+  supersededLeanTaskEnvironments,
   type LeanTaskEnvironment,
   type LeanTaskEnvironmentConfig,
 } from './leanTaskEnvironment';
@@ -368,7 +369,9 @@ export function readLeanTaskReceipt(file: string): LeanTaskReceipt {
     parsed.environment === undefined &&
     parsed.environmentDigest === undefined;
   const environment = legacy
-    ? getLeanTaskEnvironment('standard')
+    ? [getLeanTaskEnvironment('standard'), ...supersededLeanTaskEnvironments].find(
+        item => item.id === 'standard' && item.toolchain === parsed.toolchain,
+      )
     : seed.environment &&
       seed.environmentDigest &&
       recordedLeanTaskEnvironment(seed.environment, seed.environmentDigest);

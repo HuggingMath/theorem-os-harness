@@ -115,7 +115,7 @@ DEEPSCIENTIST_MATH_SANDBOX_BACKEND=bwrap bun scripts/mathematics/verifyFirstProo
   --directory "$fp_root/offline-fixture" --build-manifest "$manifest"
 ```
 
-练习使用 Lean 4.36.0 标准库和[本地验证沙箱](../getting-started/README.md)。`candidate-checks.json` 保存两次检查，`offline-fixture.json` 记录三项核验结果，以及 `benchmark: false` 和 `modelInvoked: false`。
+练习使用 Lean 4.37.1 标准库和[本地验证沙箱](../getting-started/README.md)。`candidate-checks.json` 保存两次检查，`offline-fixture.json` 记录三项核验结果，以及 `benchmark: false` 和 `modelInvoked: false`。
 
 ## 汇总与证据口径
 

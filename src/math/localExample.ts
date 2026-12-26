@@ -4,10 +4,10 @@ import { z } from 'zod';
 import { canonicalMathProblemStatementPayloads, type MathProblemContract } from './contracts';
 import { canonicalMathJson, mathDigest, readMathJson, writeMathJsonDurable } from './mathRuntimeIo';
 import { hashMathFormalSourceDeclaration } from './leanSource';
-import { mathGitText } from './mathGit';
+import { mathGitBytes, mathGitText } from './mathGit';
 import { assertMathCanonicalPath } from './paths';
 
-export const LOCAL_EXAMPLE_TOOLCHAIN = 'leanprover/lean4:v4.36.0';
+export const LOCAL_EXAMPLE_TOOLCHAIN = 'leanprover/lean4:v4.37.1';
 
 // The pinned web practice and existing v1 receipts share these exact sources.
 export const LOCAL_EXAMPLE_STATEMENT =
@@ -132,7 +132,19 @@ export function readLocalExampleReceipt(file: string): LocalExampleReceipt {
     canonicalMathJson(parsed.solverOwnedFiles) !== canonicalMathJson(['Submission.lean'])
   )
     throw new Error('Local example identity changed; prepare a new case.');
-  for (const [relative, source] of Object.entries(trustedSources)) {
+  // The v1 receipt predates dependency digests. Its initial Git tree pins the tutorial toolchain.
+  const options = { timeout: 30_000, maxBuffer: 8_000 };
+  const initial = mathGitText(workspace, ['--no-replace-objects', 'rev-list', '--max-parents=0', 'HEAD'], options);
+  const toolchain = mathGitBytes(
+    workspace,
+    ['--no-replace-objects', 'cat-file', 'blob', initial + ':generated/addition/lean-toolchain'],
+    options,
+  ).toString('utf8');
+  if (
+    ![trustedSources['lean-toolchain'], 'leanprover/lean4:v4.36.0\n', 'leanprover/lean4:v4.33.0\n'].includes(toolchain)
+  )
+    throw new Error('Local example protected file changed: lean-toolchain');
+  for (const [relative, source] of Object.entries({ ...trustedSources, 'lean-toolchain': toolchain })) {
     const target = path.join(project, relative);
     assertMathCanonicalPath(target);
     if (fs.readFileSync(target, 'utf8') !== source)

@@ -350,7 +350,7 @@ end User
     const manifest = JSON.parse(fs.readFileSync(path.join(receipt.projectRoot, 'lake-manifest.json'), 'utf8'));
     expect(receipt.environment).toBe('mathlib');
     expect(receipt.environmentDigest).toBe(environment.dependencyDigest);
-    expect(environment.mathlibRevision).toBe('fc4f59e577feb1a4956671bc04ac18aaaf8cd842');
+    expect(environment.mathlibRevision).toBe('58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf');
     expect(environment.toolchain).toBe(LOCAL_EXAMPLE_TOOLCHAIN);
     expect(manifest.packages).toHaveLength(9);
     expect(manifest.packages.find((item: { name: string }) => item.name === 'mathlib')).toMatchObject({
@@ -497,30 +497,36 @@ end User
     );
   });
 
-  it('keeps legacy standard-library receipts verifiable against their original seed bytes', () => {
-    const { receipt } = fixture();
-    const message =
-      'TheoremOS Lean task seed\n\n' +
-      JSON.stringify({ schema: 'theorem-os.lean-task-seed.v1', sourceHash: mathDigest(source), task });
-    git(receipt.workspaceRoot, [
-      '-c',
-      'user.name=Test',
-      '-c',
-      'user.email=test@localhost',
-      'commit',
-      '--amend',
-      '--no-gpg-sign',
-      '--quiet',
-      '--cleanup=verbatim',
-      '-m',
-      message,
-    ]);
-    const { environment: _environment, environmentDigest: _digest, ...legacy } = receipt;
-    legacy.baseCommit = git(receipt.workspaceRoot, ['rev-parse', 'HEAD']);
-    fs.writeFileSync(receipt.activeProblemPath, JSON.stringify(legacy));
-    expect(readLeanTaskReceipt(receipt.activeProblemPath)).toEqual(legacy);
-    expect(() => readSolverProblem(receipt.workspaceRoot, receipt.activeProblemPath)).not.toThrow();
-  });
+  it.each([LOCAL_EXAMPLE_TOOLCHAIN, 'leanprover/lean4:v4.36.0'])(
+    'checks legacy %s receipts against their original seed bytes',
+    toolchain => {
+      const { receipt } = fixture();
+      fs.writeFileSync(path.join(receipt.projectRoot, 'lean-toolchain'), toolchain + '\n');
+      git(receipt.workspaceRoot, ['add', '--', 'generated']);
+      const message =
+        'TheoremOS Lean task seed\n\n' +
+        JSON.stringify({ schema: 'theorem-os.lean-task-seed.v1', sourceHash: mathDigest(source), task });
+      git(receipt.workspaceRoot, [
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@localhost',
+        'commit',
+        '--amend',
+        '--no-gpg-sign',
+        '--quiet',
+        '--cleanup=verbatim',
+        '-m',
+        message,
+      ]);
+      const { environment: _environment, environmentDigest: _digest, ...legacy } = receipt;
+      legacy.toolchain = toolchain;
+      legacy.baseCommit = git(receipt.workspaceRoot, ['rev-parse', 'HEAD']);
+      fs.writeFileSync(receipt.activeProblemPath, JSON.stringify(legacy));
+      expect(readLeanTaskReceipt(receipt.activeProblemPath)).toEqual(legacy);
+      expect(() => readSolverProblem(receipt.workspaceRoot, receipt.activeProblemPath)).not.toThrow();
+    },
+  );
 
   it('does not let a new receipt drop or change its environment binding', () => {
     const { receipt } = fixture();

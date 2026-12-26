@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LOCAL_EXAMPLE_TOOLCHAIN } from '../src/math/localExample';
+import { pinnedLeanRoot } from './helpers/lean';
 import {
   collectLeanKnowledgeEnrichment,
   leanKnowledgeCollectorIdentity,
@@ -20,8 +22,8 @@ vi.mock('../src/math/verifier', () => ({
   formalVerificationToolIdentity: () => 'a'.repeat(64),
   resolveMathematicsLakePackagesCache: resolveCache,
 }));
-const toolchain = 'leanprover/lean4:v4.33.0';
-const bin = path.join(os.homedir(), '.elan', 'toolchains', 'leanprover--lean4---v4.33.0', 'bin');
+const toolchain = LOCAL_EXAMPLE_TOOLCHAIN;
+const bin = path.join(pinnedLeanRoot, 'bin');
 const available = fs.existsSync(path.join(bin, 'lean')) && fs.existsSync(path.join(bin, 'lake'));
 const original =
   'namespace A\n' +

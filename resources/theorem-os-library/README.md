@@ -1,6 +1,6 @@
 # TheoremOS workbench library
 
-[The release catalog](release/catalog.json) contains 53 Lean modules and 1,964 searchable theorem and definition interfaces. It pins `theorem-os/core` revision `2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.36.0-r5` to Lean 4.36.0 and Mathlib `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`.
+[The release catalog](release/catalog.json) contains 53 Lean modules and 1,964 searchable theorem and definition interfaces. It pins `theorem-os/core` revision `2902dec1e973bd70dad0444a8dc2320cf81d90fd-lean4.37.1-r6` to Lean 4.37.1 and Mathlib `58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf`.
 
 From the repository root, check the version and search for a declaration.
 
@@ -22,7 +22,8 @@ The catalog records each module's source hash, origin, imports and public declar
 Follow [compatibility.json](compatibility.json) from the licensed inputs to the release bytes. Local imports use `Submission.Library.TheoremOS.*` while declaration names retain their original namespaces. Upstream `Sources:` notes are preserved.
 
 1. [The Lean 4.33 patch](lean4.33.0.patch) records proof adaptations after import renaming. The grant identifies the r4 inputs. Use the catalog's `sha256` to locate a current source object.
-2. [The Lean 4.36 patch](lean4.36.0.patch) records changes to ten upstream modules and the local `Analysis/FiniteInequalities`. `environmentUpgrade` pairs the r4 and r5 hashes. The body of `TheoremOS.Probability.pmfMixture` now constructs the uniform PMF with `PMF.ofFintype`. Its type and all indexed statements are preserved.
-3. In `authoring.json`, `sourceSha256` identifies the submitted copy, `compilation` describes the release build and `history` retains the prior compilation record. Only `Analysis/FiniteInequalities` differs from its authored copy.
+2. [The Lean 4.36 patch](lean4.36.0.patch) records changes to ten upstream modules and the local `Analysis/FiniteInequalities`. `previousEnvironmentUpgrades` pairs the r4 and r5 hashes. The body of `TheoremOS.Probability.pmfMixture` now constructs the uniform PMF with `PMF.ofFintype`. Its type and all indexed statements are preserved.
+3. [The Lean 4.37.1 patch](lean4.37.1.patch) qualifies the Fourier names in `Analysis/LittlewoodPolynomial` with `AddCircle`. `environmentUpgrade` pairs the r5 and r6 hashes.
+4. In `authoring.json`, `sourceSha256` identifies the submitted copy, `compilation` describes the release build and `history` retains earlier compilation records. Only `Analysis/FiniteInequalities` differs from its authored copy.
 
 All 53 modules were recompiled for this release. The recorded `#print axioms` checks over all 1,964 interfaces report only `propext`, `Classical.choice` and `Quot.sound`.
