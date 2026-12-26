@@ -292,7 +292,18 @@ describe('fixed Lean draft audit', () => {
     expect(input.original).toBe(request.statement);
     expect(input.source).toBe(candidate.source);
     expect(JSON.stringify(input)).not.toContain('private proof note');
-    expect(options.outputSchema).toMatchObject({ required: expect.arrayContaining(['questions']) });
+    expect(options.outputSchema).toMatchObject({
+      required: expect.arrayContaining(['questions']),
+      properties: { issues: { items: { required: expect.arrayContaining(['replacement']) } } },
+    });
+    const suggested = { ...output, issues: [{ ...output.issues[0], leanFragment: 'n + 0', replacement: '0 + n' }] };
+    expect(assertFormalizationAuditReview(evidence, suggested)).toEqual(suggested);
+    expect(
+      assertFormalizationAuditReview(evidence, {
+        ...suggested,
+        issues: [{ ...suggested.issues[0], replacement: null }],
+      }),
+    ).toBeDefined();
     expect(result.review).toEqual(output);
     expect(() => assertFormalizationAuditReview(evidence, { ...output, questions: [] })).toThrow();
     expect(() =>

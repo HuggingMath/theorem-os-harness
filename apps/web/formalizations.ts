@@ -1,5 +1,6 @@
 import { queueCounts } from './queueCounts';
-import type { WorkerFormalizationAuditInput } from './formalizationAuditTypes';
+import { draftSearchSchema, type DraftSearch, type WorkerFormalizationAuditInput } from './formalizationAuditTypes';
+import { sanityProbes } from './statementSanity';
 import crypto from 'node:crypto';
 import {
   assertFormalizationCompiledCandidate,
@@ -15,6 +16,7 @@ import {
   type FormalizationRequest,
 } from '../../src/math/formalization';
 import { assertFormalizationAuditResult, type FormalizationAuditResult } from '../../src/math/formalizationAudit';
+import { formalizationHeaderRanges } from '../../src/math/formalizationSource';
 import { reportedTotalTokens } from '../../src/solver/usageBudget';
 import { getLeanTaskEnvironment, recordedLeanTaskEnvironment } from '../../src/math/leanTaskEnvironment';
 import { canonicalMathJson, mathDigest } from '../../src/math/mathRuntimeIo';
@@ -59,7 +61,7 @@ function recordProgress(item: WebFormalization, progress: WebFormalizationProgre
   return changed;
 }
 
-type DraftAudit = { evidence: unknown; result: FormalizationAuditResult };
+type DraftAudit = { evidence: unknown; result: FormalizationAuditResult; search?: DraftSearch };
 type Record = {
   owner: string;
   formalization: WebFormalization;
@@ -206,7 +208,91 @@ function verifyDraftAudit(item: WebFormalization, receipt: DraftAudit, current: 
   )
     throw new Error('formalization_audit_binding_mismatch');
   assertFormalizationAuditResult(evidence, result);
-  return result.review;
+  if (receipt.search) {
+    const search = draftSearchSchema.parse(receipt.search);
+    const targets = new Set(search.targets);
+    const found = new Set(search.refutations.map(proof => proof.target));
+    if (
+      search.sourceSha256 !== evidence.sourceSha256 ||
+      search.snapshotDigest !== evidence.snapshotDigest ||
+      search.targets.length !== targets.size ||
+      search.refutations.length !== found.size ||
+      (search.status === 'unavailable' && found.size) ||
+      (search.status === 'checked' && !targets.size) ||
+      search.targets.some(name => !evidence.targets.some(target => target.name === name)) ||
+      search.refutations.some(proof => !targets.has(proof.target))
+    )
+      throw new Error('formalization_refutation_binding_mismatch');
+    // Check the worker's proposals on admission. Historical receipts survive changes to search heuristics.
+    if (current && search.status !== 'unavailable') {
+      const probes = sanityProbes(evidence.candidate.source, item.environment, 'initial');
+      if (
+        canonicalMathJson(search.targets) !== canonicalMathJson([...new Set(probes.map(p => p.target))]) ||
+        search.refutations.some(
+          proof =>
+            !probes.some(
+              probe =>
+                probe.target === proof.target &&
+                probe.proof === proof.proof &&
+                probe.kind === proof.kind &&
+                probe.witness === proof.witness &&
+                canonicalMathJson(probe.opens) === canonicalMathJson(proof.opens),
+            ),
+        )
+      )
+        throw new Error('formalization_refutation_probe_mismatch');
+    }
+  }
+  return {
+    draftReview: result.review,
+    ...(receipt.search
+      ? {
+          draftSearch: {
+            ...receipt.search,
+            ...(receipt.search.refutations.length ? { statement: evidence.candidate.source } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+/** Only the detail view exposes coordinates into the immutable submitted source. */
+function withRevisionTargets(item: WebFormalization): WebFormalization {
+  const source = item.fixedDraft ?? item.report?.statement ?? item.compiled?.source;
+  if (!source || active(item)) return item;
+  try {
+    return { ...item, revisionTargets: formalizationHeaderRanges(source) };
+  } catch {
+    // An incomplete draft can still be read and corrected in the full editor.
+    return item;
+  }
+}
+
+/** Reparse both files. A different declaration, command, proof or unselected header invalidates the edit. */
+export function matchesDraftRevision(base: string, revised: string, names: readonly string[]): boolean {
+  if (!names.length || new Set(names).size !== names.length) return false;
+  try {
+    const before = formalizationHeaderRanges(base);
+    const after = formalizationHeaderRanges(revised);
+    if (before.length !== after.length) return false;
+    const changed = new Set<string>();
+    let oldEnd = 0,
+      newEnd = 0;
+    for (const [index, old] of before.entries()) {
+      const next = after[index]!;
+      if (next.name !== old.name || base.slice(oldEnd, old.start) !== revised.slice(newEnd, next.start)) return false;
+      if (base.slice(old.start, old.end) !== revised.slice(next.start, next.end)) changed.add(old.name);
+      oldEnd = old.end;
+      newEnd = next.end;
+    }
+    return (
+      base.slice(oldEnd) === revised.slice(newEnd) &&
+      changed.size === names.length &&
+      names.every(name => changed.has(name))
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Credentials live only in queued inputs. Ended records belong to the session/account directory. */
@@ -343,6 +429,9 @@ export class WebFormalizations {
     }
   }
   read(owner: string, id: string): WebFormalization {
+    return withRevisionTargets(this.detail(owner, id));
+  }
+  private detail(owner: string, id: string): WebFormalization {
     const record = this.required(owner, id),
       value = record.formalization;
     if (value.status === 'audited') {
@@ -350,7 +439,7 @@ export class WebFormalizations {
         const receipt = this.storage.getRecord<DraftAudit>([...recordPath(owner, id), 'draft-audit.json']);
         if (!receipt || formalizationDigest(receipt) !== record.draftAuditSha256)
           throw new Error('formalization_audit_evidence_changed');
-        return { ...value, draftReview: verifyDraftAudit(value, receipt, false) };
+        return { ...value, ...verifyDraftAudit(value, receipt, false) };
       } catch {
         throw new WebStorageError(409, '草稿复核记录与提交内容不一致，请重新复核。');
       }
@@ -484,6 +573,7 @@ export class WebFormalizations {
         canonicalMathJson({
           original: request.original,
           ...(request.fixedDraft !== undefined ? { fixedDraft: request.fixedDraft } : {}),
+          ...(request.revision ? { revision: request.revision } : {}),
           ...(request.communitySource ? { communitySource: request.communitySource } : {}),
           environment: request.environment,
           effort: request.effort,
@@ -535,6 +625,20 @@ export class WebFormalizations {
     if (this.closing) throw new WebStorageError(503, '服务正在停止，请稍后重试。');
     if (request.fixedDraft !== undefined && (request.solve || request.humanReview))
       throw new WebStorageError(400, '固定草稿复核只能单独运行。');
+    if (request.revision) {
+      const { baseId, targets } = request.revision;
+      const base = this.detail(owner, baseId);
+      const source = base.fixedDraft ?? base.report?.statement ?? base.compiled?.source;
+      if (
+        active(base) ||
+        !source ||
+        !request.fixedDraft ||
+        base.original !== request.original ||
+        base.environment !== request.environment ||
+        !matchesDraftRevision(source, request.fixedDraft, targets)
+      )
+        throw new WebStorageError(409, '修订范围与原稿不符。请只修改选中定理的陈述，并保留名称、证明和其他内容。');
+    }
     if (request.humanReview && !request.solve) throw new WebStorageError(400, '人工审核模式需要启用证明研究。');
     if (request.solve && !this.startResearch) throw new WebStorageError(503, '自动证明运行环境尚未就绪。');
     if (this.jobs.size >= this.limits.queueLimit) throw new WebStorageError(429, '形式化队列已满，请稍后重试。');
@@ -547,6 +651,7 @@ export class WebFormalizations {
       original: request.original,
       ...(request.fixedDraft !== undefined ? { fixedDraft: request.fixedDraft } : {}),
       ...(request.communitySource ? { communitySource: request.communitySource } : {}),
+      ...(request.revision ? { revision: request.revision } : {}),
       environment: request.environment,
       model,
       providerId: provider.id,
@@ -996,7 +1101,11 @@ export class WebFormalizations {
       if (!this.current(job) || !active(job.record.formalization)) return;
       if (!result) throw new Error('formalization_worker_no_result');
       if (result.status === 'audited') {
-        const receipt = { evidence: result.evidence, result: result.result };
+        const receipt = {
+          evidence: result.evidence,
+          result: result.result,
+          ...(result.search ? { search: result.search } : {}),
+        };
         const item = job.record.formalization;
         verifyDraftAudit(item, receipt, true);
         this.storage.saveRecord([...recordPath(job.record.owner, item.id), 'draft-audit.json'], receipt, true);

@@ -1,5 +1,5 @@
 import { retiredWebRunInputError } from './researchMode';
-import type { WorkerFormalizationAuditInput } from './formalizationAuditTypes';
+import { draftSearchSchema, type WorkerFormalizationAuditInput } from './formalizationAuditTypes';
 import { spawn } from 'node:child_process';
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -421,6 +421,7 @@ const formalizationMessageSchema = z.union([
       status: z.literal('audited'),
       evidence: z.record(z.unknown()),
       result: formalizationAuditResultSchema,
+      search: draftSearchSchema.optional(),
     })
     .strict(),
   z

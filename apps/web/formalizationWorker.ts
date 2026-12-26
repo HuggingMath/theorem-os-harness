@@ -1,4 +1,6 @@
-import { webFixedDraftSchema, type WorkerFormalizationAuditInput } from './formalizationAuditTypes';
+import { sanityProbes } from './statementSanity';
+import { checkFormalizationRefutations } from '../../src/solver/formalizationRefutation';
+import { webFixedDraftSchema, type DraftSearch, type WorkerFormalizationAuditInput } from './formalizationAuditTypes';
 import fs from 'node:fs';
 import type net from 'node:net';
 import os from 'node:os';
@@ -10,6 +12,7 @@ import {
   directFormalizationEvidenceSchema,
   fixedDraftEvidenceSchema,
   type FormalizationRequest,
+  type FixedDraftEvidence,
   prepareFormalization,
   readFormalizationArtifact,
 } from '../../src/math/formalization';
@@ -208,6 +211,67 @@ export async function compileFixedDraft(
   });
 }
 
+/** A bounded, independent search. Only a kernel-checked negation can refute a submitted claim. */
+export async function searchFixedDraft(
+  directory: string,
+  evidence: FixedDraftEvidence,
+  remainingMs: number,
+  check = checkFormalizationRefutations,
+): Promise<DraftSearch> {
+  const { sourceSha256, snapshotDigest, request } = evidence;
+  const unavailable: DraftSearch = {
+    sourceSha256,
+    snapshotDigest,
+    status: 'unavailable',
+    targets: [],
+    refutations: [],
+  };
+  try {
+    const probes = sanityProbes(evidence.candidate.source, request.environment, 'initial');
+    if (!probes.length) return unavailable;
+    const targets = [...new Set(probes.map(probe => probe.target))];
+    // Cold Mathlib imports dominate the two isolated Lean invocations. Leave time for the worker response.
+    const searchLimitMs = 300_000;
+    const timeoutMs = remainingMs ? Math.min(searchLimitMs, remainingMs - 3000) : searchLimitMs;
+    if (timeoutMs <= 0) return { ...unavailable, status: 'timed_out', targets };
+    const result = await check(
+      directory,
+      evidence.draft,
+      request.environment,
+      probes.map(({ target, opens, proof, witness }) => ({ target, opens, proof, explanation: witness })),
+      { env: process.env, timeoutMs, library: request.library },
+    );
+    if (result.sourceSha256 !== sourceSha256) return unavailable;
+    const refutations: DraftSearch['refutations'] = [];
+    if (result.status === 'checked') {
+      for (const [index, probe] of result.probes.entries()) {
+        if (probe.status !== 'refuted' || !probe.axioms || refutations.some(hit => hit.target === probe.target))
+          continue;
+        const proposed = probes[index];
+        if (!proposed || proposed.target !== probe.target || proposed.proof !== probe.proof) return unavailable;
+        refutations.push({
+          target: probe.target,
+          proof: probe.proof,
+          opens: probe.opens,
+          witness: proposed.witness,
+          kind: proposed.kind,
+          axioms: probe.axioms,
+        });
+      }
+    }
+    return {
+      sourceSha256,
+      snapshotDigest,
+      status: result.timedOut ? 'timed_out' : result.status,
+      targets,
+      refutations,
+    };
+  } catch {
+    // Infrastructure failures must not discard a completed semantic review.
+    return unavailable;
+  }
+}
+
 /** Only a code crosses the worker boundary, never compiler/provider/model diagnostic text. */
 export function formalizationStopReason(
   status: string,
@@ -340,8 +404,12 @@ async function main() {
       report('compiling');
       const evidence = await compileFixedDraft(path.join(directory, 'draft'), input.fixedDraft, request, remainingMs());
       report('reviewing');
-      const result = await audit(evidence, Math.ceil(remainingMs() / 1000));
-      await send({ type: 'result', status: 'audited', evidence, result });
+      const budget = remainingMs();
+      const [result, search] = await Promise.all([
+        audit(evidence, Math.ceil(budget / 1000)),
+        searchFixedDraft(path.join(directory, 'counterexamples'), evidence, budget),
+      ]);
+      await send({ type: 'result', status: 'audited', evidence, result, search });
       return;
     }
     poll = setInterval(() => {

@@ -1,5 +1,6 @@
 import {
   webAgentActionLimits,
+  type StatementSanity,
   type WebAgentActionBody,
   type WebAgentLeanCheck,
   type WebEnvironment,
@@ -59,11 +60,22 @@ export type WebFormalizationBackgroundReview = {
   reason?: string;
   result?: FormalizationAuditResult;
 };
+export type DraftSearch = {
+  sourceSha256: string;
+  snapshotDigest: string;
+  status: 'checked' | 'unavailable' | 'timed_out';
+  targets: string[];
+  refutations: (Pick<StatementSanity['refutations'][number], 'target' | 'proof' | 'opens' | 'witness' | 'axioms'> & {
+    kind?: 'zero_error_converse' | 'unit_subdivision';
+  })[];
+};
+export type WebDraftRevision = { baseId: string; targets: string[] };
 export type WebFormalization = {
   id: string;
   original: string;
   /** Present only for a standalone review of an author's verbatim Lean draft. */
   fixedDraft?: string;
+  revision?: WebDraftRevision;
   communitySource?: HuggingMathProblemSource;
   environment: WebEnvironment;
   model: string;
@@ -78,6 +90,9 @@ export type WebFormalization = {
   report?: WebFormalizationReport;
   /** Returned on the record detail only, after validating the saved audit. */
   draftReview?: FixedDraftReview;
+  draftSearch?: DraftSearch & { statement?: string };
+  /** Detail only. Offsets use UTF-16 in fixedDraft or the generated statement. */
+  revisionTargets?: { name: string; start: number; end: number }[];
   /** Live waiting position, projected on reads; never persisted as execution authority. */
   queue?: { position: number; ahead: number; running: number; slots: number };
   compiled?: {
@@ -131,6 +146,7 @@ export type WebFormalizationRequest = {
   original: string;
   /** Present only for a standalone review of an author's verbatim Lean draft. */
   fixedDraft?: string;
+  revision?: WebDraftRevision;
   communitySource?: HuggingMathProblemSource;
   environment: WebEnvironment;
   apiKey: string;
@@ -244,7 +260,7 @@ export type WorkerFormalizationMessage =
   | { type: 'compiled'; candidate: unknown }
   | { type: 'activity'; activity: WebFormalizationActivityBody }
   | { type: 'result'; status: 'approved'; evidence: unknown }
-  | { type: 'result'; status: 'audited'; evidence: unknown; result: FormalizationAuditResult }
+  | { type: 'result'; status: 'audited'; evidence: unknown; result: FormalizationAuditResult; search?: DraftSearch }
   | { type: 'result'; status: 'exhausted' | 'error'; reason: string };
 /** Generations before 2026-11-05 ran under a 200,000-token budget; their evidence stays valid. */
 export const webFormalizationTokenBudgets: readonly number[] = [0, 200_000];

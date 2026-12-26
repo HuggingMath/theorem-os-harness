@@ -75,6 +75,16 @@ describe('review of a submitted Lean statement', () => {
     expect(prepareSanityQuery('Lib.Task', probes)?.query).toContain('import Lib.Task');
   });
 
+  it('proposes a zero-function converse test by structure, independent of the theorem name', () => {
+    const source =
+      'namespace Q\ntheorem bound (f : ℝ → ℝ) (hf : ContDiffOn ℝ 2 f s) : P ↔ trapezoidal_error f 1 0 1 = 0 := by sorry\nend Q';
+    const proposals = sanityProbes(source, 'mathlib', 'initial');
+    expect(proposals[0]).toMatchObject({ target: 'Q.bound', kind: 'zero_error_converse' });
+    expect(
+      sanityProbes(source.replace('↔', '→'), 'mathlib', 'initial').some(p => p.kind === 'zero_error_converse'),
+    ).toBe(false);
+  });
+
   it('requires an authenticated sentinel, matching index and allowed transitive axioms for each probe', () => {
     const probes = sanityProbes(source, 'standard', 'initial');
     const { nonce } = prepareSanityQuery('Submission', probes)!;

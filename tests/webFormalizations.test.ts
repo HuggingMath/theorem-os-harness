@@ -3,9 +3,10 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { searchFixedDraft } from '../apps/web/formalizationWorker';
 import { createWebService } from '../apps/web/server';
 import { readWebConfig, webDefaults, webLimits, type WebConfig } from '../apps/web/config';
-import { WebFormalizations, verifyWebFormalizationEvidence } from '../apps/web/formalizations';
+import { WebFormalizations, verifyWebFormalizationEvidence, matchesDraftRevision } from '../apps/web/formalizations';
 import {
   webFormalizationDefaults,
   webFormalizationLimits,
@@ -191,7 +192,44 @@ describe('online formalization ownership and evidence handoff', () => {
       compilation: compiled.compilation,
     });
     const result = formalizationAuditFixture(evidence, 'changes_requested');
-    const message = parseFormalizationMessage(JSON.stringify({ type: 'result', status: 'audited', evidence, result }));
+    const search = await searchFixedDraft(root, evidence, 15_000, async (_, source, env, probes, options) => {
+      expect(source).toBe(fixedDraft);
+      expect(env).toBe('standard');
+      expect(options.timeoutMs).toBeLessThan(15_000);
+      return {
+        schema: 'theorem-os.formalization-refutation-check.v1',
+        status: 'checked',
+        sourceSha256: evidence.sourceSha256,
+        timedOut: false,
+        probes: probes.map(probe => ({ ...probe, status: 'not-refuted' })),
+      };
+    });
+    expect(search).toMatchObject({ status: 'checked', targets: ['addition'], refutations: [] });
+    const stale = await searchFixedDraft(root, evidence, 0, async () => ({
+      schema: 'theorem-os.formalization-refutation-check.v1',
+      status: 'checked',
+      sourceSha256: 'c'.repeat(64),
+      timedOut: false,
+      probes: [],
+    }));
+    expect(stale.status).toBe('unavailable');
+    const skipped = vi.fn();
+    expect((await searchFixedDraft(root, evidence, 1000, skipped)).status).toBe('timed_out');
+    expect(skipped).not.toHaveBeenCalled();
+    expect(
+      (
+        await searchFixedDraft(root, evidence, 0, async () => {
+          throw new Error('offline');
+        })
+      ).status,
+    ).toBe('unavailable');
+    const payload = { type: 'result', status: 'audited', evidence, result };
+    expect(parseFormalizationMessage(JSON.stringify(payload))).toBeDefined();
+    const untrusted = { target: 'addition', proof: 'by sorry', opens: [], witness: '', axioms: ['sorryAx'] };
+    expect(
+      parseFormalizationMessage(JSON.stringify({ ...payload, search: { ...search, refutations: [untrusted] } })),
+    ).toBeUndefined();
+    const message = parseFormalizationMessage(JSON.stringify({ ...payload, search }));
     if (message?.type !== 'result') throw new Error('Expected a draft audit result');
     pending.send(message);
     pending.resolve();
@@ -203,6 +241,7 @@ describe('online formalization ownership and evidence handoff', () => {
       fixedDraft,
       original: input.original,
       draftReview: result.review,
+      draftSearch: search,
     });
     expect(record.report).toBeUndefined();
     expect(record.compiled).toBeUndefined();
@@ -214,6 +253,58 @@ describe('online formalization ownership and evidence handoff', () => {
     expect((await request(alice, url, { ...input, fixedDraft: fixedDraft.trimEnd() })).status).toBe(409);
     expect(runner.inputs).toHaveLength(1);
     expect(runner.runs).toHaveLength(0);
+
+    const header = fixedDraft.split(' := by')[0]!;
+    expect(record.revisionTargets).toEqual([{ name: 'addition', start: 0, end: header.length }]);
+    const next = {
+      ...input,
+      requestId: 'revised-1',
+      revision: { baseId: created.id, targets: ['addition'] },
+      fixedDraft: fixedDraft.replace('1 + n', 'n + 1'),
+    };
+    expect((await request(bob, url, next)).status).toBe(404);
+    expect((await request(alice, url, { ...next, original: 'Other' })).status).toBe(409);
+    expect((await request(alice, url, { ...next, fixedDraft: next.fixedDraft.trimEnd() })).status).toBe(409);
+    expect(runner.inputs).toHaveLength(1);
+    const submitted = await request(alice, url, next);
+    expect(submitted.status).toBe(201);
+    const revised = (await submitted.json()).formalization;
+    expect(revised.id).not.toBe(created.id);
+    expect(revised.revision).toEqual(next.revision);
+    expect((await request(alice, url, next)).status).toBe(200);
+    expect((await request(alice, url, { ...next, revision: undefined })).status).toBe(409);
+    await settle();
+    expect(runner.inputs).toHaveLength(2);
+    expect(runner.pending.at(-1)!.input.fixedDraft).toBe(next.fixedDraft);
+    expect((await (await request(alice, route)).json()).formalization.fixedDraft).toBe(fixedDraft);
+  });
+
+  it('binds a selection to exact declaration boundaries, including surrounding proofs and comments', () => {
+    const draft = [
+      'import Mathlib',
+      'namespace Study',
+      '-- α 🧮 theorem decoy : False := by sorry',
+      'def scale := 1',
+      'lemma locked : scale = 1 := by rfl',
+      'theorem first : let a := 1; a = 2 := by sorry',
+      'theorem second (x : Nat) : x ≤ x + 1 := by sorry',
+      'end Study',
+      '',
+    ].join('\r\n');
+    const changed = draft.replace('a = 2', 'a = 1').replace('x ≤ x + 1', 'x < x + 1');
+    const names = ['Study.first', 'Study.second'];
+    expect(matchesDraftRevision(draft, changed, names)).toBe(true);
+    expect(matchesDraftRevision(draft, changed, names.slice(1))).toBe(false);
+    expect(matchesDraftRevision(draft, changed, [...names, names[0]!])).toBe(false);
+    for (const invalid of [
+      changed.replace('scale := 1', 'scale := 2'),
+      changed.replace('locked : scale = 1', 'locked : scale = 2'),
+      changed.replace('decoy', 'different'),
+      changed.replace('a = 1 := by sorry', 'a = 1 := by rfl'),
+      changed.replace('theorem first', 'theorem renamed'),
+      changed.replace('theorem second', 'def extra := 1\r\ntheorem second'),
+    ])
+      expect(matchesDraftRevision(draft, invalid, names)).toBe(false);
   });
 
   it('rejects a generated replacement for a fixed draft even when the statement compiles', async () => {
