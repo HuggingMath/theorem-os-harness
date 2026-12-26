@@ -1360,9 +1360,9 @@ describe('saved replay observations and full-denominator accounting', () => {
   });
 });
 
-it.skipIf(!process.env.THEOREMOS_TEST_REVIEW_CLI)(
-  'reopens a completed model review, independent backtranslation and recheck without a session host',
-  async () => {
+const reviewCli = process.env.THEOREMOS_TEST_REVIEW_CLI;
+if (reviewCli)
+  it('reopens a completed model review, independent backtranslation and recheck without a session host', async () => {
     const f = modelFixture();
     const buildRoot = path.join(f.base, 'build-fixture');
     const build = buildFixture(buildRoot);
@@ -1393,7 +1393,7 @@ it.skipIf(!process.env.THEOREMOS_TEST_REVIEW_CLI)(
     const expected = fs.readFileSync(host.decisionsFile, 'utf8');
     const reopen = () =>
       spawnSync(
-        process.env.THEOREMOS_TEST_REVIEW_CLI!,
+        reviewCli!,
         [
           '__package',
           path.join(build.root, 'bin/math.ts'),
@@ -1445,10 +1445,9 @@ it.skipIf(!process.env.THEOREMOS_TEST_REVIEW_CLI)(
     expect(invalid.stderr).toContain('formalization_review_isolation_invalid');
     expect(fs.readFileSync(path.join(f.runDirectory, 'state.json'), 'utf8')).toBe(stateBefore);
     expect(fs.readFileSync(host.decisionsFile, 'utf8')).toBe(expected);
-  },
-);
+  });
 
-it.skipIf(!process.env.THEOREMOS_TEST_REVIEW_CLI).each(['rust', 'bun'] as const)(
+it.each(reviewCli ? (['rust', 'bun'] as const) : [])(
   'restores independent v2 roles written by %s after a checkpoint before recheck',
   async first => {
     const f = fixture(2);
@@ -1482,7 +1481,7 @@ it.skipIf(!process.env.THEOREMOS_TEST_REVIEW_CLI).each(['rust', 'bun'] as const)
         f.replayFile,
       ];
       if (!fs.existsSync(path.join(f.runDirectory, 'request.json'))) args.push('--protocol', 'v2');
-      const result = spawnSync(process.env.THEOREMOS_TEST_REVIEW_CLI!, args, {
+      const result = spawnSync(reviewCli!, args, {
         env: { PATH: f.base },
         encoding: 'utf8',
       });
@@ -1528,11 +1527,12 @@ it.skipIf(!process.env.THEOREMOS_TEST_REVIEW_CLI).each(['rust', 'bun'] as const)
   },
 );
 
-it.skipIf(!process.env.THEOREMOS_TEST_REVIEW_CLI || process.env.THEOREMOS_TEST_REFERENCE_LEAN !== '1').each([
+const nativePolicies = [
   ['task-preserving-v1', false],
   ['task-preserving-v2', false],
   ['task-preserving-v2', true],
-] as const)(
+] as const;
+it.skipIf(process.env.THEOREMOS_TEST_REFERENCE_LEAN !== '1').each(reviewCli ? nativePolicies : [])(
   'resumes a saved %s policy with a fresh guarded Lean comparison (different claim %s)',
   async (policy, different) => {
     const f = fixture(1, false, true);
@@ -1598,8 +1598,7 @@ it.skipIf(!process.env.THEOREMOS_TEST_REVIEW_CLI || process.env.THEOREMOS_TEST_R
       '--environment',
       'standard',
     ];
-    const run = () =>
-      spawnSync(process.env.THEOREMOS_TEST_REVIEW_CLI!, args, { env: { PATH: f.base }, encoding: 'utf8' });
+    const run = () => spawnSync(reviewCli!, args, { env: { PATH: f.base }, encoding: 'utf8' });
     const executed = run();
     const comparisonFile = path.join(f.runDirectory, 'fidelity', input.caseId, 'primary', 'comparison.json');
     const comparison = fs.existsSync(comparisonFile) ? read(comparisonFile) : {};

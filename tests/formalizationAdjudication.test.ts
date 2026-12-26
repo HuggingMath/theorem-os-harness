@@ -127,9 +127,8 @@ function fixture() {
 }
 
 describe('separate saved candidate-falsity evidence', () => {
-  it.skipIf(!process.env.THEOREMOS_TEST_BINARY)(
-    'matches saved evidence with and without optional files in the native CLI',
-    () => {
+  if (process.env.THEOREMOS_TEST_BINARY)
+    it('matches saved evidence with and without optional files in the native CLI', () => {
       const f = fixture();
       for (const includeFiles of [true, false]) {
         if (!includeFiles) delete f.saved.records[0]!.evidence.files;
@@ -153,8 +152,7 @@ describe('separate saved candidate-falsity evidence', () => {
           readFormalizationAdjudications(f.directory, f.adjudicationFile),
         );
       }
-    },
-  );
+    });
 
   it('keeps upstream labels, score denominators and reviewer inputs unchanged while attaching saved records', () => {
     const f = fixture();

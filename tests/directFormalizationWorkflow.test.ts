@@ -73,6 +73,22 @@ function fixture(
   return { root, directory, seen, openSession };
 }
 
+// A restored checkpoint must be self-contained. An optional migration binary can read the same fixture.
+async function resume(f: ReturnType<typeof fixture>, env = process.env) {
+  const binary = process.env.THEOREMOS_TEST_BINARY;
+  if (!binary) return runFormalization(f.directory, f.root, { env, openSession: f.openSession });
+  const result = spawnSync(
+    binary,
+    ['__package', path.join(f.root, 'bin/math.ts'), 'formalize', '--phase', 'run', '--directory', f.directory],
+    { env, encoding: 'utf8' },
+  );
+  if (result.error) throw result.error;
+  if (result.status === 1) throw new Error(result.stderr);
+  const report = JSON.parse(result.stdout);
+  expect(result.status, result.stderr).toBe(report.status === 'approved' ? 0 : 2);
+  return report;
+}
+
 const completeRequest: ModelRequestReceipt = {
   complete: true,
   outcome: 'completed',
@@ -434,8 +450,8 @@ describe('direct formalization workflow', () => {
     expect(compilations).toBe(1);
   });
 
-  it.skipIf(!process.env.THEOREMOS_TEST_BINARY).each(['rounds', 'time'] as const)(
-    'matches the host when resuming a run past its %s limit',
+  it.each(['rounds', 'time'] as const)(
+    'stops a resumed run past its %s limit before opening a new session',
     async limit => {
       const f = fixture([], { execution: 'model', outputDelivery: 'file', maxRounds: 1, maxRunSeconds: 60 });
       const options = {
@@ -456,123 +472,86 @@ describe('direct formalization workflow', () => {
       const restore = () => fs.writeFileSync(file, JSON.stringify(suspended));
       restore();
       const expected = await runFormalization(f.directory, f.root, options);
-      restore();
-      const args = [
-        '__package',
-        path.join(f.root, 'bin/math.ts'),
-        'formalize',
-        '--phase',
-        'run',
-        '--directory',
-        f.directory,
-      ];
-      const actual = spawnSync(process.env.THEOREMOS_TEST_BINARY!, args, { encoding: 'utf8' });
-      expect(actual.status, actual.stderr).toBe(2);
-      expect(JSON.parse(actual.stdout)).toEqual(expected);
+      if (process.env.THEOREMOS_TEST_BINARY) {
+        restore();
+        expect(await resume(f)).toEqual(expected);
+      }
       expect(expected.status).toBe(limit === 'rounds' ? 'exhausted' : 'stopped');
       expect(JSON.parse(fs.readFileSync(file, 'utf8')).activeSince).toBeUndefined();
       expect(f.seen).toHaveLength(1);
     },
   );
 
-  it.skipIf(!process.env.THEOREMOS_TEST_BINARY)(
-    'finishes a staged model round with Rust before or after the artifact rename',
-    async () => {
-      const f = fixture([], { execution: 'model', outputDelivery: 'file' });
-      const env = { ...process.env, PATH: '/usr/bin:/bin' };
-      const stopped = await runFormalization(f.directory, f.root, {
-        env,
-        openSession: f.openSession,
-        elaborate: async (_directory, source, environment, limits) => syntheticElaboration(source, environment, limits),
-        onEvent: e => {
-          if (e.event === 'formalization_publication_ready') throw new Error('fixture-stopped-before-rename');
-        },
-      });
-      expect(stopped).toMatchObject({ status: 'stopped', error: 'fixture-stopped-before-rename' });
-      const stateFile = path.join(f.directory, 'state.json');
-      const original = fs.readFileSync(stateFile);
-      const state = JSON.parse(original.toString());
-      const stage = path.join(
-        f.directory,
-        state.activeRound.directory,
-        state.activeRound.publication.directory,
-        'artifact',
-      );
-      const artifact = path.join(f.directory, 'artifact');
-      const originalEvidence = fs.readFileSync(path.join(stage, 'evidence.json'));
-      const resume = () =>
-        spawnSync(
-          process.env.THEOREMOS_TEST_BINARY!,
-          ['__package', path.join(f.root, 'bin/math.ts'), 'formalize', '--phase', 'run', '--directory', f.directory],
-          { env, encoding: 'utf8' },
-        );
-      state.activeRound.publication.evidenceSha256 = '0'.repeat(64);
-      fs.writeFileSync(stateFile, JSON.stringify(state));
-      const refused = resume();
-      expect(refused.status, refused.stderr).toBe(2);
-      expect(JSON.parse(refused.stdout)).toMatchObject({
-        status: 'stopped',
-        error: 'formalization_checkpoint_changed:publication',
-      });
-      expect(fs.existsSync(artifact)).toBe(false);
+  it('finishes a staged model round before or after the artifact rename', async () => {
+    const f = fixture([], { execution: 'model', outputDelivery: 'file' });
+    const env = { ...process.env, PATH: '/usr/bin:/bin' };
+    const stopped = await runFormalization(f.directory, f.root, {
+      env,
+      openSession: f.openSession,
+      elaborate: async (_directory, source, environment, limits) => syntheticElaboration(source, environment, limits),
+      onEvent: e => {
+        if (e.event === 'formalization_publication_ready') throw new Error('fixture-stopped-before-rename');
+      },
+    });
+    expect(stopped).toMatchObject({ status: 'stopped', error: 'fixture-stopped-before-rename' });
+    const stateFile = path.join(f.directory, 'state.json');
+    const original = fs.readFileSync(stateFile);
+    const state = JSON.parse(original.toString());
+    const stage = path.join(
+      f.directory,
+      state.activeRound.directory,
+      state.activeRound.publication.directory,
+      'artifact',
+    );
+    const artifact = path.join(f.directory, 'artifact');
+    const originalEvidence = fs.readFileSync(path.join(stage, 'evidence.json'));
+    state.activeRound.publication.evidenceSha256 = '0'.repeat(64);
+    fs.writeFileSync(stateFile, JSON.stringify(state));
+    expect(await resume(f, env)).toMatchObject({
+      status: 'stopped',
+      error: 'formalization_checkpoint_changed:publication',
+    });
+    expect(fs.existsSync(artifact)).toBe(false);
 
-      fs.writeFileSync(stateFile, original);
-      const done = resume();
-      expect(done.status, done.stderr + done.stdout).toBe(0);
-      expect(JSON.parse(done.stdout)).toMatchObject({ status: 'approved' });
-      expect(fs.readFileSync(path.join(artifact, 'evidence.json'))).toEqual(originalEvidence);
-      expect(readFormalizationState(f.directory)?.activeRound).toBeUndefined();
-      expect(fs.existsSync(path.join(f.directory, 'workspace'))).toBe(true);
-      const inode = fs.statSync(artifact).ino;
-      fs.writeFileSync(stateFile, original);
-      expect(resume().status).toBe(0);
-      expect(fs.statSync(artifact).ino).toBe(inode);
-      expect(f.seen).toHaveLength(1);
-    },
-  );
+    fs.writeFileSync(stateFile, original);
+    expect((await resume(f, env)).status).toBe('approved');
+    expect(fs.readFileSync(path.join(artifact, 'evidence.json'))).toEqual(originalEvidence);
+    expect(readFormalizationState(f.directory)?.activeRound).toBeUndefined();
+    expect(fs.existsSync(path.join(f.directory, 'workspace'))).toBe(true);
+    const inode = fs.statSync(artifact).ino;
+    fs.writeFileSync(stateFile, original);
+    expect((await resume(f, env)).status).toBe('approved');
+    expect(fs.statSync(artifact).ino).toBe(inode);
+    expect(f.seen).toHaveLength(1);
+  });
 
-  it.skipIf(!process.env.THEOREMOS_TEST_BINARY)(
-    'resumes a completed model request in Rust and refuses a changed profile',
-    async () => {
-      const f = fixture([], { execution: 'model', outputDelivery: 'file' });
-      const first = await runFormalization(f.directory, f.root, {
-        openSession: f.openSession,
-        elaborate: async (_directory, source, environment, limits) => syntheticElaboration(source, environment, limits),
-      });
-      expect(first.status).toBe('approved');
-      const args = [
-        '__package',
-        path.join(f.root, 'bin/math.ts'),
-        'formalize',
-        '--phase',
-        'run',
-        '--directory',
-        f.directory,
-      ];
-      const file = path.join(f.directory, 'state.json');
-      const interrupted = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const activeSince = Date.now() - 4000;
-      interrupted.elapsedMs = 125;
-      interrupted.activeSince = activeSince;
-      fs.writeFileSync(
-        file,
-        JSON.stringify(interrupted)
-          .replace('"elapsedMs":125', '"elapsedMs":125.0')
-          .replace('"activeSince":' + activeSince, '"activeSince":' + activeSince + '.0'),
-      );
-      const result = JSON.parse(execFileSync(process.env.THEOREMOS_TEST_BINARY!, args, { encoding: 'utf8' }));
-      expect(result).toEqual(first);
-      expect(f.seen).toHaveLength(1);
-      const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-      expect(state.elapsedMs).toBeGreaterThanOrEqual(4125);
-      expect(state.activeSince).toBeUndefined();
-      state.profileDigest = '0'.repeat(64);
-      fs.writeFileSync(file, JSON.stringify(state));
-      const changed = spawnSync(process.env.THEOREMOS_TEST_BINARY!, args, { encoding: 'utf8' });
-      expect(changed.status).toBe(1);
-      expect(changed.stderr).toContain('formalization_resume_identity_changed');
-    },
-  );
+  it('resumes a completed model request and refuses a changed profile', async () => {
+    const f = fixture([], { execution: 'model', outputDelivery: 'file' });
+    const first = await runFormalization(f.directory, f.root, {
+      openSession: f.openSession,
+      elaborate: async (_directory, source, environment, limits) => syntheticElaboration(source, environment, limits),
+    });
+    expect(first.status).toBe('approved');
+    const file = path.join(f.directory, 'state.json');
+    const interrupted = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const activeSince = Date.now() - 4000;
+    interrupted.elapsedMs = 125;
+    interrupted.activeSince = activeSince;
+    fs.writeFileSync(
+      file,
+      JSON.stringify(interrupted)
+        .replace('"elapsedMs":125', '"elapsedMs":125.0')
+        .replace('"activeSince":' + activeSince, '"activeSince":' + activeSince + '.0'),
+    );
+    expect(await resume(f)).toEqual(first);
+    expect(f.seen).toHaveLength(1);
+    const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+    expect(state.elapsedMs).toBeGreaterThanOrEqual(4125);
+    expect(state.activeSince).toBeUndefined();
+    state.profileDigest = '0'.repeat(64);
+    fs.writeFileSync(file, JSON.stringify(state));
+    await expect(resume(f)).rejects.toThrow('formalization_resume_identity_changed');
+  });
   it('uses one generation and compilation, preserves the original, and restores without adding reviews', async () => {
     const f = fixture();
     let compilations = 0;

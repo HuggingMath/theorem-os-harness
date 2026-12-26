@@ -100,7 +100,7 @@ A paired study requires matching Lean sources, target, toolchain, Mathlib revisi
 
 For authored drafts, pass a JSON object to `--input` with `schema` set to `theorem-os.reading-drafts.v1`, a relative `source` path to the Lean file, a `target` and two articles named `baseline` and `candidate` using the same fields as the controls. The host checks the source, target and language. Both entries in the private key and score report carry `draft: true`. The reader packets contain the prose alone.
 
-Set `THEOREMOS_FRONTEND_DIR` to the matching product checkout and run `bun run build:web` before exporting HTML. Give each participant one questionnaire. Use A alone for a single article. Keep `private.json` and the sources with the coordinator.
+Run `bun run build:web` before exporting HTML. The build fetches the product revision pinned in `frontend-revision` by default. To use a local product checkout, set `THEOREMOS_FRONTEND_DIR` to its root. Give each participant one questionnaire. Use A alone for a single article. Keep `private.json` and the sources with the coordinator.
 
 ```sh
 bun run frontend -- bun scripts/reading-study.ts /tmp/control-study/A.json /tmp/control-study/A.html

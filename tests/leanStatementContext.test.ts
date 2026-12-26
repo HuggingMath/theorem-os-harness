@@ -5,6 +5,7 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import { leanStatementContextCommands, parseLeanStatementContexts } from '../src/math/leanStatementContext';
 import type { LeanStatementKernelExpr } from '../src/math/leanStatementSemantic';
+import { getLeanTaskEnvironment, supersededLeanTaskEnvironments } from '../src/math/leanTaskEnvironment';
 import { runLeanProcess } from '../src/math/mathProcess';
 
 it('preserves the exact default context generator while allowing an explicit known-bound omission', () => {
@@ -129,7 +130,13 @@ it('retains complete local meaning beyond the library quota only for a frozen v3
   ).toThrow('math_statement_elaboration_invalid');
 });
 
-const lean = path.join(os.homedir(), '.elan', 'toolchains', 'leanprover--lean4---v4.36.0', 'bin', 'lean');
+const current = getLeanTaskEnvironment('standard').toolchain;
+const legacy = getLeanTaskEnvironment('mathlib-4.8').toolchain;
+function installedLean(toolchain: string) {
+  const name = toolchain.replaceAll('/', '--').replace(':', '---');
+  return path.join(os.homedir(), '.elan', 'toolchains', name, 'bin', 'lean');
+}
+const lean = installedLean(current);
 it.skipIf(!fs.existsSync(lean))(
   'omits only oversized types per root while preserving ordinary contexts and propagating other Lean errors',
   async () => {
@@ -204,13 +211,17 @@ it.skipIf(!fs.existsSync(lean))(
   30000,
 );
 
-for (const version of ['4.8.0', '4.33.0', '4.36.0']) {
+// Exercise superseded standard-library exports too when their toolchains are installed.
+const historical = supersededLeanTaskEnvironments
+  .filter(item => item.id === 'standard' && fs.existsSync(installedLean(item.toolchain)))
+  .map(item => item.toolchain);
+for (const toolchain of [legacy, ...historical, current]) {
   const executable =
-    version === '4.8.0' && process.env.THEOREMOS_TEST_LEGACY_ELAN_ROOT
+    toolchain === legacy && process.env.THEOREMOS_TEST_LEGACY_ELAN_ROOT
       ? path.join(process.env.THEOREMOS_TEST_LEGACY_ELAN_ROOT, 'bin', 'lean')
-      : path.join(os.homedir(), '.elan', 'toolchains', 'leanprover--lean4---v' + version, 'bin', 'lean');
+      : installedLean(toolchain);
   it.skipIf(!fs.existsSync(executable))(
-    `exports actual instance dependencies and preserves hypothesis scope in Lean ${version}`,
+    `exports actual instance dependencies and preserves hypothesis scope in ${toolchain}`,
     async () => {
       const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'statement-bindings-')));
       try {

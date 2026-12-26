@@ -574,9 +574,8 @@ describe('semantic-review output admission', () => {
   });
 });
 
-it.skipIf(!process.env.THEOREMOS_TEST_REVIEW_CLI)(
-  'resumes between the source host and standalone Rust with the same attempts and receipts',
-  async () => {
+if (process.env.THEOREMOS_TEST_REVIEW_CLI)
+  it('resumes between the source host and standalone Rust with the same attempts and receipts', async () => {
     for (const nativeFirst of [false, true]) {
       const f = fixture(2);
       const args = [
@@ -616,5 +615,4 @@ it.skipIf(!process.env.THEOREMOS_TEST_REVIEW_CLI)(
       fs.chmodSync(file, 0o400);
       expect(native).toThrow();
     }
-  },
-);
+  });

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseFlags, required } from './mathematics/arguments';
+import { getLeanTaskEnvironment } from '../src/math/leanTaskEnvironment';
 import { resolveMathematicsRuntimeEnvironment } from '../src/math/mathRuntimeEnvironment';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -12,7 +13,7 @@ const flags = parseFlags(process.argv.slice(2), ['current-env-file', 'legacy-env
 if (flags.has('help')) {
   console.log(
     'Usage: bun run test:formalization --current-env-file FILE --legacy-env-file FILE [--legacy-packages DIRECTORY] [--report FILE]\n' +
-      'Runs all formalization tests, including real Lean 4.33/4.8 and sealed Mathlib checks. Any skipped or todo test fails the command. No model calls.',
+      `Runs direct and independent formalization tests with ${getLeanTaskEnvironment('mathlib').toolchain}, ${getLeanTaskEnvironment('mathlib-4.8').toolchain} and sealed Mathlib. Any skipped or todo test fails the command. No model calls.`,
   );
 } else {
   const currentFile = path.resolve(required(flags, 'current-env-file'));
@@ -55,6 +56,9 @@ if (flags.has('help')) {
     PATH: [current.PATH, legacy.PATH, process.env.PATH].filter(Boolean).join(path.delimiter),
     DEEPSCIENTIST_MATH_ENV_FILE: currentFile,
     THEOREMOS_TEST_REFERENCE_LEAN: '1',
+    THEOREMOS_TEST_FORMALIZATION_LIBRARY_LEAN: '1',
+    DEEPSCIENTIST_TEST_LEAN_SANDBOX: '1',
+    DEEPSCIENTIST_TEST_FUSE: '1',
     THEOREMOS_TEST_FIDELITY_LEAN48_ENV: legacyFile,
     THEOREMOS_TEST_LEGACY_ELAN_ROOT: legacyRoot,
     THEOREMOS_TEST_LEGACY_PACKAGES: path.resolve(legacyPackages),
@@ -77,7 +81,8 @@ if (flags.has('help')) {
     .filter(
       file =>
         file.endsWith('.test.ts') &&
-        (/^(?:formalization|formalizeCli|firstProof|verifier)/u.test(file) || related.has(file.slice(0, -8))),
+        (/^(?:directFormalization|formalization|formalizeCli|firstProof|verifier)/u.test(file) ||
+          related.has(file.slice(0, -8))),
     )
     .sort()
     .map(file => `tests/${file}`);

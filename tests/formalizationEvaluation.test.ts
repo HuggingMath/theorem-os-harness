@@ -536,9 +536,8 @@ describe('saved semantic verdict and compiler observation scoring', () => {
 });
 
 describe('offline formalization evaluation CLI', () => {
-  it.skipIf(!process.env.THEOREMOS_TEST_BINARY)(
-    'exchanges frozen bundles and scores with the previous host without Bun on PATH',
-    () => {
+  if (process.env.THEOREMOS_TEST_BINARY)
+    it('exchanges frozen bundles and scores with the previous host without Bun on PATH', () => {
       const base = temporary();
       const input = path.join(base, 'source.jsonl');
       const labels = path.join(base, 'provenance.json');
@@ -604,8 +603,7 @@ describe('offline formalization evaluation CLI', () => {
           scoreEvaluationLegacy(bundle.directory, file),
         );
       }
-    },
-  );
+    });
 
   it('supports upstream split preservation and rejects conflicting or invalid split flags', async () => {
     const base = temporary(),

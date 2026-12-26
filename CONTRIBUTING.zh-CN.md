@@ -37,7 +37,9 @@ bun install --frozen-lockfile
 bun run check
 ```
 
-`bun run check` 检查本地 Markdown 链接、代码格式以及 CLI、工作台和官网的类型，再运行 Vitest。只改文档时运行 `bun run check:docs`，覆盖使用指南、示例、工具和 Skill 说明、许可说明及 GitHub 模板。追加 Markdown 文件路径可单独检查该页。外部网址和章节锚点需另行核对。运行 `bun run format` 可按 [Prettier 配置](.prettierrc.json) 格式化 [package.json](package.json) 列出的源码。
+`bun run check` 先在 Harness 仓库中检查文档、代码格式和 TypeScript 类型，再加载 `frontend-revision` 指定的前端，检查工作台和官网的类型并运行 Vitest。完整测试包含浏览器和原生 Lean 场景。要限定 Vitest 的范围，可追加测试路径，例如 `bun run check -- tests/webOperations.test.ts`。
+
+只改文档时运行 `bun run check:docs`，追加 Markdown 路径可单独检查一页。脚本检查 Markdown 和 HTML 中的本地链接、图片及 Markdown 章节锚点。外部网址需另行核对。运行 `bun run format` 可按 [Prettier 配置](.prettierrc.json) 格式化 [package.json](package.json) 列出的源码。
 
 | 改动范围 | 额外验证 |
 | --- | --- |

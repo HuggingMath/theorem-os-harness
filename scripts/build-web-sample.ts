@@ -1,13 +1,23 @@
-// Converts a saved historical Web archive into the workbench's read-only sample.
-// The archived fixture used Docker, offline agents and real Lean checks.
-// Usage: bun scripts/build-web-sample.ts [archive.json]
+// Rebuild the read-only addition tutorial from its saved two-target fixture archive.
 import fs from 'node:fs';
 import path from 'node:path';
 import { webSampleRunId, webSampleSchema, type WebSampleFile } from '../apps/web/sample';
 import { sampleActions } from './web-sample-actions';
 import { readWebArchiveObservations, type StoredWebArchive } from '../apps/web/storage';
 
-const input = path.resolve(process.argv[2] ?? 'out/web-cooperative-smoke/archive.json');
+const usage = 'Usage: bun scripts/build-web-sample.ts ARCHIVE.json';
+const archivePath = process.argv[2];
+if (archivePath === '--help') {
+  console.log(usage);
+  process.exit(0);
+}
+// Older checkouts can still have the recording in the original smoke test output.
+const recording = 'out/web-cooperative-smoke/archive.json';
+if (!archivePath && !fs.existsSync(recording)) {
+  console.error(`${usage}\nProvide the saved archive for the addition tutorial.`);
+  process.exit(1);
+}
+const input = path.resolve(archivePath ?? recording);
 const output = path.resolve('apps/web/sample/run.json');
 const archive = JSON.parse(fs.readFileSync(input, 'utf8')) as StoredWebArchive;
 if (

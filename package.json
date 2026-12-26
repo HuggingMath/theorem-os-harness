@@ -131,7 +131,7 @@
     "format": "prettier --write \"{src,apps,tests,scripts,docs/web}/**/*.{ts,tsx,mts,cts,js,mjs,cjs,css}\" bin/math.ts vitest.config.ts",
     "format:check": "prettier --check \"{src,apps,tests,scripts,docs/web}/**/*.{ts,tsx,mts,cts,js,mjs,cjs,css}\" bin/math.ts vitest.config.ts",
     "check:docs": "bun scripts/check-doc-links.ts",
-    "check": "bun scripts/frontend.ts run bash -c 'bun run check:docs && bun run format:check && bun run typecheck && bun run typecheck:web && bun run typecheck:site && vitest run'",
+    "check": "bun run check:docs && bun run format:check && bun run typecheck && bun scripts/frontend.ts run bash -c 'bun run typecheck:web && bun run typecheck:site && vitest run \"$@\"' --",
     "frontend": "bun scripts/frontend.ts run"
   },
   "dependencies": {

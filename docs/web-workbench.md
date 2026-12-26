@@ -50,6 +50,12 @@ docker compose -f apps/web/compose.yml down
 
 服务保存编译证据和独立的 `backgroundReview` 结果。编译失败时可以查看 Lean 诊断。若证明队列已满，形式化记录会显示 `formalization_research_queue_failed`。选择「继续证明」可复用已冻结的陈述和服务商配置。[题意核对](formalization-fidelity.md)
 
+### 复核 Lean 草稿
+
+打开 `formalize.html?mode=review`，输入原题和已有的 Lean 草稿，选择「开始复核」。按 UTF-8 编码计算，原题最多 32 KiB，草稿最多 128 KiB。系统按提交内容保存两份输入，在草稿副本中移除证明和注释，编译陈述后核对题意。
+
+在复核记录中查看结论、差异和待确认的问题。修改原题或草稿后，重新提交复核。要开始证明，请在工作台提交核对后的 Lean 源码。
+
 ### Lean 文件和项目
 
 单文件求解接受 UTF-8 的 `.lean` 源码，最多 128 KiB，至少包含一条命名的 `theorem` 或 `lemma`。研究任务说明最多 8,000 字节。预检用固定环境编译源码，可以按诊断位置修改，无需调用模型。
@@ -107,8 +113,9 @@ Compose 用 `research-data` 卷保存 `/var/lib/theorem-os` 下的记录，`bun 
 | `POST /api/research/messages/:peerId`、`POST /api/research/messages/:peerId/read` | 用 `{ requestId, text }` 发送私信，或用 `{ requestId, through }` 标记已读到指定序号 |
 | `GET /api/runs/stream` | 接收 `runs-changed` 通知后，再读取运行列表 |
 | `GET /api/runs/:id/observation` | 获取当前求解轮次、成员、进展和证据 |
-| `GET /api/formalizations`、`POST /api/formalizations` | 查询任务和服务能力，或提交原题。`solve: true` 开启证明，配合 `humanReview: true` 要求人工确认 |
-| `GET /api/formalizations/:id`、`DELETE /api/formalizations/:id` | 读取或删除形式化记录 |
+| `GET /api/formalizations` | 查询任务和服务能力 |
+| `POST /api/formalizations` | 提交 `original` 生成题面。`solve: true` 开启证明，配合 `humanReview: true` 要求人工确认。复核已有草稿时一并提交 `original` 和 `fixedDraft`，两项开关均须关闭 |
+| `GET /api/formalizations/:id`、`DELETE /api/formalizations/:id` | 读取或删除形式化记录。草稿记录的 `status: "audited"` 表示复核已完成，结论见 `draftReview.verdict`（`approved`、`changes_requested` 或 `unknown`），待确认的问题见 `draftReview.questions` |
 | `POST /api/formalizations/:id/confirm`、`research`、`cancel` | 分别确认 `evidenceSha256`、继续证明或取消任务 |
 | `GET /api/runs/:id/events?after=N` | 按序号分页读取已保存事件，返回保留范围 |
 | `GET /api/runs/:id/tasks/:taskId/source?version=V` | 指定任务版本的 owned-file 源码与身份 |
@@ -207,6 +214,7 @@ bun run typecheck
 bun run typecheck:web
 bun run build:web
 bun run frontend -- bun run test -- tests/webServer.test.ts tests/webJobs.test.ts tests/webPrecheck.test.ts
+bun run frontend -- bun run test -- tests/webFormalizations.test.ts tests/formalizationAudit.test.ts tests/webBackgroundReview.test.ts
 ```
 
 按改动范围选择场景。浏览器场景需要 Playwright Chromium，Docker 场景需要已构建的基础 worker 镜像。
@@ -214,12 +222,13 @@ bun run frontend -- bun run test -- tests/webServer.test.ts tests/webJobs.test.t
 | 验证目标 | 命令 |
 | --- | --- |
 | 提交、状态更新与结果 | `bun run test:web-ui` |
+| [账号切换、草稿、预检、重试与取消](https://github.com/HuggingMath/TheoremOS/blob/main/frontend/scripts/e2e/test-web-review-regressions.ts) | `bun run test:web-review-regressions` |
 | Lean 题面预检 | `bun run test:web-precheck` |
 | 原生团队与首轮路线审批 | `bun run frontend -- bun scripts/e2e/test-web-native-team.ts`、`bun run test:web-plan-approval` |
 | 证明讲解 | `bun run test:web-explain` |
 | Docker 中的真实 Lean 检查与取消 | `bun run frontend -- bun scripts/e2e/test-web-runtime.ts` |
 
-Docker 场景使用模拟 Codex 服务，报告写入 `out/web-runtime-smoke/report.json`。加 `--case mathlib-valid` 可单独检查 Mathlib 正例。草稿、预检、重试和取消可运行 `bun run test:web-review-regressions`。[测试脚本](../package.json) · [CI 工作流](../.github/workflows/verify.yml)
+Docker 场景使用模拟 Codex 服务，报告写入 `out/web-runtime-smoke/report.json`。加 `--case mathlib-valid` 可单独检查 Mathlib 正例。[测试脚本](../package.json) · [CI 工作流](../.github/workflows/verify.yml)
 
 ## 部署到服务器
 
