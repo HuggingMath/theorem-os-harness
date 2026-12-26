@@ -10,6 +10,7 @@ import { WebJobs } from '../apps/web/jobs';
 import type { WebRunner } from '../apps/web/runner';
 import type { WebRun, WebRunInput, WebSession, WorkerInput, WorkerMessage } from '../apps/web/shared';
 
+const workbenchOrigin = 'https://app.huggingmath.com';
 const secretKey = 'sk-completion-test-never-publish';
 const secretProof = 'theorem example : True := trivial';
 const input = (task: string): WebRunInput => ({
@@ -79,20 +80,18 @@ describe('completion mail content', () => {
   it('names the outcome, the time taken and a link back, and leaves out source, proof and key', () => {
     const mail = completionMail(
       run({ result: { status: 'evaluated_passed', proof: secretProof, report: {} } as WebRun['result'] }),
-      'https://app.theoremos.top',
+      workbenchOrigin,
     );
     expect(mail.subject).toBe('TheoremOS · 已通过验收：Infinitely many primes');
-    expect(mail.text).toContain('https://app.theoremos.top/?run=0f0e-run');
+    expect(mail.text).toContain(`${workbenchOrigin}/?run=0f0e-run`);
     expect(mail.text).toContain('用时约 42 分钟');
     expect(mail.text).toContain('Email me when research ends');
     expect(mail.text).not.toMatch(/secret_source|trivial|sk-/u);
-    expect(completionMail(run({ status: 'error', phase: 'failed' }), 'https://app.theoremos.top').subject).toContain(
-      '运行出错',
-    );
+    expect(completionMail(run({ status: 'error', phase: 'failed' }), workbenchOrigin).subject).toContain('运行出错');
   });
 
   it('says which limit ended a run that reached no acceptance verdict', () => {
-    const subject = (patch: Partial<WebRun>) => completionMail(run(patch), 'https://app.theoremos.top').subject;
+    const subject = (patch: Partial<WebRun>) => completionMail(run(patch), workbenchOrigin).subject;
     const ended = (result: Partial<NonNullable<WebRun['result']>>, patch: Partial<WebRun> = {}) =>
       run({ result: { status: 'incomplete', proof: '', report: {}, ...result } as WebRun['result'], ...patch });
     expect(subject(ended({ status: 'limit_reached' }))).toBe('TheoremOS · 解题时间用完：Infinitely many primes');
@@ -102,7 +101,7 @@ describe('completion mail content', () => {
     expect(subject(ended({ report: { stopReason: 'math_turn_limit_reached' } }))).toContain('研究轮次用完');
     expect(subject(ended({ report: { stopReason: 'math_research_routes_exhausted' } }))).toContain('研究路线用尽');
     expect(subject(ended({}))).toContain('已结束');
-    const text = (value: WebRun) => completionMail(value, 'https://app.theoremos.top').text;
+    const text = (value: WebRun) => completionMail(value, workbenchOrigin).text;
     expect(text(ended({ status: 'limit_reached' }))).toContain(
       'Your research "Infinitely many primes" used up its solve time.',
     );
@@ -112,7 +111,7 @@ describe('completion mail content', () => {
     );
     expect(text(preparation)).toContain('解题没有开始');
     expect(text(preparation)).not.toContain('提高解题预算');
-    expect(completionMail(preparation, 'https://app.theoremos.top').subject).toContain('证明环境准备超时');
+    expect(completionMail(preparation, workbenchOrigin).subject).toContain('证明环境准备超时');
     // A stopped pending plan remains inspectable; planning/revisions and historical runs can end before approval.
     const unapproved = ended(
       { status: 'limit_reached' },
@@ -136,7 +135,7 @@ describe('completion mail content', () => {
         formalization,
         result: { status: 'evaluated_passed', proof: secretProof, report: {} } as WebRun['result'],
       }),
-      'https://app.theoremos.top',
+      workbenchOrigin,
     );
     expect(mail.subject).toContain('Lean 陈述已通过验收');
     expect(mail.text).toContain('原题含义及审核结论请查看形式化记录');
@@ -164,7 +163,7 @@ describe('completion mail content', () => {
           formalization,
           result: { status: 'evaluated_passed', proof: secretProof, report: {} } as WebRun['result'],
         }),
-        'https://app.theoremos.top',
+        workbenchOrigin,
       );
       expect(mail.subject).toBe('TheoremOS · Lean 陈述已通过验收：Infinitely many primes');
       expect(mail.text).toContain('冻结的 Lean 陈述通过独立 Lean 验收');
@@ -179,7 +178,7 @@ describe('completion mail content', () => {
           formalization,
           result: { status: 'evaluated_failed', proof: secretProof, report: {} } as WebRun['result'],
         }),
-        'https://app.theoremos.top',
+        workbenchOrigin,
       );
       expect(failed.subject).toContain('Lean 陈述未通过验收');
       expect(failed.text).toContain(zh);
@@ -190,10 +189,10 @@ describe('completion mail content', () => {
   it('asks to approve a plan with a link back, and leaves out the plan, source and key', () => {
     const mail = planApprovalMail(
       run({ status: 'running', phase: 'plan_approval_requested', finishedAt: undefined }),
-      'https://app.theoremos.top',
+      workbenchOrigin,
     );
     expect(mail.subject).toBe('TheoremOS · 研究计划等你批准：Infinitely many primes');
-    expect(mail.text).toContain('https://app.theoremos.top/?run=0f0e-run');
+    expect(mail.text).toContain(`${workbenchOrigin}/?run=0f0e-run`);
     expect(mail.text).toContain('等待确认不计入证明预算');
     expect(mail.text).toContain('continue this run');
     expect(mail.text).toContain('Email me when research ends');
@@ -225,7 +224,7 @@ describe('completion mail content', () => {
         result: { status: 'evaluated_passed', proof: secretProof, report: {} },
       });
       expect(mailsCompletion(candidate)).toBe(false);
-      const mail = completionMail(candidate, 'https://app.theoremos.top');
+      const mail = completionMail(candidate, workbenchOrigin);
       expect(mail.subject).toContain('Lean 陈述已通过验收');
       expect(mail.text).toContain('冻结的 Lean 陈述通过独立 Lean 验收');
       expect(mail.text).toContain(zh);

@@ -9,8 +9,8 @@
   </p>
   <p>
     <a href="#demo-video">1 分钟演示</a> ·
-    <a href="https://theoremos.top/archive.html">浏览证明档案</a> ·
-    <a href="https://app.theoremos.top/">在线工作台</a> ·
+    <a href="https://theoremos.huggingmath.com/archive.html">浏览证明档案</a> ·
+    <a href="https://app.huggingmath.com/">在线工作台</a> ·
     <a href="#quick-start">快速开始</a> ·
     <a href="#runtime">求解机制</a> ·
     <a href="#lean-task">求解自己的题目</a> ·
@@ -25,7 +25,7 @@
     <a href="./LICENSE"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-c95633?style=flat&amp;labelColor=292524"></a>
   </p>
   <br>
-  <a href="https://app.theoremos.top/">
+  <a href="https://app.huggingmath.com/">
     <img src="./docs/assets/workbench-desktop.png" alt="TheoremOS 网页工作台的题目输入与研究配置" width="100%">
   </a>
 </div>

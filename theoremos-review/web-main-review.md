@@ -62,15 +62,15 @@ flowchart LR
 
 | 入口 / 职责 | 身份及行为 | 精确位置 |
 | --- | --- | --- |
-| 登录与归属 | email 模式归属 `account:<id>`，不同登录 session 共享账号记录；匿名模式归属 session id | [server.ts:162](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L162) |
-| 原题预检 | 只有 environment/source；内存缓存；owner 级 in-flight；默认并发 2、等待 6、每 owner 每分钟 20 次 | [precheck.ts:94](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/precheck.ts#L94)、[server.ts:467](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L467) |
-| 创建运行 | 输入已是 Lean 源码；每次合法 POST 新建 UUID，无创建请求身份 | [server.ts:481](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L481)、[jobs.ts:78](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L78) |
-| 证明调度 | 全局并发默认 1，可配置 1–8；queueLimit 默认 8，限制“运行中 + 排队”总数；owner 历史最多 20 条，并非每账号只允许一个 active run | [config.ts:97](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/config.ts#L97)、[jobs.ts:78](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L78)、[jobs.ts:276](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L276) |
-| 取消 | 每个 job 独立 AbortController；cancel 验证 owner；终态不会被迟到结果覆盖 | [jobs.ts:103](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L103)、`tests/webJobs.test.ts:220` |
-| 保存与重启 | 配置 dataRoot 后持久化；重启载入记录，未完成任务改为 interrupted，保留证据，不自动恢复模型执行 | [storage.ts:45](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/storage.ts#L45)、[jobs.ts:44](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L44) |
-| 实时同步 | SSE 仅发 owner 版本通知；GET runs 返回该 owner 的快照；20s SSE 心跳不制造研究进度 | [server.ts:436](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L436)、[client/runUpdates.ts:1](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/runUpdates.ts#L1) |
-| 刷新与乱序 | connectionEpoch/listGeneration 防迟到列表；observation 的 solverRunId/sequence 防串线与回退；可见页 SSE 正常时 30s 补查，否则 active 1.8s / idle 5s | [client/app.ts:1663](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L1663)、[client/app.ts:1685](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L1685)、[client/app.ts:1774](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L1774) |
-| 事件与证据 | Web run UUID 与 solverRunId 分开；task/attempt 身份位于协作记录；事件 sequence 是 run 内身份，不能跨 run 比较 | [shared.ts:88](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/shared.ts#L88)、[jobs.ts:168](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L168)、[jobs.ts:261](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L261) |
+| 登录与归属 | email 模式归属 `account:<id>`，不同登录 session 共享账号记录；匿名模式归属 session id | [server.ts:162](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L162) |
+| 原题预检 | 只有 environment/source；内存缓存；owner 级 in-flight；默认并发 2、等待 6、每 owner 每分钟 20 次 | [precheck.ts:94](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/precheck.ts#L94)、[server.ts:467](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L467) |
+| 创建运行 | 输入已是 Lean 源码；每次合法 POST 新建 UUID，无创建请求身份 | [server.ts:481](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L481)、[jobs.ts:78](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L78) |
+| 证明调度 | 全局并发默认 1，可配置 1–8；queueLimit 默认 8，限制“运行中 + 排队”总数；owner 历史最多 20 条，并非每账号只允许一个 active run | [config.ts:97](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/config.ts#L97)、[jobs.ts:78](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L78)、[jobs.ts:276](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L276) |
+| 取消 | 每个 job 独立 AbortController；cancel 验证 owner；终态不会被迟到结果覆盖 | [jobs.ts:103](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L103)、`tests/webJobs.test.ts:220` |
+| 保存与重启 | 配置 dataRoot 后持久化；重启载入记录，未完成任务改为 interrupted，保留证据，不自动恢复模型执行 | [storage.ts:45](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/storage.ts#L45)、[jobs.ts:44](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L44) |
+| 实时同步 | SSE 仅发 owner 版本通知；GET runs 返回该 owner 的快照；20s SSE 心跳不制造研究进度 | [server.ts:436](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L436)、[client/runUpdates.ts:1](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/runUpdates.ts#L1) |
+| 刷新与乱序 | connectionEpoch/listGeneration 防迟到列表；observation 的 solverRunId/sequence 防串线与回退；可见页 SSE 正常时 30s 补查，否则 active 1.8s / idle 5s | [client/app.ts:1663](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L1663)、[client/app.ts:1685](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L1685)、[client/app.ts:1774](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L1774) |
+| 事件与证据 | Web run UUID 与 solverRunId 分开；task/attempt 身份位于协作记录；事件 sequence 是 run 内身份，不能跨 run 比较 | [shared.ts:88](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/shared.ts#L88)、[jobs.ts:168](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L168)、[jobs.ts:261](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L261) |
 
 main 中没有可映射到线上 `?chat=` 的 conversation 实体或自然语言提交生命周期。`apps/web/client/formalization.ts` 是离线报告页，不能作为在线自然语言形式化队列的实现。`formalization_token_limit` 的线上历史观察不构成本地复现；全文检索没有找到该精确原因码的 main Web 处理。预检是已有 Lean 原题的编译，不能改称自然语言形式化。
 
@@ -80,7 +80,7 @@ main 中没有可映射到线上 `?chat=` 的 conversation 实体或自然语言
 
 **已实际复现，高置信度。** Alice 在表单输入虚构的私有题目和 Lean 源码，点击正式退出按钮，然后在同一浏览器 context / 标签页登录 Bob。Bob 的 `/api/runs` 为空，但页面恢复 Alice 的 task/source。截图：[账号切换后草稿](web-main/account-switch-draft.png)。
 
-根因：草稿键固定为 `theorem-os.web-draft.v1`，未绑定账号；[app.ts:1947](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L1947) 的 `leaveAccount` 调用 `saveDraft()`，只清理 key；[app.ts:766](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L766) 在新登录后无 owner 校验恢复。辅助恢复草稿还需一并检查 [draftRecovery.ts](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/draftRecovery.ts)。
+根因：草稿键固定为 `theorem-os.web-draft.v1`，未绑定账号；[app.ts:1947](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L1947) 的 `leaveAccount` 调用 `saveDraft()`，只清理 key；[app.ts:766](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L766) 在新登录后无 owner 校验恢复。辅助恢复草稿还需一并检查 [draftRecovery.ts](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/draftRecovery.ts)。
 
 影响范围是共用浏览器标签页或设备的账号切换；**本次未发现 Bob 能从服务器读取 Alice 的运行或事件**。这仍是可预期的登出隐私边界缺陷，不应因后端权限测试通过而忽略。删除账号复用 `leaveAccount`，应一并加入回归；本次仅实测登出流程。
 
@@ -94,10 +94,10 @@ main 中没有可映射到线上 `?chat=` 的 conversation 实体或自然语言
 
 根因链：
 
-1. [precheck.ts:115](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/precheck.ts#L115) `inflight.get(owner)?.abort(...)`，所有同账号页面共用替换范围。
-2. [server.ts:474](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L474) 将 superseded 转为 409。
-3. [app.ts:235](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L235) 将全部 409 识别为 superseded；[sourceCheck.tsx:89](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/sourceCheck.tsx#L89) 直接 return，没有把当前请求的 checking 状态置为可恢复状态。
-4. [sourceCheck.tsx:153](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/sourceCheck.tsx#L153) checking 时禁用重新检查。旧页没有自己的新请求来替换状态；同文本 schedule 也不会重发。编辑源码或刷新页面可以重新触发检查。
+1. [precheck.ts:115](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/precheck.ts#L115) `inflight.get(owner)?.abort(...)`，所有同账号页面共用替换范围。
+2. [server.ts:474](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L474) 将 superseded 转为 409。
+3. [app.ts:235](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L235) 将全部 409 识别为 superseded；[sourceCheck.tsx:89](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/sourceCheck.tsx#L89) 直接 return，没有把当前请求的 checking 状态置为可恢复状态。
+4. [sourceCheck.tsx:153](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/sourceCheck.tsx#L153) checking 时禁用重新检查。旧页没有自己的新请求来替换状态；同文本 schedule 也不会重发。编辑源码或刷新页面可以重新触发检查。
 
 它阻碍的是预检反馈，不是证明 POST：当前设计允许慢/忙/不可用预检时继续提交，不能把这条发现写成“两条证明根本不能并发”。既有 `tests/webPrecheck.test.ts:128` 正好断言 owner 级替换，故该测试通过并不能满足多题多页要求。
 
@@ -109,7 +109,7 @@ main 中没有可映射到线上 `?chat=` 的 conversation 实体或自然语言
 
 **已实际复现，高置信度。** 让 POST 真正返回 201 给拦截器，再丢弃响应。页面显示“提交结果尚未确认”，GET 成功找回已建记录，且不会自动重放 POST；此防护是有效的。随后用户对未改变表单再点“开始研究”，服务端创建另一 UUID，两个 fake worker 都启动。直接发两次同 body、同 `Idempotency-Key` 的 POST 也均 201、不同 UUID。
 
-根因：[server.ts:481](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L481) 没有解析创建请求身份，[jobs.ts:91](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L91) 每次随机生成 ID；[app.ts:2157](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L2157) 仅提示人工核对。`state.submitting` 只保护当前页面请求期间的双击；本次连续 `requestSubmit()` 两次只发 1 个 POST，不能用这个通过结果宣称服务器幂等。
+根因：[server.ts:481](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L481) 没有解析创建请求身份，[jobs.ts:91](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/jobs.ts#L91) 每次随机生成 ID；[app.ts:2157](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/app.ts#L2157) 仅提示人工核对。`state.submitting` 只保护当前页面请求期间的双击；本次连续 `requestSubmit()` 两次只发 1 个 POST，不能用这个通过结果宣称服务器幂等。
 
 最小修复：创建前生成并保留 `requestId`；明确的新研究才生成新 ID，不确定响应后的重试复用原 ID。服务器 owner + requestId 唯一、记录非敏感 canonical input 摘要与 runId；同 key 同输入返回已有 run，同 key 异输入 409。先查既有请求，再判断队列容量；同账号的并发重发须原子化。启用磁盘存储时，创建记录与幂等索引要能一起恢复，不能只加进程内 Map。原始 API key 不进入摘要/日志/可见 run；返回结果仍要按 owner 授权。客户端恢复后应关联已有任务并提供“打开已创建任务”。
 
@@ -117,11 +117,11 @@ main 中没有可映射到线上 `?chat=` 的 conversation 实体或自然语言
 
 ### P2-01：README 的 Web 历史说明与当前持久化不一致
 
-[README.md:111](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/README.md#L111) 称历史仅内存保存、重启即清空；[docs/web-workbench.md:102](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/docs/web-workbench.md#L102) 与当前实现说明直接启动持久目录、Compose 命名卷和重启中断。应明确“历史/证据可持久化”和“未自动恢复运行”是两回事。修正文档 0.5–1h；验收对照匿名/登录、配置/不配置 dataRoot、正常停止/崩溃重启四类语义。78 项测试包含持久化与重启中断测试。
+[README.md:111](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/README.md#L111) 称历史仅内存保存、重启即清空；[docs/web-workbench.md:102](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/docs/web-workbench.md#L102) 与当前实现说明直接启动持久目录、Compose 命名卷和重启中断。应明确“历史/证据可持久化”和“未自动恢复运行”是两回事。修正文档 0.5–1h；验收对照匿名/登录、配置/不配置 dataRoot、正常停止/崩溃重启四类语义。78 项测试包含持久化与重启中断测试。
 
 ### P2-02：已有进度能力丰富，默认摘要仍可更易理解
 
-实际浏览 fixture 可见阶段与用时、运行切换、证明前沿、阻塞、交付及源码/回执入口；局部闭合明确不代表 S3 通过，320px 交付布局通过测试。部分进度需进入“协作/活动”，标题的更新时间字段仅保留在 DOM 数据中（[RunHeader.tsx:11](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/ui/RunHeader.tsx#L11)）。建议集中展示最近活动及断线状态，而非新增另一套流程状态机。下节给出最小方案，预计 4–6h。
+实际浏览 fixture 可见阶段与用时、运行切换、证明前沿、阻塞、交付及源码/回执入口；局部闭合明确不代表 S3 通过，320px 交付布局通过测试。部分进度需进入“协作/活动”，标题的更新时间字段仅保留在 DOM 数据中（[RunHeader.tsx:11](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/ui/RunHeader.tsx#L11)）。建议集中展示最近活动及断线状态，而非新增另一套流程状态机。下节给出最小方案，预计 4–6h。
 
 研究进度截图顶部仍显示“准备环境”，因为该 fixture 只发送 observation 而没有 solve_started progress；这是测试输入的范围，**不作为真实 worker 阶段错误的证据**。需增加完整事件链 fixture 才能验证顶部、时间线、协作快照的一致性。
 
@@ -146,11 +146,11 @@ main 中没有可映射到线上 `?chat=` 的 conversation 实体或自然语言
 | 断网 / 401 / CSRF / 迟到 GET / 超时 | recovery 9/9；保留草稿，不自动重放写请求；pagehide 后迟到响应不启动错误轮询 |
 | 重启 | 存储测试与 WebJobs 重建测试通过；未完成标中断，不自动续跑 |
 
-真实运行仍需单独验证：Linux namespace/FUSE、两个 Mathlib worker 的磁盘和内存、网关账号并发额度、容器取消回收及冷启动。代码上每个证明容器 2 CPU，Mathlib 8GiB / standard 4GiB；预检还有独立并发池，Mathlib 单检查上限 6GiB（[runner.ts:137](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/runner.ts#L137)、[runner.ts:193](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/runner.ts#L193)）。将证明并发从 1 改为 2 并未统筹预检/讲解容器资源，也未验证网关额度；本报告不建议仅改该参数发布。
+真实运行仍需单独验证：Linux namespace/FUSE、两个 Mathlib worker 的磁盘和内存、网关账号并发额度、容器取消回收及冷启动。代码上每个证明容器 2 CPU，Mathlib 8GiB / standard 4GiB；预检还有独立并发池，Mathlib 单检查上限 6GiB（[runner.ts:137](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/runner.ts#L137)、[runner.ts:193](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/runner.ts#L193)）。将证明并发从 1 改为 2 并未统筹预检/讲解容器资源，也未验证网关额度；本报告不建议仅改该参数发布。
 
 ## 5. 48 小时内的进度体验方案
 
-复用 [progress.ts:6](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/progress.ts#L6)、[presentation.ts:49](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/presentation.ts#L49)、[researchProgressView.tsx](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/researchProgressView.tsx)、[ResearchRoadmap.tsx](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/ui/ResearchRoadmap.tsx)、[activityReader.tsx](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/activityReader.tsx) 和现有 RunHeader/RunMonitor。
+复用 [progress.ts:6](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/progress.ts#L6)、[presentation.ts:49](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/presentation.ts#L49)、[researchProgressView.tsx](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/researchProgressView.tsx)、[ResearchRoadmap.tsx](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/ui/ResearchRoadmap.tsx)、[activityReader.tsx](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/client/activityReader.tsx) 和现有 RunHeader/RunMonitor。
 
 简洁界面草图（拟议文案，非当前截图）：
 
@@ -184,11 +184,11 @@ main 中没有可映射到线上 `?chat=` 的 conversation 实体或自然语言
 | cancelled / interrupted | 已取消 / 服务重启，运行已中断 | 说明保留成果和当前不可自动恢复的执行 |
 | SSE 心跳 / worker_activity | 连接仍在线 / Agent 最近有活动 | 不增加已检查目标数，不视作数学进展 |
 
-事件字段已有基础：`WebEvent(sequence, at, type, message, details)` 位于 run 内；使用 `(run.id, sequence)` 去重；observation 有 webRunId/solverRunId/sequence；SSE version 是失效标记，**不是可排序事件序号**。活动 API 支持 after、firstSequence、lastSequence、droppedBefore（[server.ts:611](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L611)）。当前活动面板只展示最近 200 条并明示窗口；若增加补齐，用此 API，不能默默混成“完整历史”。
+事件字段已有基础：`WebEvent(sequence, at, type, message, details)` 位于 run 内；使用 `(run.id, sequence)` 去重；observation 有 webRunId/solverRunId/sequence；SSE version 是失效标记，**不是可排序事件序号**。活动 API 支持 after、firstSequence、lastSequence、droppedBefore（[server.ts:611](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/server.ts#L611)）。当前活动面板只展示最近 200 条并明示窗口；若增加补齐，用此 API，不能默默混成“完整历史”。
 
 最小补充字段/投影：
 
-- 复用 `run.progressAt` 显示最后有证据的检查/集成时间；它已排除普通心跳（[shared.ts:360](https://github.com/LikC1606/theorem-os/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/shared.ts#L360)）。最近活动取最后 event.at；客户端单独记录 lastSuccessfulSyncAt，不能拿 updatedAt 当网络存活时间。
+- 复用 `run.progressAt` 显示最后有证据的检查/集成时间；它已排除普通心跳（[shared.ts:360](https://github.com/HuggingMath/theorem-os-harness/blob/8261c178ed9f379831606b154c41fbdecca94d57/apps/web/shared.ts#L360)）。最近活动取最后 event.at；客户端单独记录 lastSuccessfulSyncAt，不能拿 updatedAt 当网络存活时间。
 - 错误增加发生阶段或锚定 event sequence，以及安全 diagnosticId（可用 runId + event sequence），可复制而不包含供应商原始请求、密钥或隐藏推理。
 - 创建请求增加 requestId；预检增加独立 checkScope/revision；跨账号恢复草稿增加 owner 绑定。这三项服务于实际缺陷，不应附带重建全局 conversation/job 框架。
 - 对未来部署中的 `formalization_token_limit`，展示“形式化生成达到用量上限；尚未完成可核验原题”，列出实际保存的候选及编译诊断，下一步仅展示真实可用的重试/预算调整。没有保存证据则明确“未保存候选”；不得将原因改写为“题目错误”。main 现有接口不足以承诺其续跑按钮。
