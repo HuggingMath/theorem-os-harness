@@ -11,6 +11,7 @@ import {
   communityLeanGuard,
   communitySubmissionReason,
   communityTaskModule,
+  dailyPracticeId,
   WebCommunity,
 } from '../apps/web/community';
 import { createWebService } from '../apps/web/server';
@@ -2453,17 +2454,30 @@ describe('community service', () => {
     const { community } = setup();
     const { problems, training } = community.practice();
     expect(training?.tracks.map(track => [track.id, track.taskIds.length])).toEqual([
-      ['algebra', 4],
-      ['numbertheory', 14],
-      ['combinatorics', 10],
-      ['sequences', 3],
-      ['functions', 6],
-      ['inequalities', 5],
-      ['geometry', 8],
-      ['probability', 6],
-      ['analysis', 5],
-      ['graphs', 5],
-      ['structures', 6],
+      ['algebra', 40],
+      ['numbertheory', 72],
+      ['combinatorics', 61],
+      ['sequences', 32],
+      ['functions', 23],
+      ['inequalities', 55],
+      ['geometry', 31],
+      ['probability', 35],
+      ['analysis', 20],
+      ['graphs', 46],
+      ['structures', 32],
+      ['trigonometry', 21],
+      ['diophantine', 41],
+      ['fractions', 135],
+      ['reciprocals', 60],
+      ['radicals', 131],
+      ['quadratic', 62],
+      ['convexity', 22],
+      ['series', 38],
+      ['complex', 14],
+      ['euclidean', 26],
+      ['permutations', 16],
+      ['linear', 44],
+      ['measure', 15],
     ]);
     expect(training?.tracks.flatMap(track => track.taskIds).sort()).toEqual(problems.map(problem => problem.id));
     for (const track of training!.tracks) {
@@ -2641,8 +2655,8 @@ describe('community service', () => {
     const { plan, insights } = service.practice(alice);
     expect(plan?.target).toBe(2000);
     expect(insights?.levels.slice(-2)).toEqual([
-      { difficulty: 1800, total: 20, attempted: 1, solved: 1 },
-      { difficulty: 2000, total: 52, attempted: 1, solved: 1 },
+      { difficulty: 1800, total: 174, attempted: 1, solved: 1 },
+      { difficulty: 2000, total: 898, attempted: 1, solved: 1 },
     ]);
     await send('P060', 'simp');
     const settings = { date: plan!.date, daily: 1 };
@@ -2806,10 +2820,10 @@ describe('community service', () => {
       { date: '2026-12-15', added: 2, solved: 3 },
     ]);
     expect(insights().levels).toEqual([
-      { difficulty: 1800, total: 20, attempted: 3, solved: 3 },
-      { difficulty: 2000, total: 52, attempted: 0, solved: 0 },
+      { difficulty: 1800, total: 174, attempted: 3, solved: 3 },
+      { difficulty: 2000, total: 898, attempted: 0, solved: 0 },
     ]);
-    expect(insights().tracks[0]).toMatchObject({ id: 'algebra', total: 4, attempted: 2, solved: 2, peak: 1800 });
+    expect(insights().tracks[0]).toMatchObject({ id: 'algebra', total: 40, attempted: 2, solved: 2, peak: 1800 });
     now += 29 * 86_400_000;
     expect(insights().days[0]).toEqual({ date: '2026-12-15', added: 2, solved: 3 });
     now += 86_400_000;
@@ -2890,7 +2904,7 @@ describe('community service', () => {
     expect(token.body).not.toHaveProperty('insights');
     const personal = community.practice(bob).insights;
     expect(personal?.next).toEqual({ taskId, reason: 'retry' });
-    expect(JSON.stringify(personal)).not.toMatch(/private|simp|digest|P1001|owner|[abc]{64}/u);
+    expect(JSON.stringify(personal)).not.toMatch(/private|\bsimp\b|digest|P1001|owner|[abc]{64}/u);
     await expect(handleCommunityRequest(community, route)).resolves.toMatchObject({ body: { insights: personal } });
   });
 
@@ -3049,6 +3063,8 @@ describe('community service', () => {
     expect(next()?.taskId).toBe('P046');
     const track = service.practice().training!.tracks.find(row => row.id === 'numbertheory')!;
     for (const taskId of track.taskIds.slice(1)) {
+      // Stay within the hourly practice quota while completing the entire track on the same day.
+      now += 4 * 60_000;
       expect(next()).toEqual({ taskId, reason: 'topic' });
       attempt(taskId, 'trivial');
       await service.settled();
@@ -3092,11 +3108,13 @@ describe('community service', () => {
     await service.settled();
     expect(challenge().stats?.streak).toBe(2);
     expect(new WebCommunity(storage, runner, { now: () => now }).practice(alice).training).toEqual(challenge());
-    for (let index = 1; index < service.practice().problems.length; index++) {
-      seen.add(challenge().daily);
+    const ids = service.practice().problems.map(problem => problem.id);
+    expect(dailyPracticeId(now)).toBe(challenge().daily);
+    for (let index = 1; index < ids.length; index++) {
+      seen.add(dailyPracticeId(now));
       now += 86_400_000;
     }
-    expect(seen.size).toBe(service.practice().problems.length);
+    expect(seen).toEqual(new Set(ids));
     expect(challenge().daily).toBe(first.daily);
     expect(challenge().stats).toMatchObject({ dailyCompleted: false, streak: 0 });
     expect(challenge().stats?.days.map(day => day.solved)).toEqual([0, 0, 0, 0, 0, 0, 0]);
@@ -3588,7 +3606,7 @@ describe('community service', () => {
     const { id } = draft;
     const publishInput = { revision: 1, acknowledged: true };
     expect(community.drafts(bob).drafts).toEqual([]);
-    expect(community.practice(alice).problems).toHaveLength(72);
+    expect(community.practice(alice).problems).toHaveLength(1072);
     expect(() => community.checkDraft(bob, id, { revision: 1 })).toThrow();
     expect(() => community.publishDraft(alice, id, publishInput)).toThrow(/校验/u);
     community.checkDraft(alice, id, { revision: 1 });
@@ -3692,6 +3710,15 @@ describe('community service', () => {
     expect(storage.listRecords(['community', 'practice', problem.taskId, problem.digest, 'solves'])).toEqual([]);
   });
 
+  it('skips reserved built-in IDs when allocating community drafts', () => {
+    const { community, storage } = setup();
+    const { draft } = community.saveDraft(alice, contribution);
+    expect(draft.id).toBe('P1001');
+    const initial = storage.getRecord<object>(['community', 'contributions', 'P1001.json']);
+    storage.saveRecord(['community', 'contributions', 'P900000.json'], { ...initial, id: 'P900000' });
+    expect(community.saveDraft(bob, contribution).draft.id).toBe('P901001');
+  });
+
   it('checks a fixed practice goal for each solver and keeps all practice sources private', async () => {
     const { runner, calls } = fakeRunner();
     const storage = new WebStorage();
@@ -3712,14 +3739,17 @@ describe('community service', () => {
       'P059',
       'P060',
       ...Array.from({ length: 60 }, (_, index) => 'P' + String(61 + index).padStart(3, '0')),
+      ...Array.from({ length: 1000 }, (_, index) => 'P' + (900001 + index)),
     ]);
-    const competition = lessons.slice(12);
-    expect(competition.every(lesson => lesson.environment === 'mathlib')).toBe(true);
-    expect(new Set(competition.map(lesson => lesson.source)).size).toBe(60);
-    expect(competition.filter(lesson => lesson.source?.startsWith('IMO '))).toHaveLength(35);
-    expect(competition.filter(lesson => lesson.source?.startsWith('Putnam '))).toHaveLength(8);
-    expect(competition.filter(lesson => lesson.source?.startsWith('USAMO '))).toHaveLength(12);
-    expect(competition.filter(lesson => lesson.source?.startsWith('Mathlib · '))).toHaveLength(5);
+    const sourced = lessons.slice(12);
+    expect(sourced.every(lesson => lesson.environment === 'mathlib')).toBe(true);
+    expect(new Set(sourced.map(lesson => lesson.source)).size).toBe(1060);
+    expect(new Set(lessons.map(lesson => lesson.statement)).size).toBe(lessons.length);
+    expect(sourced.filter(lesson => lesson.source?.startsWith('IMO '))).toHaveLength(136);
+    expect(sourced.filter(lesson => lesson.source?.startsWith('Putnam '))).toHaveLength(8);
+    expect(sourced.filter(lesson => lesson.source?.startsWith('USAMO '))).toHaveLength(94);
+    expect(sourced.filter(lesson => lesson.source?.startsWith('Mathlib · '))).toHaveLength(305);
+    expect(sourced.filter(lesson => lesson.source?.startsWith('Lean Workbook '))).toHaveLength(517);
     for (const lesson of lessons) {
       for (const field of [lesson.title, lesson.description, lesson.hint, lesson.topic]) {
         expect(field.zh.trim()).not.toBe('');

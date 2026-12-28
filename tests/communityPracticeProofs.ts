@@ -1,3 +1,5 @@
+import { advancedPracticeProofs } from './advancedPracticeProofs';
+
 export const practiceProofs: Record<string, string> = {
   P033: `intro q n
 induction n with
@@ -416,4 +418,5 @@ exact Theorems100.erdos_szekeres (by simpa using hn) hf`,
   P118: 'exact @Usa2000P6.usa2000_p6',
   P119: 'exact @Usa2002P3.usa2002_p3',
   P120: 'exact @Usa2025P2.usa2025_p2',
+  ...advancedPracticeProofs,
 };

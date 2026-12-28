@@ -12,6 +12,19 @@ export const practiceTopics = {
   analysis: { zh: '实分析', en: 'Real analysis' },
   graphs: { zh: '图论', en: 'Graph theory' },
   structures: { zh: '离散结构与多项式', en: 'Discrete structures and polynomials' },
+  trigonometry: { zh: '三角函数与恒等式', en: 'Trigonometry and identities' },
+  diophantine: { zh: '整系数方程与同余', en: 'Diophantine equations and congruences' },
+  fractions: { zh: '分式不等式', en: 'Rational inequalities' },
+  reciprocals: { zh: '倒数和与均值', en: 'Reciprocal sums and means' },
+  radicals: { zh: '根式不等式', en: 'Radical inequalities' },
+  quadratic: { zh: '二次型与平方和', en: 'Quadratic forms and sums of squares' },
+  convexity: { zh: '凸性与范数', en: 'Convexity and norms' },
+  series: { zh: '级数与特殊函数', en: 'Series and special functions' },
+  complex: { zh: '复分析', en: 'Complex analysis' },
+  euclidean: { zh: '欧氏空间与单纯形', en: 'Euclidean spaces and simplices' },
+  permutations: { zh: '置换与对称群', en: 'Permutations and symmetric groups' },
+  linear: { zh: '线性代数', en: 'Linear algebra' },
+  measure: { zh: '测度与积分', en: 'Measure and integration' },
 };
 
 // Adapted Lean statements, Apache 2.0 (LICENSES/Apache-2.0.txt). The source label identifies

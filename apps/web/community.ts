@@ -46,6 +46,9 @@ import {
 } from './shared';
 import { methodMentions, type MethodRecord, practiceCalibrationRules, practiceDifficulties } from './communityTypes';
 import { competitionPractice, practiceTopics } from './competitionPractice';
+import { olympiadPractice } from './olympiadPractice';
+import { mathlibPractice } from './mathlibPractice';
+import { workbookPractice } from './workbookPractice';
 
 /**
  * Community open solving: an administrator publishes a frozen Lean goal, signed-in people (or their agents, with a
@@ -1571,6 +1574,9 @@ const lessons: PracticeProblem[] = [
     },
   },
   ...competitionPractice,
+  ...olympiadPractice,
+  ...mathlibPractice,
+  ...workbookPractice,
 ];
 function buildExercise(problem: PracticeProblem, owner?: string) {
   const environment = problem.environment ?? 'standard';
@@ -1584,6 +1590,7 @@ function buildExercise(problem: PracticeProblem, owner?: string) {
   };
 }
 const exercises = lessons.map(problem => buildExercise(problem));
+const builtInExercises = new Map(exercises.map(exercise => [exercise.problem.id, exercise]));
 type FirstAttempts = {
   accounts: Map<string, { order: string; passed: boolean }>;
   firstPasses: number;
@@ -1607,6 +1614,10 @@ const trainingTracks: PracticeTraining['tracks'] = Object.entries(practiceTopics
 }));
 const trainingDay = (time: number) => Math.floor((time + 8 * 3_600_000) / 86_400_000);
 const trainingDate = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
+// Advancing by 11 visits the entire catalog when the step and catalog size are coprime.
+export function dailyPracticeId(now: number) {
+  return lessons[(trainingDay(now) * 11) % lessons.length]!.id;
+}
 function practiceProgress(
   problems: PracticeOverview['problems'],
   attempts: CommunitySubmission[],
@@ -1615,8 +1626,7 @@ function practiceProgress(
   stored?: StoredPlan,
 ): Pick<PracticeOverview, 'training' | 'review' | 'insights' | 'plan'> {
   const today = trainingDay(now);
-  // The step must be coprime to the catalog size so that every exercise gets a turn.
-  const daily = lessons[(today * 11) % lessons.length]!.id;
+  const daily = dailyPracticeId(now);
   const catalog = new Map(problems.filter(problem => !problem.contribution).map(problem => [problem.id, problem]));
   const tracks = trainingTracks.map(({ id, taskIds }) => ({
     id,
@@ -2642,7 +2652,8 @@ export class WebCommunity {
     const existing = this.contributions();
     if (existing.filter(record => record.owner === actor.key && record.status === 'draft').length >= 20)
       fail(429, '最多保留 20 份草稿。');
-    const next = existing.reduce((highest, record) => Math.max(highest, Number(record.id.slice(1))), 1000) + 1;
+    let next = existing.reduce((highest, record) => Math.max(highest, Number(record.id.slice(1))), 1000) + 1;
+    while (builtInExercises.has(`P${next}`)) next++;
     const record: Contribution = {
       ...fields,
       id: `P${next}`,
@@ -5891,7 +5902,7 @@ export class WebCommunity {
         ? exercise
         : undefined;
     }
-    const lesson = exercises.find(entry => entry.problem.id === id);
+    const lesson = builtInExercises.get(id);
     if (lesson) return lesson;
     const record = this.contribution(id);
     if (
