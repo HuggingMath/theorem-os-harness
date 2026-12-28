@@ -64,6 +64,7 @@ export type PracticeCalibration = {
 type PracticeText = { zh: string; en: string };
 export type PracticeProblem = {
   id: string;
+  source?: string;
   title: PracticeText;
   description: PracticeText;
   hint: PracticeText;

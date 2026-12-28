@@ -45,6 +45,7 @@ import {
   type WebEnvironment,
 } from './shared';
 import { methodMentions, type MethodRecord, practiceCalibrationRules, practiceDifficulties } from './communityTypes';
+import { competitionPractice, practiceTopics } from './competitionPractice';
 
 /**
  * Community open solving: an administrator publishes a frozen Lean goal, signed-in people (or their agents, with a
@@ -1375,9 +1376,7 @@ const practiceProblem = (record: Contribution): PracticeProblem => ({
   prelude: record.prelude,
 });
 
-const algebra = { zh: '代数', en: 'Algebra' };
-const numberTheory = { zh: '数论', en: 'Number theory' };
-const combinatorics = { zh: '组合数学', en: 'Combinatorics' };
+const { algebra, numbertheory: numberTheory, combinatorics } = practiceTopics;
 const pascalPrelude = `def choose : Nat → Nat → Nat
   | _, 0 => 1
   | 0, _ + 1 => 0
@@ -1571,6 +1570,7 @@ const lessons: PracticeProblem[] = [
       en: 'Express a prefix of length k+1 in the next row as two current prefixes of lengths k and k+1. Then handle the zero beyond the edge.',
     },
   },
+  ...competitionPractice,
 ];
 function buildExercise(problem: PracticeProblem, owner?: string) {
   const environment = problem.environment ?? 'standard';
@@ -1601,14 +1601,10 @@ function calibratedDifficulty(exercise: ReturnType<typeof buildExercise>, attemp
   const difficulty = practiceDifficulties[practiceDifficulties.indexOf(baseline) + shift] ?? baseline;
   return { difficulty, calibration };
 }
-const trainingTracks: PracticeTraining['tracks'] = [
-  { id: 'algebra', taskIds: lessons.filter(problem => problem.topic === algebra).map(problem => problem.id) },
-  { id: 'numbertheory', taskIds: lessons.filter(problem => problem.topic === numberTheory).map(problem => problem.id) },
-  {
-    id: 'combinatorics',
-    taskIds: lessons.filter(problem => problem.topic === combinatorics).map(problem => problem.id),
-  },
-];
+const trainingTracks: PracticeTraining['tracks'] = Object.entries(practiceTopics).map(([id, topic]) => ({
+  id,
+  taskIds: lessons.filter(problem => problem.topic === topic).map(problem => problem.id),
+}));
 const trainingDay = (time: number) => Math.floor((time + 8 * 3_600_000) / 86_400_000);
 const trainingDate = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
 function practiceProgress(
@@ -1619,7 +1615,8 @@ function practiceProgress(
   stored?: StoredPlan,
 ): Pick<PracticeOverview, 'training' | 'review' | 'insights' | 'plan'> {
   const today = trainingDay(now);
-  const daily = lessons[(today * 7) % lessons.length]!.id;
+  // The step must be coprime to the catalog size so that every exercise gets a turn.
+  const daily = lessons[(today * 11) % lessons.length]!.id;
   const catalog = new Map(problems.filter(problem => !problem.contribution).map(problem => [problem.id, problem]));
   const tracks = trainingTracks.map(({ id, taskIds }) => ({
     id,

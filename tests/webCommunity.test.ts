@@ -2452,13 +2452,20 @@ describe('community service', () => {
   it('covers every built-in exercise once and keeps training personal and independent of featured contributions', async () => {
     const { community } = setup();
     const { problems, training } = community.practice();
-    expect(training?.tracks).toHaveLength(3);
-    expect(training?.tracks.map(track => track.id)).toEqual(['algebra', 'numbertheory', 'combinatorics']);
+    expect(training?.tracks.map(track => [track.id, track.taskIds.length])).toEqual([
+      ['algebra', 4],
+      ['numbertheory', 14],
+      ['combinatorics', 10],
+      ['sequences', 3],
+      ['functions', 6],
+      ['inequalities', 5],
+    ]);
     expect(training?.tracks.flatMap(track => track.taskIds).sort()).toEqual(problems.map(problem => problem.id));
     for (const track of training!.tracks) {
       const tasks = track.taskIds.map(id => problems.find(problem => problem.id === id)!);
       expect(new Set(tasks.map(task => task.topic.en)).size).toBe(1);
-      expect(tasks.map(task => task.difficulty)).toEqual([1800, 1800, 2000, 2000]);
+      const levels = tasks.map(task => task.difficulty);
+      expect(levels).toEqual([...levels].sort((a, b) => a - b));
     }
     expect(training?.stats).toBeUndefined();
     expect(training?.next).toEqual({ taskId: 'P033', reason: 'level' });
@@ -2561,7 +2568,7 @@ describe('community service', () => {
     const levels = new Map(data.problems.map(task => [task.id, task.difficulty]));
     expect(['P033', 'P034', 'P045', 'P046', 'P060'].map(id => levels.get(id))).toEqual([2000, 1600, 2000, 1600, 2000]);
     const numberTheory = data.training!.tracks.find(track => track.id === 'numbertheory')!;
-    expect(numberTheory.taskIds.slice(0, 2)).toEqual(['P046', 'P045']);
+    expect(numberTheory.taskIds.slice(0, 5)).toEqual(['P046', 'P070', 'P071', 'P072', 'P045']);
     expect(data.insights?.levels.find(level => level.difficulty === 1600)?.total).toBe(2);
     const revised = community.savePlan(alice, { date: plan.date, revision: plan.revision, target: 1800, daily: 2 });
     expect(revised.days.flatMap(day => day.items.map(item => item.taskId))).not.toContain('P033');
@@ -2629,8 +2636,8 @@ describe('community service', () => {
     const { plan, insights } = service.practice(alice);
     expect(plan?.target).toBe(2000);
     expect(insights?.levels.slice(-2)).toEqual([
-      { difficulty: 1800, total: 6, attempted: 1, solved: 1 },
-      { difficulty: 2000, total: 6, attempted: 1, solved: 1 },
+      { difficulty: 1800, total: 14, attempted: 1, solved: 1 },
+      { difficulty: 2000, total: 28, attempted: 1, solved: 1 },
     ]);
     await send('P060', 'simp');
     const settings = { date: plan!.date, daily: 1 };
@@ -2679,7 +2686,7 @@ describe('community service', () => {
     const result = service.practice(alice).plan!;
     expect(response).toEqual({ status: 200, body: result });
     expect(result).toMatchObject({ active: true, revision: 1, target: 1800, daily: 2 });
-    expect(result.days.map(day => day.items.length)).toEqual([2, 2, 2, 0, 0, 0, 0]);
+    expect(result.days.map(day => day.items.length)).toEqual([2, 2, 2, 2, 2, 2, 2]);
     const ids = result.days.flatMap(day => day.items.map(item => item.taskId));
     expect(ids).toEqual(
       service
@@ -2793,8 +2800,8 @@ describe('community service', () => {
       { date: '2026-12-15', added: 2, solved: 3 },
     ]);
     expect(insights().levels).toEqual([
-      { difficulty: 1800, total: 6, attempted: 3, solved: 3 },
-      { difficulty: 2000, total: 6, attempted: 0, solved: 0 },
+      { difficulty: 1800, total: 14, attempted: 3, solved: 3 },
+      { difficulty: 2000, total: 28, attempted: 0, solved: 0 },
     ]);
     expect(insights().tracks[0]).toMatchObject({ id: 'algebra', total: 4, attempted: 2, solved: 2, peak: 1800 });
     now += 29 * 86_400_000;
@@ -3034,14 +3041,15 @@ describe('community service', () => {
     attempt('P045', 'simp');
     await service.settled();
     expect(next()?.taskId).toBe('P046');
-    for (const taskId of ['P046', 'P047', 'P048']) {
+    const track = service.practice().training!.tracks.find(row => row.id === 'numbertheory')!;
+    for (const taskId of track.taskIds.slice(1)) {
       expect(next()).toEqual({ taskId, reason: 'topic' });
       attempt(taskId, 'trivial');
       await service.settled();
     }
     expect(next()).toEqual({ taskId: 'P033', reason: 'level' });
     expect(service.practice(bob).training?.stats?.streak).toBe(0);
-    expect(service.practice(alice).training?.stats?.days.at(-1)?.solved).toBe(4);
+    expect(service.practice(alice).training?.stats?.days.at(-1)?.solved).toBe(track.taskIds.length);
     expect(service.ratings().players).toEqual([]);
   });
 
@@ -3574,7 +3582,7 @@ describe('community service', () => {
     const { id } = draft;
     const publishInput = { revision: 1, acknowledged: true };
     expect(community.drafts(bob).drafts).toEqual([]);
-    expect(community.practice(alice).problems).toHaveLength(12);
+    expect(community.practice(alice).problems).toHaveLength(42);
     expect(() => community.checkDraft(bob, id, { revision: 1 })).toThrow();
     expect(() => community.publishDraft(alice, id, publishInput)).toThrow(/校验/u);
     community.checkDraft(alice, id, { revision: 1 });
@@ -3697,7 +3705,13 @@ describe('community service', () => {
       'P058',
       'P059',
       'P060',
+      ...Array.from({ length: 30 }, (_, index) => 'P0' + (61 + index)),
     ]);
+    const competition = lessons.slice(12);
+    expect(competition.every(lesson => lesson.environment === 'mathlib')).toBe(true);
+    expect(new Set(competition.map(lesson => lesson.source)).size).toBe(30);
+    expect(competition.filter(lesson => lesson.source?.startsWith('IMO '))).toHaveLength(24);
+    expect(competition.filter(lesson => lesson.source?.startsWith('Putnam '))).toHaveLength(6);
     for (const lesson of lessons) {
       for (const field of [lesson.title, lesson.description, lesson.hint, lesson.topic]) {
         expect(field.zh.trim()).not.toBe('');

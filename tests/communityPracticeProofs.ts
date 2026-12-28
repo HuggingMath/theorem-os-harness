@@ -150,4 +150,166 @@ induction n with
 | succ n ih =>
   rw [shift, extend n (n + 1), outside n (n + 1) (by omega), ih, Nat.pow_succ]
   omega`,
+  // Putnam entries are standalone proofs. The IMO entries check our statements against
+  // Mathlib's pinned proofs. Import Archive.Imo.Imo<year>Q<number> only in the test driver.
+  P061: `intro x hx h
+let a := (x 2 + x 0) / x 1
+refine ⟨a, fun n => eq_sub_iff_add_eq.mpr ?_⟩
+induction n with
+| zero => exact (div_mul_cancel₀ _ (hx 1)).symm
+| succ n ih =>
+  apply mul_right_cancel₀ (hx (n + 1))
+  linear_combination h n - h (n + 1) + x (n + 2) * ih`,
+  P062: `intro a h
+let S (n : ℕ) := ∑ i ∈ Finset.range n, a (i + 1)
+have step (n : ℕ) : S (n + 1) = S n + a (n + 1) := Finset.sum_range_succ _ _
+have hm : Monotone S := monotone_nat_of_le_succ fun n => by
+  rw [step]
+  exact le_add_of_nonneg_right (h (n + 1) (by omega)).1.le
+have grow (n : ℕ) : a 1 + S n ≤ S (2 * n + 1) := by
+  induction n with
+  | zero => simp [S]
+  | succ n ih =>
+    rw [show 2 * (n + 1) + 1 = 2 * n + 1 + 1 + 1 by omega, step (2 * n + 1 + 1),
+      step (2 * n + 1), step n]
+    have hb := (h (n + 1) (by omega)).2
+    rw [show 2 * (n + 1) = 2 * n + 1 + 1 by omega] at hb
+    linarith
+have big (k : ℕ) : ∃ N, (k : ℝ) * a 1 ≤ S N := by
+  induction k with
+  | zero => exact ⟨0, by simp [S]⟩
+  | succ k ih =>
+    obtain ⟨N, hN⟩ := ih
+    refine ⟨2 * N + 1, ?_⟩
+    push_cast
+    linarith [grow N]
+apply Filter.tendsto_atTop.2
+intro b
+obtain ⟨k, hk⟩ := exists_nat_gt (b / a 1)
+obtain ⟨N, hN⟩ := big k
+exact Filter.eventually_atTop.2 ⟨N, fun n hn =>
+  ((div_lt_iff₀ (h 1 le_rfl).1).mp hk).le.trans (hN.trans (hm hn))⟩`,
+  P063: `intro n hn z hz hzero
+let f (i : ℕ) := ((n : ℂ) - i) * z ^ i
+have key : (∑ i ∈ Finset.range n, z ^ (i + 1)) = (n : ℂ) := by
+  calc
+    _ = (∑ i ∈ Finset.range n, z ^ (i + 1)) + (1 - z) * ∑ i ∈ Finset.range n, f i := by
+        change (∑ i ∈ Finset.range n, f i) = 0 at hzero
+        rw [hzero, mul_zero, add_zero]
+    _ = ∑ i ∈ Finset.range n, (f i - f (i + 1)) := by
+        rw [Finset.mul_sum, ← Finset.sum_add_distrib]
+        apply Finset.sum_congr rfl
+        intro i _
+        simp only [f, Nat.cast_add, Nat.cast_one, pow_succ]
+        ring
+    _ = _ := by rw [Finset.sum_range_sub']; simp [f]
+have one : z = 1 := by
+  have upper (i : ℕ) : (z ^ (i + 1)).re ≤ 1 := by
+    apply (Complex.re_le_norm _).trans
+    rw [Complex.norm_pow]
+    exact pow_le_one₀ (norm_nonneg _) hz
+  have hre : z.re = 1 := by
+    apply le_antisymm ((Complex.re_le_norm z).trans hz)
+    by_contra! h
+    have lt : (∑ i ∈ Finset.range n, (z ^ (i + 1)).re) < ∑ _i ∈ Finset.range n, (1 : ℝ) := by
+      exact Finset.sum_lt_sum (fun i _ => upper i) ⟨0, Finset.mem_range.mpr hn, by simpa using h⟩
+    have eq := congrArg Complex.reAddGroupHom key
+    rw [map_sum] at eq
+    simp at eq lt
+    linarith
+  have hsq := Complex.normSq_apply z
+  rw [Complex.normSq_eq_norm_sq, hre] at hsq
+  apply Complex.ext
+  · exact hre
+  · simp only [Complex.one_im]
+    nlinarith [norm_nonneg z, sq_nonneg z.im]
+subst z
+have pos : 0 < ∑ i ∈ Finset.range n, (n - i : ℕ) := by
+  exact Finset.sum_pos (fun i hi => Nat.sub_pos_of_lt (Finset.mem_range.mp hi))
+    ⟨0, Finset.mem_range.mpr hn⟩
+have eq : (∑ i ∈ Finset.range n, ((n : ℂ) - i) * 1 ^ i) =
+    ((∑ i ∈ Finset.range n, (n - i : ℕ) : ℕ) : ℂ) := by
+  rw [Nat.cast_sum]
+  apply Finset.sum_congr rfl
+  intro i hi
+  simp [Nat.cast_sub (Finset.mem_range.mp hi).le]
+exact (Nat.cast_ne_zero.mpr pos.ne') (eq.symm.trans hzero)`,
+  P064: `intro n hn
+exact Imo1987Q1.main hn`,
+  P065: 'exact @imo2021_q1',
+  P066: `intro n A ha hr hadd
+have h := Finset.card_pos.mpr ha
+have eq : A.card = A.card - 1 + 1 := by omega
+simpa [← eq] using imo1994_q1 n (A.card - 1) A eq hr hadd`,
+  P067: `intro a b k r ha _ hb h
+apply imo1998_q2 r a b k (Fintype.card_fin _) (Fintype.card_fin _) ha hb
+intro p hp
+exact h p.1 p.2 hp`,
+  P068: `intro n c ho hn
+exact Imo2001Q4.result (c := c) ⟨ho, hn⟩`,
+  P069: `intro n x hx h
+exact Imo1997Q3.result hx h`,
+  P070: `intro B
+let t := 2 * (B + 1) * (B + 2)
+refine ⟨t ^ 2, ?_, ?_⟩
+· have ht : B < t := by unfold t; nlinarith
+  nlinarith
+· intro i hi
+  interval_cases i
+  · exact ⟨t, 0, by simp⟩
+  · exact ⟨t, 1, by simp⟩
+  · refine ⟨(t : ℤ) - 1, 2 * (B + 1 : ℤ) + 1, ?_⟩
+    unfold t
+    push_cast
+    ring`,
+  P071: 'exact @imo1969_q1',
+  P072: `intro m n hm hmn
+obtain _ | m := m
+· omega
+obtain _ | n := n
+· omega
+rw [← Nat.gcd_mul_right]
+apply Nat.dvd_gcd
+· rw [mul_comm, ← Nat.add_one_mul_choose_eq]
+  exact dvd_mul_right _ _
+· exact dvd_mul_right _ _`,
+  P073: `intro k hk
+exact imo2005_q4 hk`,
+  P074: 'exact @Imo2024Q1.result',
+  P075: 'exact @Imo2024Q2.result',
+  P076: 'exact @imo2019_q4',
+  P077: 'exact @imo2008_q3',
+  P078: `intro a b _ _ h
+exact imo1988_q6 h`,
+  P079: 'exact @imo2006_q5',
+  P080: 'exact @imo1977_q6',
+  P081: 'exact @imo2019_q1',
+  P082: 'exact @imo1972_q5',
+  P083: 'exact @imo2011_q5',
+  P084: 'exact @imo2011_q3',
+  P085: 'exact imo2024q6',
+  P086: 'exact @imo1975_q1',
+  P087: `intro m n hm hn
+let t (i : ℕ) := m ^ i * n ^ (m + n - i) * (m + n).choose i
+have ht : t m < ∑ i ∈ Finset.range (m + n + 1), t i := by
+  apply Finset.single_lt_sum (j := 0) (by omega) (Finset.mem_range.mpr (by omega))
+    (Finset.mem_range.mpr (by omega))
+  · simp [t]
+    positivity
+  · exact fun _ _ _ => Nat.zero_le _
+have hsum : (∑ i ∈ Finset.range (m + n + 1), t i) = (m + n) ^ (m + n) := by
+  simpa [t] using (add_pow m n (m + n)).symm
+rw [hsum] at ht
+have hfac := Nat.choose_mul_factorial_mul_factorial (show m ≤ m + n by omega)
+rw [Nat.add_sub_cancel_left] at hfac
+have H := Nat.mul_lt_mul_of_pos_left ht (Nat.mul_pos (Nat.factorial_pos m) (Nat.factorial_pos n))
+unfold t at H
+rw [Nat.add_sub_cancel_left] at H
+rw [← hfac]
+convert H using 1
+ring`,
+  P088: 'exact @imo2020_q2',
+  P089: `intro a b c ha hb hc
+simpa using imo2001_q2 ha hb hc`,
+  P090: 'exact @imo2005_q3',
 };
