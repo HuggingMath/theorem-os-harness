@@ -9,6 +9,7 @@
     <a href="#quick-start">Quick Start</a> ·
     <a href="./docs/README.md">Docs</a>
   </p>
+  <p>Discuss Lean 4 and AI-assisted proofs in Chinese. Search QQ for group <strong>1138210859</strong>.</p>
   <p>
     <a href="https://github.com/HuggingMath/theorem-os-harness"><img alt="GitHub stars" src="https://img.shields.io/github/stars/HuggingMath/theorem-os-harness?style=flat&amp;labelColor=292524&amp;color=1e3a5f"></a>
     <a href="https://github.com/HuggingMath/theorem-os-harness/actions/workflows/verify.yml"><img alt="Verify TheoremOS CI" src="https://img.shields.io/github/actions/workflow/status/HuggingMath/theorem-os-harness/verify.yml?branch=main&amp;style=flat&amp;labelColor=292524&amp;label=CI"></a>
