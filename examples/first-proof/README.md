@@ -108,7 +108,7 @@ bun run math first-proof --phase prepare \
 
 ## 离线验证运行链路
 
-离线检查复用[本地证明回放](../getting-started/README.md)的两份预设源码。M1 依次提交候选，M2 用本地 Lean 检查修复前后的证明，S3 独立复核全部目标。检查仅生成本地集成测试记录。
+离线检查复用[本地证明回放](../getting-started/README.md)的两份预设源码。求解会话依次提交候选，本地 Lean 检查修复前后的证明，宿主对全部原始目标执行独立复核。检查仅生成本地集成测试记录。
 
 ```bash
 DEEPSCIENTIST_MATH_SANDBOX_BACKEND=bwrap bun scripts/mathematics/verifyFirstProofOffline.ts \
