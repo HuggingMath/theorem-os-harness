@@ -76,18 +76,18 @@ function fixture(count = 3) {
   const source = path.join(base, 'PRIVATE_LABEL_SOURCE.jsonl'),
     bundle = path.join(base, 'bundle');
   const rows = [
-    { id: 'PRIVATE_POSITIVE', candidate: 'theorem proposed (n : Nat) : n + 0 = n := by sorry\n', label: 'correct' },
+    { id: 'PRIVATE_POSITIVE', candidate: 'theorem proposed (n : Nat) : n ^ 0 = 1 := by sorry\n', label: 'correct' },
     { id: 'PRIVATE_NEGATIVE', candidate: 'theorem proposed_wrong (n : Nat) : True := by sorry\n', label: 'incorrect' },
     {
       id: 'PRIVATE_UNCERTAIN',
-      candidate: 'theorem proposed_unknown (n : Nat) : 0 + n = n := by sorry\n',
+      candidate: 'theorem proposed_unknown (n : Nat) : 1 ^ n = 1 := by sorry\n',
       label: 'correct',
     },
   ]
     .slice(0, count)
     .map(row => ({
       ...row,
-      original: 'For every natural number n, prove n + 0 = n.',
+      original: 'For every natural number n, prove n ^ 0 = 1.',
       header: 'import Std\n',
       sourceFamily: 'PRIVATE_FAMILY',
       split: 'test',

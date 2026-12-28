@@ -1,3 +1,4 @@
+import { replayStatement, replayTask } from '../../scripts/mathematics/proofReplay';
 import type { WebEnvironment } from './shared';
 import { webTaskEnvironment } from './environment';
 
@@ -21,21 +22,22 @@ const task =
 const taskEn =
   'Prove every theorem in the original problem without changing its variables, types, assumptions, or conclusions. Existing Mathlib lemmas may be used. Repair the proof using Lean compiler feedback and verify the complete original problem.';
 
+export const cantorExample = {
+  id: 'cantor',
+  name: '康托尔定理',
+  nameEn: 'Cantor’s theorem',
+  summary: '用对角线法排除满射，再由此排除反方向的单射。',
+  summaryEn: 'Use diagonalization to rule out a surjection, then rule out an injection in the opposite direction.',
+  original: '设 α 为任意类型，用谓词表示 α 的子集。证明从 α 到其幂集不存在满射，并证明从其幂集到 α 不存在单射。',
+  originalEn: replayTask,
+  environment: webTaskEnvironment,
+  source: replayStatement,
+  task: '用对角线法证明第一个定理，再用它证明第二个定理。保留两个定理的完整声明。',
+  taskEn: 'Prove the first theorem by diagonalization and use it to prove the second. Preserve both declarations.',
+} as const satisfies ResearchExample;
+
 export const researchExamples: readonly ResearchExample[] = [
-  {
-    id: 'add-zero',
-    name: '自然数加零',
-    nameEn: 'Adding zero',
-    summary: '对任意自然数证明加零不变，只需 Lean 标准库。',
-    summaryEn: 'Prove that adding zero leaves every natural number unchanged, using only the Lean standard library.',
-    original: '证明：对任意自然数 n，都有 n + 0 = n。',
-    originalEn: 'Prove that for every natural number n, n + 0 = n.',
-    environment: webTaskEnvironment,
-    source: 'theorem add_zero_trial (n : Nat) : n + 0 = n := by sorry\n',
-    task: '证明这个自然数加零定理，保持原题声明不变。使用 Lean 标准库，根据 Lean 编译反馈修复证明，并验收完整原题。',
-    taskEn:
-      'Prove this natural-number addition theorem without changing the original statement. Use the Lean standard library, repair the proof using Lean compiler feedback, and verify the complete original problem.',
-  },
+  cantorExample,
   {
     id: 'sum-of-squares',
     name: '平方和公式',

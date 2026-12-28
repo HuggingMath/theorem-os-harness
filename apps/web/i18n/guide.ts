@@ -52,7 +52,7 @@ export const guide: Record<string, string> = {
   '从 GitHub 导入': 'Import from GitHub',
   '在公开仓库打开 .lean 文件，按 Y，复制地址栏中的永久链接。回到「读证明」，点击「GitHub」，粘贴链接后点「预览」。确认定理，再点「导入源码」。':
     'Open a .lean file in a public repository, press Y and copy the permalink from the address bar. In Read proofs, click “GitHub”, paste the link and click “Preview”. Check the theorem, then click “Import source”.',
-  '练习证明「自然数加零」': 'Try the exercise on adding zero',
+  练习证明康托尔定理: 'Practise proving Cantor’s theorem',
   证明还没写完: 'Incomplete proofs',
   '含有 sorry 或 admit 的证明需要先补全，或改选其他定理。要让 TheoremOS 尝试补全，打开「解题」，点输入框下方的「研究配置」，选择「已有 Lean 代码？打开编辑器」。粘贴代码，用 sorry 标出待证部分。':
     'If the proof contains sorry or admit, complete it or choose another theorem. To ask TheoremOS to finish it, open Solve, click “Research settings” below the input and choose “Have Lean code? Open the editor”. Paste your code and mark the missing proof with sorry.',

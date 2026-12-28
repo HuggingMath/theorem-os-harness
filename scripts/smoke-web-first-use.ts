@@ -18,7 +18,7 @@ import { webLimits, type WebEnvironment, type WebRun, type WebSession } from '..
 
 /** Opt-in paid acceptance through the real browser composer. Never part of the offline test suite. */
 const problems = {
-  'add-zero': '对任意自然数 n（包括 0），证明 n + 0 = n。',
+  cantor: '设 α 为任意类型，证明从 α 到其幂集不存在满射。',
   'even-sum':
     '对任意自然数 a、b，如果存在自然数 k 使 a = 2 * k，且存在自然数 l 使 b = 2 * l，证明存在自然数 m 使 a + b = 2 * m。',
   'add-comm': '对任意自然数 a 和 b（包括 0），证明 a + b = b + a。',
@@ -43,7 +43,7 @@ const { values } = parseArgs({
 if (values.help) {
   console.log(
     'bun scripts/smoke-web-first-use.ts --allow-model --base-url http://127.0.0.1:8797 --output DIR\n' +
-      '  [--problem add-zero|even-sum|add-comm | --problem-file FILE] [--environment standard|mathlib] [--credential-profile DIR]\n' +
+      '  [--problem cantor|even-sum|add-comm | --problem-file FILE] [--environment standard|mathlib] [--credential-profile DIR]\n' +
       '  [--formalization-minutes N] [--formalization-tokens N]\n' +
       '  [--proof-minutes N] [--proof-tokens N] [--proof-turns N]\n' +
       'Uses SUB2API_WESTLAKE_API_KEY or the existing profile auth command. One problem; no automatic retry.\n' +
@@ -55,10 +55,10 @@ if (values.help) {
 }
 assert.ok(values['allow-model'], 'Pass --allow-model to authorize the real-model acceptance.');
 assert.ok(!(values.problem && values['problem-file']), 'Choose either --problem or --problem-file.');
-const problem = values['problem-file'] ? path.basename(values['problem-file']) : (values.problem ?? 'add-zero');
+const problem = values['problem-file'] ? path.basename(values['problem-file']) : (values.problem ?? 'cantor');
 assert.ok(
   values['problem-file'] || Object.hasOwn(problems, problem),
-  'Choose --problem add-zero, even-sum or add-comm, or supply --problem-file.',
+  'Choose --problem cantor, even-sum or add-comm, or supply --problem-file.',
 );
 const original = values['problem-file']
   ? fs.readFileSync(path.resolve(values['problem-file']), 'utf8')

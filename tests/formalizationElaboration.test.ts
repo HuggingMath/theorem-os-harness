@@ -33,7 +33,7 @@ describe('formalization declaration elaboration', () => {
   let directory: string;
   const source =
     '-- GENERATOR_REASONING_SECRET\nnamespace Candidate\ndef base : Nat := 0\n' +
-    'theorem identity (n : Nat) : n + base = n := by rfl\nend Candidate\n';
+    'theorem identity (n : Nat) : n - base = n := by rfl\nend Candidate\n';
   const sourceDigest = 'a'.repeat(64),
     environmentDigest = 'b'.repeat(64),
     toolIdentity = 'c'.repeat(64);
@@ -46,8 +46,8 @@ describe('formalization declaration elaboration', () => {
     diagnostics.mockReset().mockImplementation(async input => {
       const project = input.projectRoot;
       const context = {
-        type: '∀ (n : Nat), Eq (HAdd.hAdd n Candidate.base) n',
-        constants: [{ name: 'HAdd.hAdd', module: 'Init.Prelude', type: 'α → β → γ' }],
+        type: '∀ (n : Nat), Eq (HSub.hSub n Candidate.base) n',
+        constants: [{ name: 'HSub.hSub', module: 'Init.Prelude', type: 'α → β → γ' }],
         omitted: [],
       };
       fs.mkdirSync(path.join(project, '.lake/diagnostic-artifacts'), { recursive: true });
@@ -155,7 +155,7 @@ describe('formalization declaration elaboration', () => {
     const complete = diagnostics.getMockImplementation()!;
     const bindings = {
       binders: [{ id: 'b0', name: 'n', type: 'Nat', kind: 'explicit', dependencies: [] }],
-      conclusion: 'Eq Nat (HAdd.hAdd n Candidate.base) n',
+      conclusion: 'Eq Nat (HSub.hSub n Candidate.base) n',
       conclusionDependencies: ['b0'],
     };
     diagnostics.mockImplementation(async input => {

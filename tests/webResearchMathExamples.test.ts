@@ -14,29 +14,29 @@ const owner = 'account:math-examples',
 const material: ResolvedResearchMathematics = {
   environment: 'standard',
   environmentDigest: getLeanTaskEnvironment('standard').dependencyDigest,
-  declarations: [{ name: 'Shared.zero', type: '(n : Nat) : n + 0 = n', file: 'Submission/Library/Shared.lean' }],
+  declarations: [{ name: 'Shared.zero', type: '(n : Nat) : n ^ 0 = 1', file: 'Submission/Library/Shared.lean' }],
   pack: {
     schema: 'theorem-os.library-pack.v1',
     modules: [
       {
         file: 'Submission/Library/Shared.lean',
-        source: 'namespace Shared\ntheorem zero (n : Nat) : n + 0 = n := by simp\nend Shared\n',
+        source: 'namespace Shared\ntheorem zero (n : Nat) : n ^ 0 = 1 := by simp\nend Shared\n',
         origin: { kind: 'run', runId: 'publication-fixture', commit, file: 'Main.lean' },
       },
     ],
   },
 };
 const example: ResearchMathExample = {
-  id: 'addition',
-  title: 'Quantified addition identity',
+  id: 'power',
+  title: 'Quantified power identity',
   declaration: 'Shared.zero',
-  type: '∀ n : Nat, n + 0 = n',
+  type: '∀ n : Nat, n ^ 0 = 1',
   proof: 'by\n  intro n\n  exact Shared.zero n',
   argumentNotes: 'n is an arbitrary natural number.',
 };
 const usage: ResearchMathUsage = {
   conditions: 'For $n \\in \\mathbb{N}$.',
-  result: 'Conclude $n + 0 = n$.',
+  result: 'Conclude $n ^ 0 = 1$.',
   examples: [example],
 };
 const services: WebResearchAssets[] = [];
@@ -87,7 +87,7 @@ function create(fixture: ReturnType<typeof setup>, value = usage, requestId = 'c
   return fixture.assets.create(owner, {
     requestId,
     type: 'mathematics',
-    name: 'Addition identity',
+    name: 'Power identity',
     content: { source: { kind: 'run', runId: 'publication-fixture', commit }, usage: value },
   });
 }
@@ -111,7 +111,7 @@ describe('published mathematical invocation examples', () => {
         ...example,
         id: 'specific',
         title: 'A specific number',
-        type: '7 + 0 = 7',
+        type: '7 ^ 0 = 1',
         proof: 'by\n  exact Shared.zero 7',
       };
     const asset = create(fixture, { ...usage, examples: [example, second] }),
@@ -251,7 +251,7 @@ describe('published mathematical invocation examples', () => {
     const asset2 = unavailable.create(owner, {
       requestId: 'missing-validator',
       type: 'mathematics',
-      name: 'Addition',
+      name: 'Power',
       content: { source: { kind: 'run', runId: 'publication-fixture', commit }, usage },
     });
     const preview = await unavailable.preview(owner, asset2.id),

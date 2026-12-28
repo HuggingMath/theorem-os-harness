@@ -14,7 +14,7 @@ import {
   type FormalizationOutputRole,
 } from '../src/math/formalizationRoleContract';
 
-const statement = 'For every natural number n, prove n + 0 = n.';
+const statement = 'For every natural number n, prove n ^ 0 = 1.';
 const fixtures = {
   plan: {
     schema: 'theorem-os.formalization-plan.v1',
@@ -26,8 +26,8 @@ const fixtures = {
       {
         id: 'goal',
         spanIds: ['whole'],
-        mathematics: 'n + 0 = n.',
-        targetNames: ['addition'],
+        mathematics: 'n ^ 0 = 1.',
+        targetNames: ['power_id'],
         assumptionIds: ['domain'],
       },
     ],
@@ -45,20 +45,20 @@ const fixtures = {
     unresolved: [],
   },
   generate: {
-    source: 'theorem addition (n : Nat) : n + 0 = n := by sorry\n',
+    source: 'theorem power_id (n : Nat) : n ^ 0 = 1 := by sorry\n',
     coverage: [
-      { originalText: statement, targetNames: ['addition'], explanation: 'Preserve the complete source claim.' },
+      { originalText: statement, targetNames: ['power_id'], explanation: 'Preserve the complete source claim.' },
     ],
     assumptions: ['n is a natural number.'],
     assumptionsExplanation: 'Use the source domain.',
-    definitionsExplanation: 'Use standard addition.',
+    definitionsExplanation: 'Use standard exponentiation.',
   },
   backtranslate: {
     snapshotDigest: 'a'.repeat(64),
     mathematics: statement,
     assumptions: ['n is a natural number.'],
-    definitions: ['Standard natural-number addition.'],
-    targets: [{ name: 'addition', mathematics: 'For every natural n, n + 0 = n.' }],
+    definitions: ['Standard natural-number exponentiation.'],
+    targets: [{ name: 'power_id', mathematics: 'For every natural n, n ^ 0 = 1.' }],
   },
   compare: {
     inputDigest: 'a'.repeat(64),

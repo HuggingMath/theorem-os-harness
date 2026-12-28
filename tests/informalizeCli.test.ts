@@ -12,7 +12,7 @@ import {
   readInformalizationRequest,
 } from '../src/math/informalization';
 import { mathDigest } from '../src/math/mathRuntimeIo';
-import { ADDITION_PROOF, approvedFormalization } from './helpers/approvedFormalizationFixture';
+import { POWER_ID_PROOF, approvedFormalization } from './helpers/approvedFormalizationFixture';
 import { fixtureStatement } from './helpers/formalizationFixture';
 import { LIB_SOURCE, PROOF_SOURCE, informalizationFixture } from './helpers/informalizationFixture';
 
@@ -47,7 +47,7 @@ function fixture() {
     '--proof-file',
     path.join(f.project, 'Proof.lean'),
     '--target',
-    'double_add_zero',
+    'double_sub_zero',
     '--environment',
     'standard',
     '--build-manifest',
@@ -114,8 +114,8 @@ describe('informalize offline CLI', () => {
         modelInvoked: false,
         requestDigest: informalizationDigest(request),
         request: {
-          proofId: 'double_add_zero',
-          target: 'double_add_zero',
+          proofId: 'double_sub_zero',
+          target: 'double_sub_zero',
           environment: 'standard',
           rootModule: 'Proof',
           language: 'zh',
@@ -159,7 +159,7 @@ describe('informalize offline CLI', () => {
   it('records explicit options and hashes the statement without echoing it', async () => {
     const f = fixture(),
       statement = path.join(f.base, 'statement.txt');
-    fs.writeFileSync(statement, 'Show that double (n + 0) is 2n.\n');
+    fs.writeFileSync(statement, 'Show that double (n - 0) is 2n.\n');
     const { report } = await invoke([
       ...f.args,
       '--statement-file',
@@ -198,7 +198,7 @@ describe('informalize offline CLI', () => {
     expect(report.request).toMatchObject({
       proofId: 'custom-id',
       language: 'en',
-      statementSha256: mathDigest('Show that double (n + 0) is 2n.\n'),
+      statementSha256: mathDigest('Show that double (n - 0) is 2n.\n'),
       writer: { model: 'other-model', effort: 'high', profile: path.join(f.base, 'profile'), executable: '/opt/codex' },
       batching: { maxUnits: 5, maxSourceBytes: 1000 },
       maxRoundsPerBatch: 2,
@@ -213,7 +213,7 @@ describe('informalize offline CLI', () => {
       'auditor-3',
     ]);
     expect(JSON.stringify(report)).not.toContain('Show that double');
-    expect(readInformalizationRequest(f.directory).request.statement).toBe('Show that double (n + 0) is 2n.\n');
+    expect(readInformalizationRequest(f.directory).request.statement).toBe('Show that double (n - 0) is 2n.\n');
   });
 
   it.each([
@@ -289,7 +289,7 @@ describe('informalize offline CLI', () => {
     const run = await approvedFormalization(roots),
       evidence = readFormalizationArtifact(path.join(run, 'artifact'));
     for (const given of [run, path.join(run, 'artifact')]) {
-      const f = informalizationFixture(roots, {}, { 'Proof.lean': ADDITION_PROOF });
+      const f = informalizationFixture(roots, {}, { 'Proof.lean': POWER_ID_PROOF });
       const { report } = await invoke([
         '--phase',
         'prepare',
@@ -298,7 +298,7 @@ describe('informalize offline CLI', () => {
         '--proof-file',
         path.join(f.project, 'Proof.lean'),
         '--target',
-        'addition',
+        'power_id',
         '--environment',
         'standard',
         '--build-manifest',
@@ -307,10 +307,10 @@ describe('informalize offline CLI', () => {
         given,
       ]);
       expect(report.request).toMatchObject({
-        target: 'addition',
+        target: 'power_id',
         statementSha256: mathDigest(fixtureStatement),
         alignment: INFORMALIZATION_ALIGNMENT,
-        formalization: { problemId: 'synthetic_addition', evidenceSha256: formalizationDigest(evidence) },
+        formalization: { problemId: 'synthetic_power_id', evidenceSha256: formalizationDigest(evidence) },
       });
       expect(JSON.stringify(report)).not.toContain(fixtureStatement);
       expect(fs.readdirSync(f.directory).toSorted()).toEqual(['formalization', 'request.json', 'sources']);
@@ -336,7 +336,7 @@ describe('informalize offline CLI', () => {
   it('refuses a statement beside a formalization, an unknown alignment and a directory without an approved artifact', async () => {
     const f = fixture(),
       statement = path.join(f.base, 'statement.txt');
-    fs.writeFileSync(statement, 'Show that double (n + 0) is 2n.\n');
+    fs.writeFileSync(statement, 'Show that double (n - 0) is 2n.\n');
     await expect(invoke([...f.args, '--statement-file', statement, '--formalization', f.base])).rejects.toThrow(
       '--statement-file and --formalization are exclusive',
     );

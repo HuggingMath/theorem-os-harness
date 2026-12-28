@@ -25,7 +25,7 @@ describe('web BYOK provider configuration and offline app-server fixture', () =>
         model: 'offline-fixture',
         effort: 'xhigh',
         source:
-          'namespace Tutorial\n\ntheorem add_zero (n : Nat) : n + 0 = n := by sorry\n\ntheorem zero_add (n : Nat) : 0 + n = n := by sorry\n\nend Tutorial\n',
+          'namespace Tutorial\n\ntheorem pow_zero (n : Nat) : n ^ 0 = 1 := by sorry\n\ntheorem one_pow (n : Nat) : 1 ^ n = 1 := by sorry\n\nend Tutorial\n',
         task: 'Offline fixture',
         maxTurns: 1,
         maxRunSeconds: 30,
@@ -84,7 +84,7 @@ describe('web BYOK provider configuration and offline app-server fixture', () =>
     });
   });
 
-  it('completes a real stdio adapter turn after checking BYOK and writes a valid addition candidate', async () => {
+  it('completes a real stdio adapter turn after checking BYOK and writes a valid power candidate', async () => {
     const activity = vi.fn();
     session = await createCodexMathSession({
       ...options(),
@@ -96,7 +96,7 @@ describe('web BYOK provider configuration and offline app-server fixture', () =>
     );
     const source = fs.readFileSync(path.join(root, 'workspace/generated/problem/Submission.lean'), 'utf8');
     expect(source).toContain('by rfl');
-    expect(source).toContain('by exact Nat.zero_add n');
+    expect(source).toContain('by exact Nat.one_pow n');
     expect(source).not.toContain('sorry');
     const checks = JSON.parse(fs.readFileSync(path.join(root, 'profile/runtime/web-fixture-checks.json'), 'utf8'));
     expect(checks).toEqual({

@@ -10,6 +10,7 @@ import { readWebConfig, type WebConfig } from '../apps/web/config';
 import { getLeanTaskEnvironment } from '../src/math/leanTaskEnvironment';
 import { mathDigest } from '../src/math/mathRuntimeIo';
 import { loadWebSample } from '../apps/web/sample';
+import { loadCooperativeSample } from './helpers/cooperativeSample';
 import { decodeTaskDraft } from '../apps/web/client/draft';
 import { readWebArchiveObservations, type StoredWebArchiveV2 } from '../apps/web/storage';
 import type { WebRunner } from '../apps/web/runner';
@@ -1030,7 +1031,7 @@ describe('web HTTP boundary with disposable local servers and no model calls', (
     expect(sample.count).toBe(sample.actions.length);
     expect(
       sample.actions.map((action: { workerId: string; kind: string }) => `${action.workerId}:${action.kind}`),
-    ).toEqual(['solver:edit', 'engineer:edit', 'solver:edit', 'engineer:edit', 'researcher-1:edit']);
+    ).toEqual(['solver:edit', 'solver:edit']);
     const bundleResponse = await request(`${route}/download`, alice),
       bundle = await bundleResponse.json();
     expect(bundle.schema).toBe('theorem-os.web-archive.v2');
@@ -1053,7 +1054,7 @@ describe('web HTTP boundary with disposable local servers and no model calls', (
       bob = await session();
     const { run } = await (await request('/api/runs', alice, { body: { ...input(), researchMode: 'legacy' } })).json();
     await tick();
-    const recording = loadWebSample()!;
+    const recording = loadCooperativeSample();
     for (const original of recording.observations.slice(0, 4))
       runner.calls[0].send({ type: 'observation', observation: { ...structuredClone(original), webRunId: run.id } });
     const owner = alice.cookie.slice('theoremos_session='.length);
@@ -1543,7 +1544,7 @@ describe('web HTTP boundary with disposable local servers and no model calls', (
 
   it('serves the read-only sample run to every session without listing it or accepting writes', async () => {
     const alice = await session();
-    expect(alice.session.sample).toEqual({ id: webSampleRunId, title: '示例运行：自然数加法' });
+    expect(alice.session.sample).toEqual({ id: webSampleRunId, title: '示例运行：康托尔定理' });
     const route = `/api/runs/${webSampleRunId}`;
     const { run } = (await (await request(route, alice)).json()) as { run: WebRun };
     expect(run).toMatchObject({ id: webSampleRunId, status: 'completed', result: { status: 'evaluated_passed' } });

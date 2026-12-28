@@ -26,17 +26,17 @@ const source = [
   '',
   'def marker : Nat := 0',
   '',
-  'theorem left (n : Nat) : n + 0 = n := by sorry',
+  'theorem left (n : Nat) : n ^ 0 = 1 := by sorry',
   '',
   'namespace Nested',
   '',
-  'lemma right (n : Nat) : 0 + n = n := by sorry',
+  'lemma right (n : Nat) : 1 ^ n = 1 := by sorry',
   '',
   'end Nested',
   'end User',
   '',
 ].join('\n');
-const task = 'Prove both addition identities.';
+const task = 'Prove both power identities.';
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
@@ -53,7 +53,7 @@ function fixture(environment?: LeanTaskEnvironment) {
   return { root, receipt, submission };
 }
 const libraryModule = 'Submission/Library/TheoremOS/Arith.lean';
-const librarySource = 'namespace TheoremOS\n\ntheorem add_zero_right (n : Nat) : n + 0 = n := rfl\n\nend TheoremOS\n';
+const librarySource = 'namespace TheoremOS\n\ntheorem pow_zero (n : Nat) : n ^ 0 = 1 := rfl\n\nend TheoremOS\n';
 const libraryPack = (modules: Record<string, string> = { [libraryModule]: librarySource }) =>
   parseLibraryPack({
     schema: LIBRARY_PACK_SCHEMA,
@@ -621,7 +621,7 @@ end User
 
   it('rejects a modified statement or task even when replacement hashes are recomputed', () => {
     const { receipt } = fixture();
-    const formalStatement = source.replace('n + 0 = n', 'True');
+    const formalStatement = source.replace('n ^ 0 = 1', 'True');
     const informalStatement = 'Prove a different and easier statement.';
     const payloads = canonicalMathProblemStatementPayloads({ informalStatement, formalStatement, assumptions: [] });
     saveReceipt(receipt, {
@@ -688,10 +688,10 @@ end User
   it('allows proof bodies to change and keeps source guards anchored to the seed on reread', () => {
     const { receipt, submission } = fixture();
     const problem = readSolverProblem(receipt.workspaceRoot, receipt.activeProblemPath);
-    fs.writeFileSync(submission, source.replace('by sorry', 'by rfl').replace('by sorry', 'by exact Nat.zero_add n'));
+    fs.writeFileSync(submission, source.replace('by sorry', 'by rfl').replace('by sorry', 'by exact Nat.one_pow n'));
     expect(() => assertSolverSources(problem, receipt.workspaceRoot)).not.toThrow();
     expect(() => readSolverProblem(receipt.workspaceRoot, receipt.activeProblemPath)).not.toThrow();
-    fs.writeFileSync(submission, source.replace('n + 0 = n', 'True'));
+    fs.writeFileSync(submission, source.replace('n ^ 0 = 1', 'True'));
     expect(() => assertSolverSources(problem, receipt.workspaceRoot)).toThrow('math_original_declaration_changed');
     expect(() => readSolverProblem(receipt.workspaceRoot, receipt.activeProblemPath)).toThrow(
       'math_problem_target_file_ambiguous',
@@ -718,11 +718,11 @@ end User
     fs.writeFileSync(
       submission,
       `import Submission.Library.TheoremOS.Arith\n${source
-        .replace('by sorry', 'TheoremOS.add_zero_right n')
-        .replace('by sorry', 'Nat.zero_add n')}`,
+        .replace('by sorry', 'TheoremOS.pow_zero n')
+        .replace('by sorry', 'Nat.one_pow n')}`,
     );
     expect(() => assertSolverSources(problem, receipt.workspaceRoot)).not.toThrow();
-    fs.writeFileSync(submission, `theorem TheoremOS.add_zero_right : True := trivial\n\n${source}`);
+    fs.writeFileSync(submission, `theorem TheoremOS.pow_zero : True := trivial\n\n${source}`);
     expect(() => assertSolverSources(problem, receipt.workspaceRoot)).toThrow('math_library_declaration_redeclared');
     fs.writeFileSync(submission, source);
     fs.appendFileSync(library, '\n');
@@ -759,7 +759,7 @@ end User
   it.skipIf(!newestLeanBinary())('compiles a proof that imports an installed library module', () => {
     const root = rootDirectory(),
       lean = newestLeanBinary()!;
-    const statement = 'namespace User\n\ntheorem left (n : Nat) : n + 0 = n := by sorry\n\nend User\n';
+    const statement = 'namespace User\n\ntheorem left (n : Nat) : n ^ 0 = 1 := by sorry\n\nend User\n';
     const receipt = bootstrapLeanTask(path.join(root, 'workspace'), {
       source: statement,
       task,
@@ -769,7 +769,7 @@ end User
       build = path.join(root, 'build');
     fs.writeFileSync(
       path.join(project, 'Submission.lean'),
-      `import Submission.Library.TheoremOS.Arith\n${statement.replace('by sorry', 'TheoremOS.add_zero_right n')}`,
+      `import Submission.Library.TheoremOS.Arith\n${statement.replace('by sorry', 'TheoremOS.pow_zero n')}`,
     );
     for (const file of [libraryModule, 'Submission.lean']) {
       const output = path.join(build, file.replace(/\.lean$/u, '.olean'));
@@ -847,7 +847,7 @@ end User
       expect(() => readLeanTaskReceipt(receipt.activeProblemPath)).toThrow('lean_task_identity_changed');
     }
     // Replacing the committed module bytes under the original seed message breaks the recorded digest.
-    fs.writeFileSync(path.join(receipt.projectRoot, libraryModule), librarySource.replace('rfl', 'Nat.add_zero n'));
+    fs.writeFileSync(path.join(receipt.projectRoot, libraryModule), librarySource.replace('rfl', 'Nat.pow_zero n'));
     git(receipt.workspaceRoot, ['add', '--', `generated/problem/${libraryModule}`]);
     git(receipt.workspaceRoot, [
       '-c',

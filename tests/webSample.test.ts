@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { repairedCandidate, replayStatement } from '../scripts/mathematics/proofReplay';
 import { loadWebSample, webSampleResponse, webSampleRunId } from '../apps/web/sample';
 import { readWebArchiveObservations, type StoredWebArchiveV2 } from '../apps/web/storage';
 
@@ -12,7 +13,8 @@ describe('web sample run', () => {
     expect(sample.run).toMatchObject({
       id: webSampleRunId,
       status: 'completed',
-      result: { status: 'evaluated_passed' },
+      source: replayStatement,
+      result: { status: 'evaluated_passed', proof: repairedCandidate },
       archives: [],
     });
     expect(sample.observations.length).toBeGreaterThan(0);

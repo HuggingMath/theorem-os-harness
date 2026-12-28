@@ -24,8 +24,8 @@ export function createCooperativeFixture({ workspace, source, message, instructi
   const finishProof = () => {
     const taskId = contract.input.taskId;
     const original = fs.readFileSync(source, 'utf8');
-    const before = taskId === 'goal_1' ? 'n + 0 = n := by sorry' : '0 + n = n := by sorry';
-    const after = taskId === 'goal_1' ? 'n + 0 = n := by rfl' : '0 + n = n := by exact Nat.zero_add n';
+    const before = taskId === 'goal_1' ? 'n ^ 0 = 1 := by sorry' : '1 ^ n = 1 := by sorry';
+    const after = taskId === 'goal_1' ? 'n ^ 0 = 1 := by rfl' : '1 ^ n = 1 := by exact Nat.one_pow n';
     if (!['goal_1', 'goal_2'].includes(taskId) || !original.includes(before)) throw new Error('web_fixture_wrong_cooperative_target');
     fs.writeFileSync(source, original.replace(before, after));
     notes({ summary: `Offline exact proof for ${taskId}.`, fixture: { task: contract.input,
@@ -38,11 +38,11 @@ export function createCooperativeFixture({ workspace, source, message, instructi
   if (contract.stage === 'route-planning') {
     const revised = edited();
     const tasks = [
-      { id: 'goal_1', kind: 'goal', objective: 'Prove Tutorial.add_zero by definitional equality.',
-        theoremName: 'Tutorial.add_zero', proofPath: 'Submission.lean', dependsOn: [], revision: revised ? 1 : 0,
+      { id: 'goal_1', kind: 'goal', objective: 'Prove Tutorial.pow_zero by definitional equality.',
+        theoremName: 'Tutorial.pow_zero', proofPath: 'Submission.lean', dependsOn: [], revision: revised ? 1 : 0,
         ownerId: 'engineer', status: 'active' },
-      { id: 'goal_2', kind: 'goal', objective: 'Prove Tutorial.zero_add using Nat.zero_add.',
-        theoremName: 'Tutorial.zero_add', proofPath: 'Submission.lean', dependsOn: revised ? ['goal_1'] : [],
+      { id: 'goal_2', kind: 'goal', objective: 'Prove Tutorial.one_pow using Nat.one_pow.',
+        theoremName: 'Tutorial.one_pow', proofPath: 'Submission.lean', dependsOn: revised ? ['goal_1'] : [],
         revision: revised ? 1 : 0, ownerId: 'engineer', status: revised ? 'active' : 'paused' },
     ];
     const plan = { tasks, summary: 'Use the direct standard-library proofs; the second target waits for the human plan revision.' };

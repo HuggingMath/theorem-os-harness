@@ -11,7 +11,7 @@ import { importMathCampaign } from '../scripts/import-math-campaign';
 const commit = 'a'.repeat(40),
   projected = 'b'.repeat(40),
   integrated = 'c'.repeat(40);
-const source = 'theorem add_zero (n : Nat) : n + 0 = n := by simp\n';
+const source = 'theorem pow_zero (n : Nat) : n ^ 0 = 1 := by simp\n';
 const hash = (value: string | Buffer) => crypto.createHash('sha256').update(value).digest('hex');
 const sourceHash = hash(source);
 function check(receiptId = 'lean-task', targetCommit = projected) {
@@ -246,14 +246,14 @@ describe('process archive enrichment', () => {
     git('init');
     const sources = [
       source,
-      'theorem add_zero (n : Nat) : n + 0 = n := by omega\n',
-      'theorem add_zero (n : Nat) : n + 0 = n := by exact Nat.add_zero n\n',
+      'theorem pow_zero (n : Nat) : n ^ 0 = 1 := by omega\n',
+      'theorem pow_zero (n : Nat) : n ^ 0 = 1 := by exact Nat.pow_zero n\n',
     ];
     const revisions = sources.map((code, index) => {
       fs.writeFileSync(path.join(repository, project, 'Submission.lean'), code);
       fs.writeFileSync(
         path.join(repository, project, 'Challenge.lean'),
-        'theorem add_zero (n : Nat) : n + 0 = n := by sorry\n',
+        'theorem pow_zero (n : Nat) : n ^ 0 = 1 := by sorry\n',
       );
       git('add', '.');
       git(
@@ -275,7 +275,7 @@ describe('process archive enrichment', () => {
       snapshot.solveFinishedAt = at;
       snapshot.model = 'fixture';
       snapshot.workerCount = 1;
-      snapshot.problem.targets = [{ theoremName: 'Demo.add_zero' }];
+      snapshot.problem.targets = [{ theoremName: 'Demo.pow_zero' }];
       snapshot.cooperation.tasks = [];
       snapshot.cooperation.deliveries[0].id = `delivery-${index}`;
       snapshot.cooperation.deliveries[0].commit = revisions[index];

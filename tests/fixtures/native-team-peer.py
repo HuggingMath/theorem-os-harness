@@ -149,7 +149,7 @@ for line in sys.stdin:
                 assert error.errno == 30, error
             send(id="plan-tool", method="item/tool/call", params=dict(threadId=thread, turnId=turn, tool="theoremos_team", callId="plan",
                 arguments=dict(operation="publish_plan", goals=[dict(theoremName="Tutorial." + name, objective="Prove " + name)
-                    for name in ("add_zero", "zero_add")], investigations=["Check Nat induction lemmas."])))
+                    for name in ("pow_zero", "one_pow")], investigations=["Check Nat induction lemmas."])))
             continue
         assert not frame.get("error"), frame
         spawned_child = frame["result"]["result"]["agent"]["threadId"]
@@ -180,10 +180,10 @@ for line in sys.stdin:
         if handoff:
             project = json.loads((worktree / ".scratch/worker-project.json").read_text())["projectRelative"]
             source = worktree / project / "Submission.lean"
-            helper = "theorem helper (n : Nat) : 0 + n = n := by exact Nat.zero_add n\n\n"
-            source.write_text(source.read_text().replace("theorem add_zero", helper + "theorem add_zero"))
-            expected_type = "∀ n : Nat, 0 + n = n" if handoff == "valid" else "∀ n : Nat, n + 0 = n"
-            team_tool("submit", summary="A helper for zero addition.", declarations=[
+            helper = "theorem helper (n : Nat) : 1 ^ n = 1 := by exact Nat.one_pow n\n\n"
+            source.write_text(source.read_text().replace("theorem pow_zero", helper + "theorem pow_zero"))
+            expected_type = "∀ n : Nat, 1 ^ n = 1" if handoff == "valid" else "∀ n : Nat, n ^ 0 = 1"
+            team_tool("submit", summary="A helper for exponentiation.", declarations=[
                 dict(file="Submission.lean", name="Tutorial.helper", type=expected_type)
             ])
             continue

@@ -1,7 +1,7 @@
 import type { WebSampleFile } from '../../apps/web/sample';
 import type { WorkerMessage } from '../../apps/web/shared';
 
-/** The shipped sample with one failed attempt added: zero_add is first tried `by rfl`, Lean rejects it, then the recorded proof passes. */
+/** Add a failed attempt to the archived collaboration before its recorded passing check. */
 export function withFailedAttempt(base: WebSampleFile): WebSampleFile {
   const sample = structuredClone(base);
   const passing = sample.observations[4]!.checks.find(check => check.taskId === 'goal_2')!;
@@ -12,17 +12,17 @@ export function withFailedAttempt(base: WebSampleFile): WebSampleFile {
     ...passingSource,
     commit,
     sourceDigest: 'f'.repeat(64),
-    source: passingSource.source.replace('by exact Nat.zero_add n', 'by rfl'),
+    source: passingSource.source.replace('by exact Nat.one_pow n', 'by rfl'),
   };
   const stdout =
-    'Submission.lean:4:44: error: The rfl tactic failed. Possible reasons:\n- The goal is not a reflexive relation (neither `=` nor a relation with a @[refl] lemma).\n- The arguments of the relation are not equal.\nTry using the reflexivity lemma for your relation explicitly, e.g. `exact Eq.refl _` or\n`exact HEq.rfl` etc.\nn : Nat\n⊢ 0 + n = n';
+    'Submission.lean:4:44: error: The rfl tactic failed. Possible reasons:\n- The goal is not a reflexive relation (neither `=` nor a relation with a @[refl] lemma).\n- The arguments of the relation are not equal.\nTry using the reflexivity lemma for your relation explicitly, e.g. `exact Eq.refl _` or\n`exact HEq.rfl` etc.\nn : Nat\n⊢ 1 ^ n = 1';
   const check = {
     ...passing,
     id: 'lean-failed-attempt',
     commit,
     sourceDigest: source.sourceDigest,
     record: {
-      theoremName: 'Tutorial.zero_add',
+      theoremName: 'Tutorial.one_pow',
       passed: false,
       status: 'failed',
       stdoutPreview: stdout,

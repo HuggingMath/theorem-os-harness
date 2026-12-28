@@ -150,11 +150,11 @@ export async function checkArchiveReplay(page, archiveUrl, { english = false, ev
       4,
       'The four stages must display different code, diagnostics or verification context',
     );
-    assert.match(contents.candidate, /0 \+ n = n := by rfl/u);
-    assert.match(contents.feedback, /n : Nat/u);
-    assert.match(contents.feedback, /0 \+ n = n/u);
-    assert.match(contents.repair, /exact Nat.zero_add n/u);
-    assert.match(contents.verified, /exact Nat.zero_add n/u);
+    assert.match(contents.candidate, /inj p q hq/u);
+    assert.match(contents.feedback, /hq : g q = g p/u);
+    assert.match(contents.feedback, /g p = g q/u);
+    assert.match(contents.repair, /inj q p hq/u);
+    assert.match(contents.verified, /inj q p hq/u);
     await page.locator('#demo-verified').focus();
     for (const [key, id] of [
       ['ArrowRight', 'candidate'],
@@ -262,7 +262,7 @@ export async function checkStaticArchiveReceipt(
   await page.evaluate(() => document.fonts.ready);
   assert.equal(await page.locator('#quickstart-view').isVisible(), true);
   assert.equal(await page.locator('#stage-verified').isVisible(), true);
-  assert.match(await page.locator('#stage-verified').innerText(), /exact Nat.zero_add n/u);
+  assert.match(await page.locator('#stage-verified').innerText(), /inj q p hq/u);
   assert.equal(await page.locator('.replay-playback').isVisible(), false, `${label}: hide playback without JavaScript`);
   assert.equal(
     await page.locator('.replay-tabs').isVisible(),

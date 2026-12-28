@@ -6,7 +6,7 @@ const consumer = { taskId: 'original-goal', taskDigest: 'frozen-goal-digest' };
 const sourceUse = {
   kind: 'mathlib',
   reference: 'Mathlib/Data/Nat/Basic.lean@frozen',
-  locator: 'Nat.add_zero',
+  locator: 'Nat.pow_zero',
   assumptions: ['n : ℕ'],
   adaptation: 'Apply the recurrence to the original goal.',
   consumer,
@@ -17,7 +17,7 @@ const proposal = {
   id: 'bridge',
   objective: 'Connect the recurrence to the original goal',
   theoremName: 'Demo.bridge',
-  type: '∀ n : ℕ, n + 0 = n',
+  type: '∀ n : ℕ, n ^ 0 = 1',
   proofPath: 'Submission.lean',
   dependsOn: ['input-lemma'],
 };
@@ -27,7 +27,7 @@ const knowledgeUse = {
   declaration: { name: 'Demo.recurrence', file: 'Submission/Library/Recurrence.lean' },
   application: {
     expression: 'recurrence n',
-    expectedType: 'n + 0 = n',
+    expectedType: 'n ^ 0 = 1',
     check: {
       status: 'elaborated',
       reason: 'selected-expression-elaborated-against-requested-type',

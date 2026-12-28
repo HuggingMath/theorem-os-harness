@@ -58,10 +58,7 @@ export function webReviewedFormalizationEvidence(
     fidelityPolicy: 'task-preserving-v2',
     contextProtocol: input.contextProtocol ?? LEAN_STATEMENT_CONTEXT_PROTOCOL,
   });
-  const rawCandidate = {
-    ...candidateFixture(input.original),
-    source: 'theorem addition (n : Nat) : n + 1 = 1 + n := by sorry\n',
-  };
+  const rawCandidate = candidateFixture(input.original, 'theorem addition (n : Nat) : n + 1 = 1 + n := by sorry\n');
   // The web formalization schemas accept only the standard and mathlib environments that this fixture uses.
   const elaborated = syntheticElaboration(rawCandidate.source, 'standard', {
     detailedContext: true,

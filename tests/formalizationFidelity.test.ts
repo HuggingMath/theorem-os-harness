@@ -11,11 +11,11 @@ import {
 import { eraseFormalizationProofs } from '../src/math/formalizationSource';
 
 // Handwritten linkage fixtures, not evidence of natural-language fidelity.
-const original = 'For every natural number n, if n = 0, prove n + 0 = 0.';
+const original = 'For every natural number n, if n = 0, prove n * 2 = 0.';
 function fixture() {
   const snapshot: FormalizationFidelitySnapshot = {
     environment: 'standard',
-    source: 'theorem answer (n : Nat) (h : n = 0) : n + 0 = 0 := by sorry\n',
+    source: 'theorem answer (n : Nat) (h : n = 0) : n * 2 = 0 := by sorry\n',
     targets: [
       {
         name: 'answer',
@@ -25,7 +25,7 @@ function fixture() {
               { id: 'b0', name: 'n', type: 'Nat', kind: 'explicit', dependencies: [] },
               { id: 'b1', name: 'h', type: 'n = 0', kind: 'explicit', dependencies: ['b0'] },
             ],
-            conclusion: 'n + 0 = 0',
+            conclusion: 'n * 2 = 0',
             conclusionDependencies: ['b0'],
           },
         },
@@ -38,8 +38,8 @@ function fixture() {
       {
         targetName: 'answer',
         originalFragment: original,
-        sourceClaim: 'For every n : Nat, n = 0 implies n + 0 = 0.',
-        candidateClaim: 'For every n : Nat, n = 0 implies n + 0 = 0.',
+        sourceClaim: 'For every n : Nat, n = 0 implies n * 2 = 0.',
+        candidateClaim: 'For every n : Nat, n = 0 implies n * 2 = 0.',
         hypothesisScope: 'The equality hypothesis concerns the current n.',
         quantifierOrder: 'Universally choose n before its equality hypothesis.',
         binderIds: ['b0', 'b1'],
@@ -47,7 +47,7 @@ function fixture() {
       },
     ],
     sourceContract: {
-      source: 'theorem source_answer (n : Nat) (h : n = 0) : n + 0 = 0 := by sorry\n',
+      source: 'theorem source_answer (n : Nat) (h : n = 0) : n * 2 = 0 := by sorry\n',
       pairs: [{ candidateTarget: 'answer', referenceTarget: 'source_answer' }],
     },
   };
@@ -110,7 +110,7 @@ describe('task-preserving fidelity linkage', () => {
 
   it('rejects invented or normalized source quotations', () => {
     const { input, fidelity } = fixture();
-    fidelity.targets[0]!.originalFragment = 'For every n, if n = 0, prove n + 0 = 0.';
+    fidelity.targets[0]!.originalFragment = 'For every n, if n = 0, prove n * 2 = 0.';
     expect(() => assertFormalizationFidelity(input, 'approved', fidelity)).toThrow(
       'original_fragment_not_found:answer',
     );

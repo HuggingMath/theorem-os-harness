@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_EXAMPLE_PROOF } from '../src/math/localExample';
+import { powerProof } from './helpers/powerFixture';
 import { mathDigest } from '../src/math/mathRuntimeIo';
 import { SingleSolverProofHandoff } from '../src/solver/singleSolverProofHandoff';
 import { captureLeanCompletion } from './helpers/leanCompletion';
@@ -14,7 +14,7 @@ describe('single solver advisory proof handoff', () => {
   beforeEach(() => {
     example = localExample('single-proof-handoff-');
     project = path.join(example.workspace, example.problem.projectRelative);
-    fs.writeFileSync(path.join(project, 'Submission.lean'), LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(path.join(project, 'Submission.lean'), powerProof);
   });
   afterEach(() => {
     fs.rmSync(example.directory, { recursive: true, force: true });
@@ -40,7 +40,7 @@ describe('single solver advisory proof handoff', () => {
 
   it.each(['source', 'dependency', 'configuration'] as const)('keeps proving after stale %s diagnostics', change => {
     fs.writeFileSync(path.join(project, 'Helper.lean'), 'def helper : Nat := 0\n');
-    fs.writeFileSync(path.join(project, 'Submission.lean'), 'import Helper\n' + LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(path.join(project, 'Submission.lean'), 'import Helper\n' + powerProof);
     const diagnostic = captureLeanCompletion(project),
       ready = vi.fn();
     const file = change === 'source' ? 'Submission.lean' : change === 'dependency' ? 'Helper.lean' : 'lakefile.toml';
@@ -51,7 +51,7 @@ describe('single solver advisory proof handoff', () => {
   });
 
   it('matches the compiler source bytes when a UTF-8 byte order mark is present', () => {
-    fs.writeFileSync(path.join(project, 'Submission.lean'), '\ufeff' + LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(path.join(project, 'Submission.lean'), '\ufeff' + powerProof);
     const handoff = new SingleSolverProofHandoff(example.problem, example.workspace, vi.fn());
     expect(() => handoff.output.validate(captureLeanCompletion(project))).not.toThrow();
   });
@@ -66,7 +66,7 @@ describe('single solver advisory proof handoff', () => {
   );
 
   it.each(['sorry', 'admit'])('does not interrupt an unfinished %s proof that Lean may compile', placeholder => {
-    fs.writeFileSync(path.join(project, 'Submission.lean'), LOCAL_EXAMPLE_PROOF.replace('by rfl', 'by ' + placeholder));
+    fs.writeFileSync(path.join(project, 'Submission.lean'), powerProof.replace('by rfl', 'by ' + placeholder));
     const handoff = new SingleSolverProofHandoff(example.problem, example.workspace, vi.fn());
     expect(() => handoff.output.validate(captureLeanCompletion(project))).toThrow(
       'math_single_solver_proof_incomplete',

@@ -55,7 +55,7 @@ function fixture() {
     policy: 'task-preserving-v1',
     targets: [
       {
-        targetName: 'addition',
+        targetName: 'power_id',
         originalFragment: input.original,
         sourceClaim: input.original,
         candidateClaim: input.original,
@@ -65,7 +65,7 @@ function fixture() {
         conclusionDependencies: ['b0'],
       },
     ],
-    sourceContract: { source: snapshot.source, pairs: [{ candidateTarget: 'addition', referenceTarget: 'addition' }] },
+    sourceContract: { source: snapshot.source, pairs: [{ candidateTarget: 'power_id', referenceTarget: 'power_id' }] },
   };
   return { input, review, request: fidelityReferenceInput(snapshot, review.fidelity) };
 }

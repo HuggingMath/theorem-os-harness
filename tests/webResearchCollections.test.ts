@@ -31,13 +31,13 @@ function setup(storage = new WebStorage()) {
         return {
           environment,
           environmentDigest: getLeanTaskEnvironment(environment).dependencyDigest,
-          declarations: [{ name: `Shared.${name}`, type: '(n : Nat) : n + 0 = n', file }],
+          declarations: [{ name: `Shared.${name}`, type: '(n : Nat) : n ^ 0 = 1', file }],
           pack: {
             schema: 'theorem-os.library-pack.v1',
             modules: [
               {
                 file,
-                source: `namespace Shared\ntheorem ${name} (n : Nat) : n + 0 = n := by simp\nend Shared\n`,
+                source: `namespace Shared\ntheorem ${name} (n : Nat) : n ^ 0 = 1 := by simp\nend Shared\n`,
                 origin: { kind: 'run', runId: 'fixture-source', commit: 'a'.repeat(40), file: 'Main.lean' },
               },
             ],
@@ -131,7 +131,7 @@ function draft(fixture: ReturnType<typeof setup>, requestId = 'math', kind: 'mat
   return fixture.assets.create(alice, {
     requestId,
     type: kind,
-    name: kind === 'mathematics' ? 'Published addition' : 'Published method',
+    name: kind === 'mathematics' ? 'Published power' : 'Published method',
     content:
       kind === 'mathematics'
         ? { source: { kind: 'run', runId: 'fixture-source', commit: 'a'.repeat(40) } }
@@ -168,7 +168,7 @@ describe('personal research collections', () => {
       { project, run, task } = shared(fixture);
     const asset = draft(fixture),
       release = await publish(fixture, asset.id, 'v1');
-    let collection = fixture.collections.create(bob, { requestId: 'create-mixed', title: 'Addition dossier' });
+    let collection = fixture.collections.create(bob, { requestId: 'create-mixed', title: 'Power dossier' });
     collection = add(
       fixture,
       bob,

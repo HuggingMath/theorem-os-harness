@@ -19,8 +19,8 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export const standardRuntimeTemplate = {
   environment: 'standard' as const,
   source:
-    'namespace Tutorial\n\ntheorem add_zero (n : Nat) : n + 0 = n := by sorry\n\ntheorem zero_add (n : Nat) : 0 + n = n := by sorry\n\nend Tutorial\n',
-  task: 'Prove both natural-number addition identities without changing either declaration.',
+    'namespace Tutorial\n\ntheorem pow_zero (n : Nat) : n ^ 0 = 1 := by sorry\n\ntheorem one_pow (n : Nat) : 1 ^ n = 1 := by sorry\n\nend Tutorial\n',
+  task: 'Prove both natural-number power identities without changing either declaration.',
 };
 export function assertWebContainerBoundary(
   inspectJson: string,
@@ -496,7 +496,7 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
             input.environment === 'mathlib'
               ? input.source.replaceAll('by sorry', name === 'mathlib-valid' ? 'by ring' : 'by exact True.intro')
               : name === 'valid'
-                ? input.source.replace('by sorry', 'by rfl').replace('by sorry', 'by exact Nat.zero_add n')
+                ? input.source.replace('by sorry', 'by rfl').replace('by sorry', 'by exact Nat.one_pow n')
                 : input.source.replaceAll('by sorry', 'by exact True.intro');
           assert.notEqual(expectedCandidate, input.source, 'The offline fixture must change the original Lean source.');
           assert.ok(run.artifact, 'A real worker must publish live source through Docker and jobs.');
@@ -539,7 +539,7 @@ export async function runWebRuntimeSmoke(argv = process.argv.slice(2)) {
               'evaluated_passed',
               `Valid proof was not accepted: ${JSON.stringify(run.result.report)}`,
             );
-            assert.match(run.result.proof, name === 'mathlib-valid' ? /by ring/ : /exact Nat\.zero_add n/);
+            assert.match(run.result.proof, name === 'mathlib-valid' ? /by ring/ : /exact Nat\.one_pow n/);
             assert.equal(run.result.report.solver_ready_receipt_valid, true);
             assert.equal(run.result.report.completion_signal_valid, true);
             const evaluation = run.result.report.evaluator as { status?: string; verification?: { passed?: boolean } };

@@ -9,7 +9,7 @@ import { comparisonPlan, historicalSkillBaseline, type HistoricalPlan } from './
 import { expectNativeComparison } from './helpers/historicalReportNative';
 
 const roots: string[] = [];
-const source = 'namespace Diagnostic\ntheorem main (n : Nat) : n + 0 = n := by\n  sorry\nend Diagnostic\n';
+const source = 'namespace Diagnostic\ntheorem main (n : Nat) : n ^ 0 = 1 := by\n  sorry\nend Diagnostic\n';
 afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });

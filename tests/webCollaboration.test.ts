@@ -807,7 +807,7 @@ describe('real collaboration HTTP and job boundaries without model calls', () =>
         response.writeHead(200, { 'Content-Type': 'text/event-stream' });
         const answer = () =>
           response.end(
-            `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'Use `Nat.zero_add n`.' })}\n\n` +
+            `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'Use `Nat.one_pow n`.' })}\n\n` +
               `data: ${JSON.stringify({ type: 'response.completed', response: { usage: { input_tokens: 500, output_tokens: 20, total_tokens: 520 } } })}\n\n`,
           );
         if (mode === 'hold') {
@@ -909,7 +909,7 @@ describe('real collaboration HTTP and job boundaries without model calls', () =>
     });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      answer: 'Use `Nat.zero_add n`.',
+      answer: 'Use `Nat.one_pow n`.',
       usage: { inputTokens: 500, outputTokens: 20, totalTokens: 520 },
     });
     expect(asked[0]!.authorization).toBe(`Bearer ${key}`);
@@ -981,7 +981,7 @@ describe('real collaboration HTTP and job boundaries without model calls', () =>
     expect(body).toContain('模型服务拒绝了这个 API Key。');
     expect(body).not.toContain(key);
     const stored = JSON.stringify([service.storage.getRun(owner, run.id), service.storage.getEvents(owner, run.id)]);
-    for (const text of ['Why did it fail?', 'Nat.zero_add', 'Earlier answer.', key]) expect(stored).not.toContain(text);
+    for (const text of ['Why did it fail?', 'Nat.one_pow', 'Earlier answer.', key]) expect(stored).not.toContain(text);
   });
 
   it.each(['queued', 'unknown', 'receipt-error'] as const)(

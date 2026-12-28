@@ -1,59 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { canonicalMathProblemStatementPayloads, type MathProblemContract } from './contracts';
-import { canonicalMathJson, mathDigest, readMathJson, writeMathJsonDurable } from './mathRuntimeIo';
-import { hashMathFormalSourceDeclaration } from './leanSource';
+import type { MathProblemContract } from './contracts';
+import { canonicalMathJson, mathDigest, readMathJson } from './mathRuntimeIo';
 import { mathGitBytes, mathGitText } from './mathGit';
 import { assertMathCanonicalPath } from './paths';
 
 export const LOCAL_EXAMPLE_TOOLCHAIN = 'leanprover/lean4:v4.37.1';
 
-// The pinned web practice and existing v1 receipts share these exact sources.
-export const LOCAL_EXAMPLE_STATEMENT =
-  'namespace Tutorial\n\ntheorem add_zero (n : Nat) : n + 0 = n := by sorry\n\ntheorem zero_add (n : Nat) : 0 + n = n := by sorry\n\nend Tutorial\n';
-export const LOCAL_EXAMPLE_PROOF = LOCAL_EXAMPLE_STATEMENT.replace('by sorry', 'by rfl').replace(
-  'by sorry',
-  'by exact Nat.zero_add n',
-);
-export const LOCAL_EXAMPLE_FAILED_PROOF = LOCAL_EXAMPLE_STATEMENT.replaceAll('by sorry', 'by rfl');
-const trustedSources = {
-  'Challenge.lean': LOCAL_EXAMPLE_STATEMENT,
-  'lean-toolchain': `${LOCAL_EXAMPLE_TOOLCHAIN}\n`,
-  'lakefile.toml': 'name = "theorem_os_tutorial"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Submission"\n',
-  'lake-manifest.json':
-    JSON.stringify({
-      version: '1.1.0',
-      packagesDir: '.lake/packages',
-      packages: [],
-      name: 'theorem_os_tutorial',
-      lakeDir: '.lake',
-    }) + '\n',
-};
-const contract = (): MathProblemContract => {
-  const informalStatement = 'Prove that adding zero on either side leaves every natural number unchanged.';
-  const payloads = canonicalMathProblemStatementPayloads({
-    informalStatement,
-    formalStatement: LOCAL_EXAMPLE_STATEMENT,
-    assumptions: [],
-  });
-  return {
-    problemId: 'tutorial-addition',
-    informalStatement,
-    formalStatement: LOCAL_EXAMPLE_STATEMENT,
-    assumptions: [],
-    knownTraps: [],
-    acceptanceCriteria: ['Both original targets pass independent Lean kernel verification.'],
-    officialVerificationCommand: 'Local tutorial: host Lean verification, not an official benchmark.',
-    statementHash: mathDigest(payloads.informal),
-    leanStatementHash: mathDigest(payloads.lean),
-  };
-};
-const obligations = () =>
-  ['Tutorial.add_zero', 'Tutorial.zero_add'].map(name => ({
-    name,
-    declarationHash: hashMathFormalSourceDeclaration(LOCAL_EXAMPLE_STATEMENT, name)!,
-  }));
+// The retired v1 format lacked dependency digests. Pin the canonical receipt fields
+// and the protected file digests to validate existing records without shipping a task.
+const receiptDigest = 'b6455d320aca50544f87693d53b5d77b6cc11bcbdb2abfca7d74c2b4dddd24df';
+const protectedFilesDigest = '599c400db42d04f86ff4c8e2834ca14e6129c9651f5e539c0844c99e644ec862';
+
 const receiptSchema = z
   .object({
     schema: z.literal('theorem-os.local-example.v1'),
@@ -77,78 +36,40 @@ export type LocalExampleReceipt = {
   publicObligations: { name: string; declarationHash: string }[];
 };
 
-/** Recreate the original v1 workspace for compatibility tests. */
-export function bootstrapLocalExample(workspace: string): LocalExampleReceipt {
-  workspace = path.resolve(workspace);
-  assertMathCanonicalPath(workspace);
-  if (fs.existsSync(workspace)) throw new Error('Example workspace already exists; use a new directory.');
-  const projectRoot = path.join(workspace, 'generated/addition');
-  fs.mkdirSync(projectRoot, { recursive: true, mode: 0o700 });
-  for (const [file, source] of Object.entries({ ...trustedSources, 'Submission.lean': LOCAL_EXAMPLE_STATEMENT }))
-    fs.writeFileSync(path.join(projectRoot, file), source, { flag: 'wx', mode: 0o600 });
-  const receipt: LocalExampleReceipt = {
-    schema: 'theorem-os.local-example.v1',
-    workspaceRoot: workspace,
-    projectRoot,
-    activeProblemPath: path.join(workspace, 'active-problem.json'),
-    contract: contract(),
-    trustedFiles: Object.keys(trustedSources),
-    solverOwnedFiles: ['Submission.lean'],
-    publicObligations: obligations(),
-  };
-  const git = (args: string[]) => mathGitText(workspace, args, { timeout: 30_000, maxBuffer: 8_000 });
-  git(['init', '--quiet']);
-  git(['add', '--', 'generated']);
-  git([
-    '-c',
-    'user.name=TheoremOS',
-    '-c',
-    'user.email=theoremos@localhost',
-    'commit',
-    '--no-gpg-sign',
-    '--quiet',
-    '-m',
-    'Prepare the addition tutorial',
-  ]);
-  fs.appendFileSync(path.join(workspace, '.git/info/exclude'), '\n/active-problem.json\n**/.lake/\n');
-  writeMathJsonDurable(receipt.activeProblemPath, receipt);
-  return receipt;
-}
-
-/** A tutorial receipt cannot redefine the bundled problem, targets or protected inputs. */
 export function readLocalExampleReceipt(file: string): LocalExampleReceipt {
   const parsed = receiptSchema.parse(readMathJson(file));
-  const workspace = fs.realpathSync(parsed.workspaceRoot);
+  const { workspaceRoot, projectRoot, activeProblemPath, ...pinned } = parsed;
+  const workspace = fs.realpathSync(workspaceRoot);
   assertMathCanonicalPath(workspace);
-  const project = path.join(workspace, 'generated/addition');
+  const relative = path.relative(workspace, projectRoot);
   if (
-    parsed.workspaceRoot !== workspace ||
-    parsed.projectRoot !== project ||
-    parsed.activeProblemPath !== path.join(workspace, 'active-problem.json') ||
-    path.resolve(file) !== parsed.activeProblemPath ||
-    canonicalMathJson(parsed.contract) !== canonicalMathJson(contract()) ||
-    canonicalMathJson(parsed.publicObligations) !== canonicalMathJson(obligations()) ||
-    canonicalMathJson(parsed.trustedFiles) !== canonicalMathJson(Object.keys(trustedSources)) ||
-    canonicalMathJson(parsed.solverOwnedFiles) !== canonicalMathJson(['Submission.lean'])
+    workspaceRoot !== workspace ||
+    projectRoot !== path.join(workspace, relative) ||
+    activeProblemPath !== path.join(workspace, 'active-problem.json') ||
+    path.resolve(file) !== activeProblemPath ||
+    mathDigest(canonicalMathJson({ relative, ...pinned })) !== receiptDigest
   )
     throw new Error('Local example identity changed; prepare a new case.');
-  // The v1 receipt predates dependency digests. Its initial Git tree pins the tutorial toolchain.
+
   const options = { timeout: 30_000, maxBuffer: 8_000 };
   const initial = mathGitText(workspace, ['--no-replace-objects', 'rev-list', '--max-parents=0', 'HEAD'], options);
   const toolchain = mathGitBytes(
     workspace,
-    ['--no-replace-objects', 'cat-file', 'blob', initial + ':generated/addition/lean-toolchain'],
+    ['--no-replace-objects', 'cat-file', 'blob', initial + ':' + relative + '/lean-toolchain'],
     options,
   ).toString('utf8');
-  if (
-    ![trustedSources['lean-toolchain'], 'leanprover/lean4:v4.36.0\n', 'leanprover/lean4:v4.33.0\n'].includes(toolchain)
-  )
-    throw new Error('Local example protected file changed: lean-toolchain');
-  for (const [relative, source] of Object.entries({ ...trustedSources, 'lean-toolchain': toolchain })) {
-    const target = path.join(project, relative);
+  const releases = [LOCAL_EXAMPLE_TOOLCHAIN, 'leanprover/lean4:v4.36.0', 'leanprover/lean4:v4.33.0'];
+  const files: Record<string, string> = {};
+  for (const name of parsed.trustedFiles) {
+    const target = path.join(projectRoot, name);
     assertMathCanonicalPath(target);
-    if (fs.readFileSync(target, 'utf8') !== source)
-      throw new Error(`Local example protected file changed: ${relative}`);
+    const bytes = fs.readFileSync(target);
+    if (name === 'lean-toolchain') {
+      if (!releases.some(release => toolchain === release + '\n') || bytes.toString('utf8') !== toolchain)
+        throw new Error('Local example protected file changed: lean-toolchain');
+    } else files[name] = mathDigest(bytes);
   }
+  if (mathDigest(canonicalMathJson(files)) !== protectedFilesDigest)
+    throw new Error('Local example protected file changed');
   return parsed as unknown as LocalExampleReceipt;
 }

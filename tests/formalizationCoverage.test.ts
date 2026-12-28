@@ -92,7 +92,7 @@ describe('formalization coverage diagnostics', () => {
 
   it('does not invent a source match for unrelated text', () => {
     const detail = rejection(
-      'For every natural number n, prove n + 0 = n.',
+      'For every natural number n, prove n ^ 0 = 1.',
       candidateFixture('An unrelated paragraph about fields.'),
     );
     expect(detail.possibleSourceMatches).toEqual([]);
@@ -122,8 +122,8 @@ describe('formalization coverage diagnostics', () => {
   });
 
   it.each([
-    ['For every n, prove n + 0 = n.', 'For every n, prove n + 0 = n!'],
-    ['For every n, prove n + 0 = n.', 'For  every n, prove n + 0 = n.'],
+    ['For every n, prove n ^ 0 = 1.', 'For every n, prove n ^ 0 = 1!'],
+    ['For every n, prove n ^ 0 = 1.', 'For  every n, prove n ^ 0 = 1.'],
     ['For every n, prove \\alpha(n) = n.', 'For every n, prove alpha(n) = n.'],
   ])('preserves exact matching for punctuation, spacing and escapes: %s', (statement, quoted) => {
     expect(rejection(statement, candidateFixture(quoted)).reason).toBe('not_exact_source_substring');
@@ -131,13 +131,13 @@ describe('formalization coverage diagnostics', () => {
 
   it('identifies an unknown target by field and lists the actual declaration names', () => {
     const candidate = candidateFixture();
-    candidate.coverage[0].targetNames.push('Addition');
+    candidate.coverage[0].targetNames.push('Power_id');
     const detail = rejection(candidate.coverage[0].originalText, candidate);
     expect(detail).toMatchObject({
       field: 'coverage[0].targetNames[1]',
       reason: 'unknown_target',
-      submitted: { text: 'Addition' },
-      validTargets: { total: 1, truncated: false, names: [{ text: 'addition' }] },
+      submitted: { text: 'Power_id' },
+      validTargets: { total: 1, truncated: false, names: [{ text: 'power_id' }] },
     });
   });
 
@@ -145,7 +145,7 @@ describe('formalization coverage diagnostics', () => {
     const candidate = candidateFixture(),
       statement = candidate.coverage[0].originalText;
     candidate.source += 'theorem second (n : Nat) : n = n := by sorry\n';
-    candidate.coverage[0].targetNames.push('addition');
+    candidate.coverage[0].targetNames.push('power_id');
     candidate.coverage.push(structuredClone(candidate.coverage[0]));
     expect(rejection(statement, candidate)).toMatchObject({
       field: 'coverage',

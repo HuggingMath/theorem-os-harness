@@ -62,7 +62,7 @@ const library = {
   catalogDigest: 'a'.repeat(64),
   environmentDigest: 'b'.repeat(64),
 };
-const libraryDeclaration = (name = 'Tutorial.zero_add', installation = 'not-installed') => ({
+const libraryDeclaration = (name = 'Tutorial.one_pow', installation = 'not-installed') => ({
   name,
   file: 'Submission/Library/Tutorial.lean',
   import: 'Submission.Library.Tutorial',
@@ -255,7 +255,7 @@ describe('Agent actions as the run owner sees them', () => {
             file: `${own}/generated/problem/Submission.lean`,
             line: 5,
             column: 44,
-            message: `unsolved goals\n⊢ 0 + n = n`,
+            message: `unsolved goals\n⊢ 1 ^ n = 1`,
           },
           { format: 'raw', severity: 'note', message: 'not a Lean severity' },
         ]),
@@ -277,7 +277,7 @@ describe('Agent actions as the run owner sees them', () => {
             file: './generated/problem/Submission.lean',
             line: 5,
             column: 44,
-            text: 'unsolved goals\n⊢ 0 + n = n',
+            text: 'unsolved goals\n⊢ 1 ^ n = 1',
           },
           {
             severity: 'warning',
@@ -383,13 +383,13 @@ describe('Agent actions as the run owner sees them', () => {
     const action = done({
       type: 'commandExecution',
       exitCode: 0,
-      command: `bun ${tools} search-lean --query zero_add --query add_comm`,
-      aggregatedOutput: JSON.stringify({ queries: [results('zero_add', 12), results('add_comm', 0)] }),
+      command: `bun ${tools} search-lean --query one_pow --query add_comm`,
+      aggregatedOutput: JSON.stringify({ queries: [results('one_pow', 12), results('add_comm', 0)] }),
     });
     expect(action).toMatchObject({
-      command: 'math search-lean --query zero_add --query add_comm',
+      command: 'math search-lean --query one_pow --query add_comm',
       found: [
-        { query: 'zero_add', total: 12, names: Array.from({ length: 8 }, (_, index) => `Nat.zero_add_${index}`) },
+        { query: 'one_pow', total: 12, names: Array.from({ length: 8 }, (_, index) => `Nat.one_pow_${index}`) },
         { query: 'add_comm', total: 0, names: [] },
       ],
     });
@@ -401,9 +401,9 @@ describe('Agent actions as the run owner sees them', () => {
     const action = libraryCommand('search', {
       schema: 'theorem-os.library-search.v1',
       library,
-      query: 'zero_add',
-      goal: '0 + n = n',
-      hits: [libraryDeclaration(), libraryDeclaration('Tutorial.add_zero', 'installed-frozen')],
+      query: 'one_pow',
+      goal: '1 ^ n = 1',
+      hits: [libraryDeclaration(), libraryDeclaration('Tutorial.pow_zero', 'installed-frozen')],
       namedReferences: [libraryDeclaration()],
     })!;
     expect(action).toMatchObject({
@@ -411,13 +411,13 @@ describe('Agent actions as the run owner sees them', () => {
       library: {
         library: { id: library.id, revision: library.revision, catalogDigest: library.catalogDigest },
         operation: 'search',
-        query: 'zero_add',
-        goal: '0 + n = n',
+        query: 'one_pow',
+        goal: '1 ^ n = 1',
         hits: [
-          { name: 'Tutorial.zero_add', installation: 'not-installed' },
-          { name: 'Tutorial.add_zero', installation: 'installed-frozen' },
+          { name: 'Tutorial.one_pow', installation: 'not-installed' },
+          { name: 'Tutorial.pow_zero', installation: 'installed-frozen' },
         ],
-        namedReferences: [{ name: 'Tutorial.zero_add', installation: 'not-installed' }],
+        namedReferences: [{ name: 'Tutorial.one_pow', installation: 'not-installed' }],
       },
     });
     expect(action).not.toHaveProperty('output');
@@ -462,7 +462,7 @@ describe('Agent actions as the run owner sees them', () => {
       expect(action.library).toEqual({
         library: { id: library.id, revision: library.revision, catalogDigest: library.catalogDigest },
         operation: 'get',
-        declaration: { name: 'Tutorial.zero_add', installation: 'not-installed' },
+        declaration: { name: 'Tutorial.one_pow', installation: 'not-installed' },
         source: { offset, nextOffset, complete },
       });
       expect(action).not.toHaveProperty('output');
@@ -479,14 +479,14 @@ describe('Agent actions as the run owner sees them', () => {
         schema: 'theorem-os.library-request-result.v1',
         library,
         status,
-        declarations: [libraryDeclaration('Tutorial.zero_add', installation)],
+        declarations: [libraryDeclaration('Tutorial.one_pow', installation)],
         requestDigest: 'd'.repeat(64),
         nextStep: 'Save and return',
       })!;
       expect(action.library).toMatchObject({
         operation: 'request',
         status,
-        declarations: [{ name: 'Tutorial.zero_add', installation }],
+        declarations: [{ name: 'Tutorial.one_pow', installation }],
       });
       expect(action).not.toHaveProperty('lean');
       expect(action).not.toHaveProperty('output');
@@ -498,14 +498,14 @@ describe('Agent actions as the run owner sees them', () => {
     const result = {
       schema: 'theorem-os.library-search.v1',
       library,
-      query: 'zero_add',
+      query: 'one_pow',
       hits: [libraryDeclaration()],
       namedReferences: [],
     };
     for (const action of [
       libraryCommand('get', result),
       libraryCommand('search', { ...result, schema: 'theorem-os.library-search.v2' }),
-      libraryCommand('search', { ...result, hits: [libraryDeclaration('Tutorial.zero_add', 'applied')] }),
+      libraryCommand('search', { ...result, hits: [libraryDeclaration('Tutorial.one_pow', 'applied')] }),
       libraryCommand('search', result, { command: 'echo result' }),
       libraryCommand('search', result, { cwd: '/tmp' }),
       libraryCommand('search', result, { command: `cat ${app}/catalog.json; math library search` }),
@@ -536,7 +536,7 @@ describe('Agent actions as the run owner sees them', () => {
     const search = libraryCommand('search', {
       schema: 'theorem-os.library-search.v1',
       library,
-      query: 'zero_add',
+      query: 'one_pow',
       hits: [libraryDeclaration()],
       namedReferences: [],
     })!;
@@ -663,7 +663,7 @@ describe('Agent actions as the run owner sees them', () => {
         {
           path: `${own}/generated/problem/Submission.lean`,
           kind: { type: 'update', move_path: null },
-          diff: '@@ -5,1 +5,1 @@\n-theorem zero_add (n : Nat) : 0 + n = n := by sorry\n+theorem zero_add (n : Nat) : 0 + n = n := by simp\n',
+          diff: '@@ -5,1 +5,1 @@\n-theorem one_pow (n : Nat) : 1 ^ n = 1 := by sorry\n+theorem one_pow (n : Nat) : 1 ^ n = 1 := by simp\n',
         },
         { path: `${own}/RESEARCH.md`, kind: { type: 'add' }, diff: `Route: ${own}/generated/problem\n` },
         { path: `${app}/apps/web/server.ts`, kind: { type: 'update', move_path: null }, diff: '@@ -1 +1 @@\n-a\n+b\n' },
@@ -679,7 +679,7 @@ describe('Agent actions as the run owner sees them', () => {
         {
           path: './generated/problem/Submission.lean',
           change: 'update',
-          diff: '@@ -5,1 +5,1 @@\n-theorem zero_add (n : Nat) : 0 + n = n := by sorry\n+theorem zero_add (n : Nat) : 0 + n = n := by simp\n',
+          diff: '@@ -5,1 +5,1 @@\n-theorem one_pow (n : Nat) : 1 ^ n = 1 := by sorry\n+theorem one_pow (n : Nat) : 1 ^ n = 1 := by simp\n',
         },
         { path: './RESEARCH.md', change: 'add', diff: 'Route: ./generated/problem\n' },
         { path: '…', change: 'update', clipped: true },
@@ -736,9 +736,9 @@ describe('Agent actions as the run owner sees them', () => {
   });
 
   test('reasoning shows only its public summary and commentary is explicitly marked; host prompts are not actions', () => {
-    expect(
-      done({ type: 'reasoning', summary: ['**Plan** use `Nat.zero_add`.'], content: ['raw chain'] }),
-    ).toMatchObject({ kind: 'reasoning', text: '**Plan** use `Nat.zero_add`.', textSource: 'summary' });
+    expect(done({ type: 'reasoning', summary: ['**Plan** use `Nat.one_pow`.'], content: ['raw chain'] })).toMatchObject(
+      { kind: 'reasoning', text: '**Plan** use `Nat.one_pow`.', textSource: 'summary' },
+    );
     expect(
       done({
         type: 'reasoning',
@@ -757,14 +757,14 @@ describe('Agent actions as the run owner sees them', () => {
       kind: 'message',
       text: 'Saved in ./generated/problem/Submission.lean.',
     });
-    expect(done({ type: 'plan', text: '1. prove add_zero\n2. prove zero_add' })).toMatchObject({ kind: 'plan' });
-    expect(done({ type: 'webSearch', query: 'Nat.zero_add mathlib' })).toMatchObject({
+    expect(done({ type: 'plan', text: '1. prove pow_zero\n2. prove one_pow' })).toMatchObject({ kind: 'plan' });
+    expect(done({ type: 'webSearch', query: 'Nat.one_pow mathlib' })).toMatchObject({
       kind: 'search',
-      query: 'Nat.zero_add mathlib',
+      query: 'Nat.one_pow mathlib',
     });
     expect(
-      done({ type: 'mcpToolCall', server: 'math', tool: 'lookup', arguments: { name: 'Nat.zero_add', key } }),
-    ).toMatchObject({ kind: 'tool', tool: 'math.lookup', arguments: '{"name":"Nat.zero_add","key":"[REDACTED]"}' });
+      done({ type: 'mcpToolCall', server: 'math', tool: 'lookup', arguments: { name: 'Nat.one_pow', key } }),
+    ).toMatchObject({ kind: 'tool', tool: 'math.lookup', arguments: '{"name":"Nat.one_pow","key":"[REDACTED]"}' });
     expect(done({ type: 'contextCompaction' })).toMatchObject({ kind: 'compaction' });
     expect(done({ type: 'userMessage', content: [{ type: 'text', text: 'host instructions' }] })).toBeUndefined();
     expect(sanitizeAgentItem('started', { id: 'm', type: 'agentMessage', text: '' }, context)).toBeUndefined();

@@ -57,12 +57,12 @@ async function fixture(protocol: 'symbols' | 'resolved' | 'legacy' | 'absent' = 
     source,
     'namespace Fixture\n' +
       `def ${marker} (n : Nat) : Nat := n\n` +
-      'theorem addition_lookup (n : Nat) : n + 0 = n := by rfl\nend Fixture\n',
+      'theorem power_id_lookup (n : Nat) : n ^ 0 = 1 := by rfl\nend Fixture\n',
   );
   const corpusFile = path.join(base, 'corpus.json');
   fs.writeFileSync(corpusFile, canonicalMathJson(await createMathRetrievalCorpus(workspace, ['mathlib'])));
   const request = prepareFormalization(directory, {
-    problemId: 'synthetic_addition',
+    problemId: 'synthetic_power_id',
     statement: fixtureStatement,
     environment: 'mathlib',
     execution: 'replay',
@@ -123,10 +123,10 @@ function plan(statement: string): FormalizationPlan {
     unresolved: [],
     conclusions: [
       {
-        id: 'zero-identity',
+        id: 'power-identity',
         spanIds: ['source'],
-        mathematics: 'For every natural n, n + 0 = n.',
-        targetNames: ['addition'],
+        mathematics: 'For every natural n, n ^ 0 = 1.',
+        targetNames: ['power_id'],
         assumptionIds: [],
       },
     ],
@@ -155,12 +155,12 @@ function preset(afterOutput?: (role: string, input: any) => void, makePlan = pla
             : role === 'backtranslate'
               ? {
                   snapshotDigest: input.snapshotDigest,
-                  mathematics: 'The natural zero identity.',
+                  mathematics: 'The natural power identity.',
                   assumptions: [],
                   definitions: [],
                   targets: input.targets.map((target: { name: string }) => ({
                     name: target.name,
-                    mathematics: 'For every natural n, n + 0 = n.',
+                    mathematics: 'For every natural n, n ^ 0 = 1.',
                   })),
                 }
               : semanticReviewFixture(input);

@@ -23,10 +23,10 @@ import { proofOutline, verificationKit, zip } from '../apps/web/verificationKit'
 
 const sample = loadWebSample()!.run;
 const source =
-  'namespace A\n\ntheorem main (n : Nat) : n + 0 = n := by sorry\n\ntheorem other : True := by sorry\n\nend A\n';
+  'namespace A\n\ntheorem main (n : Nat) : n ^ 0 = 1 := by sorry\n\ntheorem other : True := by sorry\n\nend A\n';
 const proof =
-  'namespace A\n\nlemma helper (n : Nat) : n + 0 = n := rfl\n\ndef twice (n : Nat) := n + n\n\n' +
-  'theorem main (n : Nat) : n + 0 = n := helper n\n\ntheorem other : True := trivial\n\nend A\n';
+  'namespace A\n\nlemma helper (n : Nat) : n ^ 0 = 1 := rfl\n\ndef twice (n : Nat) := n + n\n\n' +
+  'theorem main (n : Nat) : n ^ 0 = 1 := helper n\n\ntheorem other : True := trivial\n\nend A\n';
 const verified = (rows: Record<string, unknown>[]) => ({
   evaluator: { verification: { verification: { results: rows } } },
 });
@@ -59,7 +59,7 @@ describe('proofOutline', () => {
           {
             theoremName: 'A.main',
             axioms: ['propext', 'Bad.axiom'],
-            elaboratedDeclarationType: '∀ (n : ℕ), n + 0 = n',
+            elaboratedDeclarationType: '∀ (n : ℕ), n ^ 0 = 1',
             declarationReferences: references('A.helper', 'A.main', 'Mathlib.foo'),
           },
           { theoremName: 'A.other', axioms: [], declarationReferences: references() },
@@ -75,7 +75,7 @@ describe('proofOutline', () => {
     ]);
     const [main, other, helper, twice] = outline.declarations;
     expect(main).toMatchObject({
-      type: '∀ (n : ℕ), n + 0 = n',
+      type: '∀ (n : ℕ), n ^ 0 = 1',
       uses: ['A.helper'],
       axioms: ['propext', 'Bad.axiom'],
       nonstandardAxioms: ['Bad.axiom'],

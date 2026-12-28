@@ -10,7 +10,7 @@ function release(): ResearchAssetRelease {
     authorId: 'fixture-author',
     version: 'v1',
     digest: 'a'.repeat(64),
-    name: 'Addition',
+    name: 'Power',
     description: 'A checked lemma',
     area: 'algebra',
     license: 'MIT',
@@ -24,13 +24,13 @@ function release(): ResearchAssetRelease {
       packDigest: 'c'.repeat(64),
       receiptRefs: ['fixture-check'],
       source: { kind: 'run', runId: 'fixture-run' },
-      declarations: [{ name: 'add_zero', type: '(n : Nat) : n + 0 = n', file: 'Submission/Library/One.lean' }],
+      declarations: [{ name: 'pow_zero', type: '(n : Nat) : n ^ 0 = 1', file: 'Submission/Library/One.lean' }],
       pack: {
         schema: 'theorem-os.library-pack.v1',
         modules: [
           {
             file: 'Submission/Library/One.lean',
-            source: 'theorem add_zero := by simp',
+            source: 'theorem pow_zero := by simp',
             origin: { kind: 'run', runId: 'fixture-run', commit: '1'.repeat(40), file: 'Main.lean' },
           },
         ],
@@ -39,13 +39,13 @@ function release(): ResearchAssetRelease {
     },
   };
 }
-function example(id = 'addition'): ResearchCheckedMathExample {
+function example(id = 'power'): ResearchCheckedMathExample {
   return {
     id,
-    title: 'Use the addition identity',
-    declaration: 'add_zero',
-    type: '∀ n : Nat, n + 0 = n',
-    proof: 'by\n  intro n\n  exact add_zero n',
+    title: 'Use the power identity',
+    declaration: 'pow_zero',
+    type: '∀ n : Nat, n ^ 0 = 1',
+    proof: 'by\n  intro n\n  exact pow_zero n',
     argumentNotes: 'Pass the natural number n.',
     source: 'fixed example source',
     sourceDigest: 'f'.repeat(64),
@@ -54,7 +54,7 @@ function example(id = 'addition'): ResearchCheckedMathExample {
       receipt: {
         schema: 'theorem-os.research-library-example-check.v1',
         exampleId: id,
-        declaration: 'add_zero',
+        declaration: 'pow_zero',
         sourceDigest: 'f'.repeat(64),
         libraryPackDigest: 'c'.repeat(64),
         environment: 'standard',
@@ -73,7 +73,7 @@ function withUsage() {
   const value = release();
   value.mathematics!.usage = {
     conditions: 'For $n \\in \\mathbb{N}$.',
-    result: 'Conclude $n + 0 = n$.',
+    result: 'Conclude $n ^ 0 = 1$.',
     examples: [example()],
   };
   return value;
@@ -84,24 +84,24 @@ describe('fixed Library release comparisons', () => {
       after = structuredClone(before);
     after.version = 'v2';
     after.releaseNotes = 'Strengthened the result';
-    after.mathematics!.declarations[0].type = '(n : Nat) : 0 + n = n';
+    after.mathematics!.declarations[0].type = '(n : Nat) : 1 ^ n = 1';
     after.mathematics!.declarations.push({ name: 'new_lemma', type: 'True', file: 'Submission/Library/One.lean' });
     after.dependencies[0].version = 'v2';
     after.mathematics!.pack.requires![0].digest = 'f'.repeat(64);
     after.mathematics!.environmentDigest = 'f'.repeat(64);
-    after.mathematics!.pack.modules[0].source = 'theorem add_zero := by omega';
+    after.mathematics!.pack.modules[0].source = 'theorem pow_zero := by omega';
     after.license = 'Apache-2.0';
     const difference = compareResearchReleases(before, after);
     expect(difference.declarations).toEqual([
-      { name: 'add_zero', kind: 'changed', before: '(n : Nat) : n + 0 = n', after: '(n : Nat) : 0 + n = n' },
       { name: 'new_lemma', kind: 'added', after: 'True' },
+      { name: 'pow_zero', kind: 'changed', before: '(n : Nat) : n ^ 0 = 1', after: '(n : Nat) : 1 ^ n = 1' },
     ]);
     expect(difference.dependencies.map(item => item.name)).toEqual(['base', 'module: Foundation.lean']);
     expect(difference.environment.changed).toBe(true);
     expect(difference.content).toHaveLength(1);
     expect(difference.metadata.map(item => item.name)).toEqual(['license']);
     expect(difference.releaseNotes).toBe(after.releaseNotes);
-    expect(before.mathematics!.pack.modules[0].source).toBe('theorem add_zero := by simp');
+    expect(before.mathematics!.pack.modules[0].source).toBe('theorem pow_zero := by simp');
   });
   it('ignores declaration path relocation while preserving every module sharing an original filename', () => {
     const before = release(),
@@ -116,7 +116,7 @@ describe('fixed Library release comparisons', () => {
     after.mathematics!.pack.modules[0].source = 'theorem first_changed := by trivial';
     const difference = compareResearchReleases(before, after);
     expect(difference.content).toHaveLength(1);
-    expect(difference.content[0].before).toBe('theorem add_zero := by simp');
+    expect(difference.content[0].before).toBe('theorem pow_zero := by simp');
     expect(difference.content[0].after).toContain('first_changed');
   });
   it('rejects cross-asset comparisons and reports unchanged releases without invented changes', () => {
@@ -147,8 +147,8 @@ describe('fixed Library release comparisons', () => {
     const before = withUsage(),
       after = structuredClone(before);
     after.version = 'v2';
-    after.mathematics!.usage!.conditions = 'First locate the $n + 0$ subexpression.';
-    after.mathematics!.usage!.result = 'This gives $n + 0 = n$, not the reversed addition order.';
+    after.mathematics!.usage!.conditions = 'First locate the $n ^ 0$ subexpression.';
+    after.mathematics!.usage!.result = 'This gives $n ^ 0 = 1$, not a power with base one.';
     const difference = compareResearchReleases(before, after);
     expect(difference).toMatchObject({
       content: [],
@@ -179,9 +179,9 @@ describe('fixed Library release comparisons', () => {
       expect(difference.content).toEqual([]);
       expect(difference.usage).toEqual([
         {
-          name: `examples.addition.${field}`,
+          name: `examples.power.${field}`,
           field,
-          exampleId: 'addition',
+          exampleId: 'power',
           exampleTitle: after.mathematics!.usage!.examples[0].title,
           kind: 'changed',
           before: example()[field],
@@ -197,8 +197,8 @@ describe('fixed Library release comparisons', () => {
     after.mathematics!.usage!.examples = [example('new-identity')];
     after.mathematics!.usage!.conditions = '';
     const difference = compareResearchReleases(before, after);
-    expect(difference.usage.filter(item => item.exampleId === 'addition')).toHaveLength(5);
-    expect(difference.usage.filter(item => item.exampleId === 'addition').every(item => item.kind === 'removed')).toBe(
+    expect(difference.usage.filter(item => item.exampleId === 'power')).toHaveLength(5);
+    expect(difference.usage.filter(item => item.exampleId === 'power').every(item => item.kind === 'removed')).toBe(
       true,
     );
     expect(difference.usage.filter(item => item.exampleId === 'new-identity')).toHaveLength(5);

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_EXAMPLE_PROOF } from '../src/math/localExample';
+import { powerProof } from './helpers/powerFixture';
 import { bootstrapLeanTask } from '../src/math/leanTask';
 import { inspectLeanDeclarationRegions } from '../src/math/leanSource';
 import { mathDigest } from '../src/math/mathRuntimeIo';
@@ -40,9 +40,9 @@ describe('projection dependency hints', () => {
     const file = path.join(example.receipt.projectRoot, 'Submission.lean');
     fs.writeFileSync(
       file,
-      LOCAL_EXAMPLE_PROOF.replace(
-        'theorem zero_add',
-        'def bridge : Nat := by\n  have h := add_zero 0\n  exact 0\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem zero_add',
+      powerProof.replace(
+        'theorem one_pow',
+        'def bridge : Nat := by\n  have h := pow_zero 0\n  exact 0\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem one_pow',
       ),
     );
     const commit = commitSolverSources(example.problem, example.workspace);
@@ -50,7 +50,7 @@ describe('projection dependency hints', () => {
     const before = projector(helper, []).get('Submission.lean');
     const hints = projector.dependencyHints(helper, []);
     const rootRegion = inspectLeanDeclarationRegions(fs.readFileSync(file, 'utf8')).find(
-      item => item.name === 'add_zero',
+      item => item.name === 'pow_zero',
     )!;
     expect(hints[0]!.root.declarationDigest).toBe(
       mathDigest(fs.readFileSync(file, 'utf8').slice(rootRegion.startOffset, rootRegion.endOffset)),
@@ -60,12 +60,12 @@ describe('projection dependency hints', () => {
       expect.arrayContaining([
         expect.objectContaining({
           consumer: expect.objectContaining({ taskId: 'helper', taskDigest: taskVersion(helper) }),
-          root: expect.objectContaining({ name: 'Tutorial.add_zero', removedBecause: 'excluded-original-target' }),
+          root: expect.objectContaining({ name: 'Tutorial.pow_zero', removedBecause: 'excluded-original-target' }),
           path: expect.arrayContaining([expect.objectContaining({ name: 'Tutorial.bridge' })]),
         }),
       ]),
     );
-    expect(projector.dependencyHints(helper, ['Tutorial.add_zero'])).toEqual([]);
+    expect(projector.dependencyHints(helper, ['Tutorial.pow_zero'])).toEqual([]);
   });
 
   it('preserves exact namespace identities through two frozen definitions', () => {
@@ -143,17 +143,14 @@ describe('projection dependency hints', () => {
     cleanup.push(example.directory);
     fs.writeFileSync(
       path.join(example.receipt.projectRoot, 'Submission.lean'),
-      LOCAL_EXAMPLE_PROOF.replace(
-        'theorem zero_add',
-        'lemma helper (add_zero : Nat) : False := by trivial\n\ntheorem zero_add',
-      ),
+      powerProof.replace('theorem one_pow', 'lemma helper (pow_zero : Nat) : False := by trivial\n\ntheorem one_pow'),
     );
     const commit = commitSolverSources(example.problem, example.workspace);
     expect(
       createTaskSourceProjector(example.problem, example.workspace, commit).dependencyHints(
         {
           ...helper,
-          type: '∀ add_zero : Nat, False',
+          type: '∀ pow_zero : Nat, False',
         },
         [],
       ),
@@ -165,9 +162,9 @@ describe('projection dependency hints', () => {
     cleanup.push(example.directory);
     fs.writeFileSync(
       path.join(example.receipt.projectRoot, 'Submission.lean'),
-      LOCAL_EXAMPLE_PROOF.replace(
-        'theorem zero_add',
-        'def bridge : Nat := by\n  let add_zero := 0\n  exact add_zero\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem zero_add',
+      powerProof.replace(
+        'theorem one_pow',
+        'def bridge : Nat := by\n  let pow_zero := 0\n  exact pow_zero\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem one_pow',
       ),
     );
     const commit = commitSolverSources(example.problem, example.workspace);
@@ -181,10 +178,10 @@ describe('projection dependency hints', () => {
     cleanup.push(example.directory);
     fs.writeFileSync(
       path.join(example.receipt.projectRoot, 'Submission.lean'),
-      LOCAL_EXAMPLE_PROOF.replace(
-        'theorem zero_add',
+      powerProof.replace(
+        'theorem one_pow',
         'lemma draft : True := by sorry\n\ndef bridge : Nat := by\n  have h := draft\n  exact 0\n' +
-          '\nlemma helper : bridge = 0 := by rfl\n\ntheorem zero_add',
+          '\nlemma helper : bridge = 0 := by rfl\n\ntheorem one_pow',
       ),
     );
     const commit = commitSolverSources(example.problem, example.workspace);
@@ -198,9 +195,9 @@ describe('projection dependency hints', () => {
     cleanup.push(example.directory);
     fs.writeFileSync(
       path.join(example.receipt.projectRoot, 'Submission.lean'),
-      LOCAL_EXAMPLE_PROOF.replace(
-        'theorem zero_add',
-        'def bridge : Nat := by\n  have h := add_zero 0\n  exact 0\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem zero_add',
+      powerProof.replace(
+        'theorem one_pow',
+        'def bridge : Nat := by\n  have h := pow_zero 0\n  exact 0\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem one_pow',
       ),
     );
     const commit = commitSolverSources(example.problem, example.workspace);
@@ -242,7 +239,7 @@ describe('projection dependency hints', () => {
         }),
       ],
     });
-    expect(proof.projectionDependencyHints![0]!.root.name).toBe('Tutorial.add_zero');
+    expect(proof.projectionDependencyHints![0]!.root.name).toBe('Tutorial.pow_zero');
     expect(proof.references).toBeUndefined();
     expect(checker.verify).toHaveBeenCalled();
   });

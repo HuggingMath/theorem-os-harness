@@ -21,7 +21,7 @@ describe('research closure login navigation', () => {
       task: 'lemma',
       taskVersion: 'v1',
       commit: 'b'.repeat(40),
-      q: 'add_zero',
+      q: 'pow_zero',
       type: 'mathematics',
       area: 'Number theory',
       environment: 'all',

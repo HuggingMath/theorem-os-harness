@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { bootstrapLocalExample } from '../src/math/localExample';
+import { bootstrapPowerTask } from './helpers/powerFixture';
 import { mathDigest } from '../src/math/mathRuntimeIo';
 import type { SolverRunState } from '../src/solver/archive';
 import { frozenSourceContext } from '../src/solver/contextCompiler';
@@ -98,9 +98,9 @@ describe('frozen continuation passage search', () => {
   });
 
   it('indexes lowercase words, identifier parts, digits and Han bigrams', () => {
-    expect(referenceTerms('The Nat.add_zero ContinuousOn x 2 ﬁnite 西罗定理 群').map(item => item.term)).toEqual([
+    expect(referenceTerms('The Nat.pow_zero ContinuousOn x 2 ﬁnite 西罗定理 群').map(item => item.term)).toEqual([
       'nat',
-      'add',
+      'pow',
       'zero',
       'continuouson',
       'continuous',
@@ -352,8 +352,8 @@ describe('automatic reference passages in research context', () => {
     problem: SolverProblem,
     state: SolverRunState,
     identity: ContinuationIdentity;
-  const taskText = 'Prove the zero laws for natural number addition.\n';
-  const zeroLaws = `Chapter 1. Adding zero on the right leaves a natural number unchanged; induction on n proves the law. ${filler('peano')}`;
+  const taskText = 'Prove the power laws for natural numbers.\n';
+  const powerLaws = `Chapter 1. The zeroth power of any natural number is one. ${filler('peano')}`;
   const unrelated = `Chapter 2. Compactness of ultrafilters. ${filler('ultrafilter')}`;
   const build = (continuation: ContinuationSnapshot) =>
     buildResearchContext(
@@ -395,7 +395,7 @@ describe('automatic reference passages in research context', () => {
   beforeEach(() => {
     directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'continuation-references-')));
     workspace = path.join(directory, 'workspace');
-    problem = readSolverProblem(workspace, bootstrapLocalExample(workspace).activeProblemPath);
+    problem = readSolverProblem(workspace, bootstrapPowerTask(workspace).activeProblemPath);
     identity = { taskDigest: mathDigest(taskText), problemReceiptDigest: problem.receiptDigest };
     state = {
       schema: 'deepscientist.math.solver.v1',
@@ -416,7 +416,7 @@ describe('automatic reference passages in research context', () => {
 
   it('adds the ranked reference passage and its exact read command for the original problem', () => {
     const snapshot = freezeAttachments(directory, identity, [
-      { id: 'book', kind: 'reference', text: `${zeroLaws}\n\n${unrelated}` },
+      { id: 'book', kind: 'reference', text: `${powerLaws}\n\n${unrelated}` },
     ]);
     const context = build(snapshot),
       found = references(context);
@@ -440,7 +440,7 @@ describe('automatic reference passages in research context', () => {
     const plain = freezeAttachments(
       directory,
       identity,
-      [{ id: 'notes', kind: 'research-notes', text: zeroLaws }],
+      [{ id: 'notes', kind: 'research-notes', text: powerLaws }],
       'plain',
     );
     const unmatched = freezeAttachments(

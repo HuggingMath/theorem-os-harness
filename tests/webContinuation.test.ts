@@ -35,20 +35,20 @@ describe('continuing a web run from a recorded version', () => {
     const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-web-continuation-')));
     roots.push(directory);
     const receipt = bootstrapLeanTask(path.join(directory, 'workspace'), {
-      source: 'namespace Tutorial\n\ntheorem zero_add (n : Nat) : 0 + n = n := by sorry\n\nend Tutorial\n',
+      source: 'namespace Tutorial\n\ntheorem one_pow (n : Nat) : 1 ^ n = 1 := by sorry\n\nend Tutorial\n',
       task: 'Prove it.',
     });
     const taskFile = path.join(directory, 'task.md');
     fs.writeFileSync(taskFile, 'Prove it.\nPreserve all original declarations.\n', { mode: 0o600 });
     const previous =
-      'namespace Tutorial\n\ntheorem zero_add (n : Nat) : 0 + n = n := by\n  induction n <;> simp_all\n\nend Tutorial\n';
+      'namespace Tutorial\n\ntheorem one_pow (n : Nat) : 1 ^ n = 1 := by\n  induction n <;> simp_all\n\nend Tutorial\n';
     const manifest = writeWebContinuation(
       directory,
       {
         runId: '0'.repeat(8) + '-0000-4000-8000-' + '0'.repeat(12),
         taskId: 'goal_2',
         commit: 'c'.repeat(40),
-        label: 'zero_add · 第 2 次',
+        label: 'one_pow · 第 2 次',
         file: 'Submission.lean',
         source: previous,
       },
@@ -67,7 +67,7 @@ describe('continuing a web run from a recorded version', () => {
       bytes: Buffer.byteLength(previous),
       provenance: {
         evidence: 'recorded-not-replayed',
-        source: 'zero_add · 第 2 次 (Submission.lean)',
+        source: 'one_pow · 第 2 次 (Submission.lean)',
         commit: 'c'.repeat(40),
       },
     });

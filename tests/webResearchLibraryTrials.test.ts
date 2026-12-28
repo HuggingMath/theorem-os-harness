@@ -19,7 +19,7 @@ const alice = 'account:trial-alice',
   bob = 'account:trial-bob',
   carol = 'account:trial-carol';
 const original =
-  'theorem preserved : 1 = 1 := by rfl\nnamespace Research\ntheorem target (n : Nat) : n + 0 = n := by sorry\nend Research\n';
+  'theorem preserved : 1 = 1 := by rfl\nnamespace Research\ntheorem target (n : Nat) : n ^ 0 = 1 := by sorry\nend Research\n';
 const environmentDigest = mathDigest('recorded-runtime-environment-identity');
 const commit = 'a'.repeat(40),
   sourceDigest = mathDigest(original),
@@ -32,12 +32,12 @@ afterEach(async () => {
 });
 function setup(
   storage = new WebStorage(),
-  moduleSource = 'namespace Shared\ntheorem zero (n : Nat) : n + 0 = n := by simp\nend Shared\n',
+  moduleSource = 'namespace Shared\ntheorem zero (n : Nat) : n ^ 0 = 1 := by simp\nend Shared\n',
 ) {
   const sample = structuredClone(loadWebSample()!),
     run = sample.run;
   run.id = 'trial-run';
-  run.title = 'Exact addition goal';
+  run.title = 'Exact power goal';
   run.source = original;
   run.environment = 'standard';
   run.status = 'completed';
@@ -51,13 +51,13 @@ function setup(
     {
       id: 'target',
       kind: 'goal',
-      objective: 'Prove addition',
+      objective: 'Prove power',
       group: 'main',
       status: 'working',
       control: 'active',
       version: 'task-v1',
       theorem: 'Research.target',
-      type: '(n : Nat) : n + 0 = n',
+      type: '(n : Nat) : n ^ 0 = 1',
       premises: ['n : Nat'],
       plannedDependencies: [],
       attempts: 1,
@@ -73,7 +73,7 @@ function setup(
       {
         id: 'target',
         kind: 'goal',
-        objective: 'Prove addition',
+        objective: 'Prove power',
         dependsOn: [],
         revision: 1,
         proofPath: 'Main.lean',
@@ -125,7 +125,7 @@ function setup(
           environment: 'standard',
           environmentDigest: getLeanTaskEnvironment('standard').dependencyDigest,
           declarations: [
-            { name: 'Shared.zero', type: '(n : Nat) : n + 0 = n', file: 'Submission/Library/Shared.lean' },
+            { name: 'Shared.zero', type: '(n : Nat) : n ^ 0 = 1', file: 'Submission/Library/Shared.lean' },
           ],
           pack: {
             schema: 'theorem-os.library-pack.v1',
@@ -168,7 +168,7 @@ async function publish(
   const asset = fixture.assets.create(alice, {
     requestId,
     type: 'mathematics',
-    name: 'Addition identity',
+    name: 'Power identity',
     content: { source: { kind: 'run', runId: 'published-fixture', commit } },
   });
   const preview = await fixture.assets.preview(alice, asset.id);
@@ -224,7 +224,7 @@ function project(
 ) {
   fixture.run.source = baseline.trim();
   fixture.storage.saveRun(alice, fixture.run);
-  let value = fixture.projects.create(alice, { requestId: 'shared', title: 'Shared addition', visibility: 'members' });
+  let value = fixture.projects.create(alice, { requestId: 'shared', title: 'Shared power', visibility: 'members' });
   value = fixture.projects.setMember(alice, value.id, fixture.projects.identity(bob), {
     requestId: 'member',
     expectedRevision: value.revision,
@@ -233,7 +233,7 @@ function project(
   value = fixture.projects.addVersion(alice, value.id, {
     requestId: 'statement',
     expectedRevision: value.revision,
-    statement: 'Addition identity',
+    statement: 'Power identity',
     source: baseline,
     environment: 'standard',
   });
@@ -274,7 +274,7 @@ async function proposal(fixture: ReturnType<typeof setup>, installed = false, ba
   const input = {
     requestId: 'propose',
     kind: 'proof-submission',
-    text: 'Use the checked addition lemma.',
+    text: 'Use the checked power lemma.',
     visibility: 'members',
     target,
     source: trial.source,
@@ -441,11 +441,11 @@ describe('isolated Library mathematics trials', () => {
     async header => {
       const f = setup(
         new WebStorage(),
-        'module\n\nnamespace Shared\npublic theorem zero (n : Nat) : n + 0 = n := by simp\nend Shared\n',
+        'module\n\nnamespace Shared\npublic theorem zero (n : Nat) : n ^ 0 = 1 := by simp\nend Shared\n',
       );
       const baseline =
         `-- User source\n${header}public import Init\n\n` +
-        original.replace('theorem target', '/-- Addition by zero. -/\npublic theorem target');
+        original.replace('theorem target', '/-- Zeroth power. -/\npublic theorem target');
       f.run.source = baseline;
       advance(f, value => {
         value.sources[0].source = baseline;
@@ -486,7 +486,7 @@ describe('isolated Library mathematics trials', () => {
     await fixture.trials.check(alice, draft.id, checkInput(draft));
     expect(fixture.calls[0].candidateTarget).toEqual({
       name: 'Research.target',
-      expectedType: '(n : Nat) : n + 0 = n',
+      expectedType: '(n : Nat) : n ^ 0 = 1',
     });
     delete fixture.run.observation!.inspection.tasks[0].type;
     denied(
@@ -1006,7 +1006,7 @@ describe('private Library trial history and personal follow-through', () => {
     const before = f.projects.addVersion(alice, shared.id, {
       requestId: 'earlier-environment',
       expectedRevision: f.projects.detail(alice, shared.id).revision,
-      statement: 'Addition identity',
+      statement: 'Power identity',
       source,
       environment: 'standard',
       environmentDigest,

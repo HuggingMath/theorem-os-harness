@@ -28,6 +28,6 @@
 
 `source-isolation.json` 核对冻结基线1309文件，0变化；新源码/测试/依赖6226普通文件，0共享inode、0符号链接、0多链接。四产品文件之外，仅指定四个测试文件和构建产物变化（`search-lean.js`重建后字节相同）。没有额外新增、删除或未声明差异。
 
-交付只列出四产品源码、四测试、patch、报告、三bundle及其唯一构建manifest；不将完整runtime、node_modules、fixture缓存或其他build目录打包。
+交付列出四产品源码、四测试、patch、报告、查询工具及原构建manifest；不将完整runtime、node_modules、fixture缓存或其他build目录打包。
 
 根代理独立静态复审未发现具体回归：[复审记录](../fixed-support-reuse-independent-review-20261024.json)。该报告由根代理单独归档，不复制进本交付。

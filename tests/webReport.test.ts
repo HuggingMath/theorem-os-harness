@@ -394,12 +394,12 @@ describe('web report summaries from structured worker fields', () => {
     const preview = [
       'DS_DECL_REFERENCES_' + '6a'.repeat(16) + ':[[],[]]',
       'DEEPSCIENTIST_DECL_BEGIN_b83c3e8a10763bb7',
-      'Tutorial.add_zero (n : Nat) : n + 0 = n',
+      'Tutorial.pow_zero (n : Nat) : n ^ 0 = 1',
       'DEEPSCIENTIST_DECL_END_b83c3e8a10763bb7',
       'DEEPSCIENTIST_AXIOMS_BEGIN_b83c3e8a10763bb7',
-      "'Tutorial.add_zero' does not depend on any axioms",
+      "'Tutorial.pow_zero' does not depend on any axioms",
       'DEEPSCIENTIST_AXIOMS_END_b83c3e8a10763bb7',
-      'DS_PROOF_DEPENDENCIES_' + '0f'.repeat(16) + ':["Nat.add_zero"]',
+      'DS_PROOF_DEPENDENCIES_' + '0f'.repeat(16) + ':["Nat.pow_zero"]',
     ].join('\n');
     const report = fixture();
     report.candidateCheck.results[0].stdoutPreview = preview;
@@ -409,7 +409,7 @@ describe('web report summaries from structured worker fields', () => {
       expect(check.targets[0].diagnostics).toEqual([
         {
           label: '标准输出',
-          text: "Tutorial.add_zero (n : Nat) : n + 0 = n\n'Tutorial.add_zero' does not depend on any axioms",
+          text: "Tutorial.pow_zero (n : Nat) : n ^ 0 = 1\n'Tutorial.pow_zero' does not depend on any axioms",
           truncated: false,
         },
       ]);

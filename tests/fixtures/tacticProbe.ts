@@ -10,8 +10,8 @@ import readline from 'node:readline';
 
 const rootId = 7;
 let nextId = rootId + 1;
-const initialGoal = { name: 'main', target: { pp: '(n : Nat) → n + 0 = n' }, vars: [] };
-const partialGoal = { name: 'main', target: { pp: 'n + 0 = n' }, vars: [{ userName: 'n', type: { pp: 'Nat' } }] };
+const initialGoal = { name: 'main', target: { pp: '(n : Nat) → n ^ 0 = 1' }, vars: [] };
+const partialGoal = { name: 'main', target: { pp: 'n ^ 0 = 1' }, vars: [{ userName: 'n', type: { pp: 'Nat' } }] };
 const states = new Map([[rootId, { goals: [initialGoal], rootHasMVar: true }]]);
 const reply = value => process.stdout.write(JSON.stringify(value) + '\n');
 const error = desc => reply({ error: 'invalid', desc });
@@ -55,7 +55,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     ...(tactic === 'close-carrier' ? { root: { pp: 'fixture proof', sexp: '(const _theoremosTacticProbeTarget)' } } : {}),
   });
   const messages = tactic === 'exact?'
-    ? [{ severity: 'information', data: 'Try this: exact Nat.add_zero n' }]
+    ? [{ severity: 'information', data: 'Try this: exact Nat.pow_zero n' }]
     : tactic === 'flood' ? [{ severity: 'information', data: 'λ'.repeat(75000) }] : [];
   return reply({ nextStateId: stateId, goals, messages, hasSorry: false, hasUnsafe: false });
 });
@@ -75,7 +75,7 @@ export function makeTacticProbeFixture(directory: string) {
   fs.writeFileSync(
     path.join(project, 'Probe.lean'),
     'import Mathlib\nopen Nat\nnamespace Fixture\n' +
-      'def keepDefinition (n : Nat) := n + 0\n' +
+      'def keepDefinition (n : Nat) := n - 0\n' +
       'theorem prior : True := by\n  brokenPriorProof\n' +
       'theorem target (n : Nat) : keepDefinition n = n := by\n  brokenTargetProof\n' +
       'badLaterCommand\nend Fixture\n',

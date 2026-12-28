@@ -7,7 +7,7 @@ import { WebResearchWorkspace } from '../apps/web/researchWorkspace';
 import { WebResearchProblems } from '../apps/web/researchProblems';
 import { WebResearchBudgets, createResearchBudgetsHandler } from '../apps/web/researchBudgets';
 import { WebKnowledgeService } from '../apps/web/knowledgeService';
-import { loadWebSample } from '../apps/web/sample';
+import { loadCooperativeSample } from './helpers/cooperativeSample';
 import { workbenchDestination, type WebRun } from '../apps/web/shared';
 import type { WebJobs } from '../apps/web/jobs';
 
@@ -60,7 +60,7 @@ function fixture() {
   return { storage, projects, workspace, problems, budgets, save, share };
 }
 function recorded(tokens: number | null = 1000): WebRun {
-  const sample = loadWebSample()!,
+  const sample = loadCooperativeSample(),
     run = structuredClone(sample.run);
   run.id = crypto.randomUUID();
   run.title = 'Depth fixture';

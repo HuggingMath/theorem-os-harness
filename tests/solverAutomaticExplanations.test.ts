@@ -38,7 +38,7 @@ function fixture() {
     kind: 'example',
     projectRelative: 'project',
     contract: { informalStatement: 'Prove the two original targets.' },
-    targets: ['double_eq', 'double_add_zero'].map(theoremName => ({
+    targets: ['double_eq', 'double_sub_zero'].map(theoremName => ({
       theoremName,
       proofPath: 'Proof.lean',
       declarationHash: 'unused',
@@ -76,7 +76,7 @@ describe('automatic solver explanations', () => {
       { run: f.run },
     );
     expect(result.status).toBe('approved');
-    expect(result.targets.map(item => item.target)).toEqual(['double_eq', 'double_add_zero']);
+    expect(result.targets.map(item => item.target)).toEqual(['double_eq', 'double_sub_zero']);
     expect(f.run).toHaveBeenCalledTimes(2);
     for (const item of result.targets) {
       const { request, sources } = readInformalizationRequest(item.directory);

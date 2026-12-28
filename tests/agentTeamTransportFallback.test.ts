@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_EXAMPLE_PROOF } from '../src/math/localExample';
+import { powerProof } from './helpers/powerFixture';
 import { readMathAgentSkill } from '../src/runtime/codexSkills';
 import type { MathAgentOptions, MathAgentSession } from '../src/runtime/agentSession';
 import { readSolverRunState, writeSolverRunState } from '../src/solver/archive';
@@ -313,7 +313,7 @@ describe('native Lead plan approval', () => {
               expect(message).not.toMatch(/theoremos_team|publish_plan/u);
               fs.writeFileSync(
                 path.join(workspace, f.state.problem.projectRelative, f.state.problem.ownedFiles[0]!),
-                LOCAL_EXAMPLE_PROOF,
+                powerProof,
               );
               return 'completed';
             }
@@ -326,7 +326,7 @@ describe('native Lead plan approval', () => {
               await expect(call('retired-' + operation, { operation })).rejects.toThrow();
             const goal = {
               theoremName: f.state.problem.targets[0]!.theoremName,
-              objective: 'Use the left identity.',
+              objective: 'Use the unit-base identity.',
             };
             await expect(call('incomplete', { operation: 'publish_plan', goals: [goal] })).rejects.toThrow(
               'math_team_plan_targets_mismatch',

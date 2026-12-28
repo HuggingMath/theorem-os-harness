@@ -55,7 +55,7 @@ describe('resumable verification scheduling', () => {
       items: [
         {
           proofPath: 'Submission.lean',
-          theoremName: 'Tutorial.add_zero',
+          theoremName: 'Tutorial.pow_zero',
           statementHash: 'fixture',
           leanStatementHash: 'fixture',
         },

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_EXAMPLE_PROOF } from '../src/math/localExample';
+import { powerProof } from './helpers/powerFixture';
 import type { MathematicsVerifierBatchRequest } from '../src/math/verifier';
 import { checkTaskProof, checkTaskProofs, createTaskSourceProjector } from '../src/solver/cooperativeProof';
 import { committedSource, commitSolverSources, type SolverProblem } from '../src/solver/problem';
@@ -36,13 +36,13 @@ describe('compact single-task proof checks', () => {
     revision: 0,
   };
   const source = (extra = '') =>
-    LOCAL_EXAMPLE_PROOF.replace(
-      'theorem add_zero',
+    powerProof.replace(
+      'theorem pow_zero',
       'def anchor : Nat := 0\n\nlemma expensive : True := by trivial\n\n' +
         'lemma dependency : True := by trivial\n\n' +
         'lemma helper : True := by exact dependency\n\n' +
         extra +
-        '\ntheorem add_zero',
+        '\ntheorem pow_zero',
     );
   const write = (text: string) => {
     fs.writeFileSync(file, text);

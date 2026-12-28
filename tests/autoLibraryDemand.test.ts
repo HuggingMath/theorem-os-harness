@@ -67,7 +67,7 @@ beforeEach(() => {
         objective: 'Prove the smaller step and apply to goal',
         theoremName: 'Tutorial.recurrence',
         proofPath: 'Submission.lean',
-        type: '∀ n : Nat, n + 0 = n',
+        type: '∀ n : Nat, n ^ 0 = 1',
         dependsOn: [],
       },
     ],
@@ -143,7 +143,7 @@ describe('source-bound library demand', () => {
       gap: { remaining: 'Need the induction step' },
       source: { taskId: 'helper' },
       consumer: { taskId: 'goal' },
-      lemmaRequests: [{ id: 'recurrence', type: '∀ n : Nat, n + 0 = n' }],
+      lemmaRequests: [{ id: 'recurrence', type: '∀ n : Nat, n ^ 0 = 1' }],
     });
     const input = {
       challengeId: 'fixture',

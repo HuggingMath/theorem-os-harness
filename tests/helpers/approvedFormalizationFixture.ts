@@ -16,21 +16,21 @@ import {
 } from './formalizationFixture';
 
 // A replayed, preset-approved formalization of the fixture statement for contract tests only; no model or Lean runs.
-/** Fragment pairs both preset reviewers give; `(n : Nat) : n + 0 = n` names the observed type's binder and conclusion. */
+/** Fragment pairs both preset reviewers give; `(n : Nat) : n ^ 0 = 1` names the observed type's binder and conclusion. */
 export const APPROVED_CORRESPONDENCES = [
   { aspect: 'domains', original: 'natural number n', lean: '(n : Nat)' },
-  { aspect: 'quantifierScope', original: 'For every natural number n', lean: 'theorem addition (n : Nat)' },
-  { aspect: 'conclusions', original: 'n + 0 = n', lean: 'n + 0 = n' },
-  { aspect: 'assumptions', original: 'For every', lean: 'addition (n : Nat) :' },
-  { aspect: 'definitions', original: '+', lean: '+' },
+  { aspect: 'quantifierScope', original: 'For every natural number n', lean: 'theorem power_id (n : Nat)' },
+  { aspect: 'conclusions', original: 'n ^ 0 = 1', lean: 'n ^ 0 = 1' },
+  { aspect: 'assumptions', original: 'For every', lean: 'power_id (n : Nat) :' },
+  { aspect: 'definitions', original: '^', lean: '^' },
   // Only in the observed type, so a proof file never has it.
-  { aspect: 'instanceCoherence', original: 'n + 0', lean: 'forall (n : Nat), n + 0 = n' },
+  { aspect: 'instanceCoherence', original: 'n ^ 0', lean: 'forall (n : Nat), n ^ 0 = 1' },
 ] as const;
-/** A proof of the formalization's `addition`, through a helper lemma with the same statement. */
-export const ADDITION_PROOF = [
-  'theorem helper (n : Nat) : n + 0 = n := rfl',
+/** A proof of the formalization's `power_id`, through a helper lemma with the same statement. */
+export const POWER_ID_PROOF = [
+  'theorem helper (n : Nat) : n ^ 0 = 1 := rfl',
   '',
-  'theorem addition (n : Nat) : n + 0 = n := by',
+  'theorem power_id (n : Nat) : n ^ 0 = 1 := by',
   '  exact helper n',
   '',
 ].join('\n');
@@ -51,7 +51,7 @@ function review(input: StructuredReviewInput) {
 /** Runs a replayed formalization to approval; returns its run directory, whose artifact/ the informalization reads. */
 export async function approvedFormalization(
   roots: string[],
-  problemId = 'synthetic_addition',
+  problemId = 'synthetic_power_id',
   environment: 'standard' | 'mathlib' = 'standard',
 ): Promise<string> {
   const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'approved-formalization-')));
@@ -97,10 +97,10 @@ export async function approvedFormalization(
               unresolved: [],
               conclusions: [
                 {
-                  id: 'zero-identity',
+                  id: 'power-identity',
                   spanIds: ['source'],
-                  mathematics: 'For every natural n, n + 0 = n.',
-                  targetNames: ['addition'],
+                  mathematics: 'For every natural n, n ^ 0 = 1.',
+                  targetNames: ['power_id'],
                   assumptionIds: [],
                 },
               ],
@@ -110,12 +110,12 @@ export async function approvedFormalization(
             : role === 'backtranslate'
               ? {
                   snapshotDigest: input.snapshotDigest,
-                  mathematics: 'The natural zero identity.',
+                  mathematics: 'The natural power identity.',
                   assumptions: [],
                   definitions: [],
                   targets: input.targets.map((target: { name: string }) => ({
                     name: target.name,
-                    mathematics: 'For every n, n + 0 = n.',
+                    mathematics: 'For every n, n ^ 0 = 1.',
                   })),
                 }
               : review(input);

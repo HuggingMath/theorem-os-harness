@@ -86,7 +86,7 @@ describe.skipIf(process.platform !== 'linux')('CLI native team startup and histo
       buildFile = freezeRuntime(root);
     const receipt = bootstrapLeanTask(path.join(directory, 'primary'), {
       task,
-      source: 'namespace Team\ntheorem original (n : Nat) : n + 0 = 0 + n := by sorry\nend Team\n',
+      source: 'namespace Team\ntheorem original (n : Nat) : n ^ 0 = 1 ^ n := by sorry\nend Team\n',
     });
     const taskFile = path.join(directory, 'task.md'),
       output = path.join(directory, 'result.json');
@@ -197,7 +197,7 @@ describe.skipIf(process.platform !== 'linux')('CLI native team startup and histo
       const buildFile = freezeRuntime(root);
       const receipt = bootstrapLeanTask(path.join(directory, 'primary'), {
         task,
-        source: 'namespace Team\ntheorem original (n : Nat) : n + 0 = 0 + n := by sorry\nend Team\n',
+        source: 'namespace Team\ntheorem original (n : Nat) : n ^ 0 = 1 ^ n := by sorry\nend Team\n',
       });
       const output = path.join(directory, 'result.json');
       const taskFile = path.join(directory, 'task.md');

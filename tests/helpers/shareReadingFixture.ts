@@ -1,5 +1,5 @@
 import { mathDigest } from '../../src/math/mathRuntimeIo';
-import { loadWebSample } from '../../apps/web/sample';
+import { loadCooperativeSample } from './cooperativeSample';
 import { explanationDocument } from '../../apps/web/explanation';
 import { webExplanationEvidence } from './webExplanationFixture';
 import type { WebRun } from '../../apps/web/shared';
@@ -10,7 +10,7 @@ export const readingProof =
 export const readingCommit = '8'.repeat(40),
   readingEnvironment = '7'.repeat(64);
 export function readingRun(id = '11111111-2222-4333-8444-555555555555'): WebRun {
-  const sample = loadWebSample()!,
+  const sample = loadCooperativeSample(),
     run = structuredClone(sample.run),
     observation = structuredClone(sample.observations.at(-1)!);
   run.id = id;

@@ -123,7 +123,7 @@ import {
   presetAuthor,
   sourceRange,
 } from './helpers/informalizationFixture';
-import { ADDITION_PROOF, approvedFormalization } from './helpers/approvedFormalizationFixture';
+import { POWER_ID_PROOF, approvedFormalization } from './helpers/approvedFormalizationFixture';
 import { fixtureStatement } from './helpers/formalizationFixture';
 import { longTurns } from './helpers/longTurn';
 
@@ -161,7 +161,7 @@ function outlineOf(edit?: (report: Report) => void): InformalizationOutline {
   edit?.(report);
   return informalizationOutline(report, {
     nonce: INFORMALIZATION_NONCE,
-    target: 'double_add_zero',
+    target: 'double_sub_zero',
     sources: informalizationSources(),
   });
 }
@@ -327,7 +327,7 @@ function runner(overrides: Parameters<typeof informalizationFixture>[1] = {}, fi
     ) =>
       informalizationOutline(informalizationReport(), {
         nonce: INFORMALIZATION_NONCE,
-        target: 'double_add_zero',
+        target: 'double_sub_zero',
         sources,
       }),
   );
@@ -358,7 +358,7 @@ describe('incremental explanations across files', () => {
       report.units.find(unit => unit.name === 'lib_fact')!.range = sourceRange(original, original.trim());
       return informalizationOutline(report, {
         nonce: INFORMALIZATION_NONCE,
-        target: 'double_add_zero',
+        target: 'double_sub_zero',
         sources: [
           { module: 'Lib', file: 'Lib.lean', text: original },
           { module: 'Proof', file: 'Proof.lean', text: PROOF_SOURCE },
@@ -369,7 +369,7 @@ describe('incremental explanations across files', () => {
       runInformalization(directory, f.root, { extract, openSession: agent.open, reuseFrom });
     return { directory, extract, run };
   }
-  const changed = LIB_SOURCE.replace(':= rfl', ':= by exact Nat.add_zero n');
+  const changed = LIB_SOURCE.replace(':= rfl', ':= by exact Nat.sub_zero n');
   it('compiles a fresh snapshot, replays all reviews and charges no historical calls when inputs match', async () => {
     const f = runner();
     expect(await f.run(presetAgent())).toMatchObject({ status: 'approved' });
@@ -378,7 +378,7 @@ describe('incremental explanations across files', () => {
     expect(await copy.run(agent, f.directory)).toMatchObject({
       status: 'approved',
       modelInvoked: false,
-      reuse: { batches: 2, declarations: ['lib_fact', 'double', 'double_eq', 'double_add_zero'] },
+      reuse: { batches: 2, declarations: ['lib_fact', 'double', 'double_eq', 'double_sub_zero'] },
     });
     expect(copy.extract).toHaveBeenCalledTimes(1);
     expect(agent.calls).toHaveLength(0);
@@ -406,12 +406,12 @@ describe('incremental explanations across files', () => {
     });
     expect(next.extract).toHaveBeenCalledTimes(1);
     expect(resumed.calls.filter(c => c.role === 'write').map(c => c.input.units)).toMatchObject([
-      [{ declaration: 'double_add_zero' }],
+      [{ declaration: 'double_sub_zero' }],
     ]);
     const { markdown } = assertInformalizationEvidence(
       readInformalizationArtifact(path.join(next.directory, 'artifact')),
     );
-    expect(markdown).toContain('exact Nat.add_zero n');
+    expect(markdown).toContain('exact Nat.sub_zero n');
   });
   it('invalidates transitive users even through unexpanded declarations, preserving unrelated sections after line shifts', async () => {
     const f = runner();
@@ -456,17 +456,17 @@ describe('long proofs inside a single declaration', () => {
   const split = 'by_cases h : n = 0';
   const pos = 'have localFact : n = 0 := h';
   const neg = 'have localFact : n ≠ 0 := h';
-  const positive = pos + '\n    exact Nat.add_zero n';
+  const positive = pos + '\n    exact Nat.sub_zero n';
   const negative = neg + '\n    exact rfl';
   const lib = [
-    'theorem lib_fact (n : Nat) : n + 0 = n := by',
+    'theorem lib_fact (n : Nat) : n - 0 = n := by',
     ...initial,
     large,
     split,
     '· ' + positive,
     '· ' + negative,
   ].join('\n  ');
-  const goal = 'n : Nat\n⊢ n + 0 = n';
+  const goal = 'n : Nat\n⊢ n - 0 = n';
   const positiveGoal = 'h : n = 0\n' + goal;
   const negativeGoal = 'h : n ≠ 0\n' + goal;
   const record = (text: string, state = goal, after: string[] = [], sequence = false) => ({
@@ -510,8 +510,8 @@ describe('long proofs inside a single declaration', () => {
       declaration,
       index,
       title: '局部结论 ' + index,
-      result: 'n + 0 = n',
-      reason: '加零恒等。',
+      result: 'n - 0 = n',
+      reason: '减零保持原值。',
       quote: source.split('\n')[0]!,
     })),
   });
@@ -568,7 +568,7 @@ describe('long proofs inside a single declaration', () => {
       write: input =>
         explain(input, sections => {
           const helper = sections.find(s => s.declaration === 'lib_fact');
-          if (helper) helper.proof[0]!.lean = ['exact Nat.add_zero n', 'exact rfl'];
+          if (helper) helper.proof[0]!.lean = ['exact Nat.sub_zero n', 'exact rfl'];
         }),
     });
     expect(await r.run(agent)).toMatchObject({ status: 'approved' });
@@ -604,8 +604,8 @@ describe('long proofs inside a single declaration', () => {
 describe('declaration outline', () => {
   it('orders declarations by dependency with source-order ties and the target last', () => {
     const outline = outlineOf();
-    expect(outline.units.map(unit => unit.name)).toEqual(['lib_fact', 'double', 'double_eq', 'double_add_zero']);
-    expect(outline).toMatchObject({ target: 'double_add_zero', cyclic: false, axioms: ['propext'] });
+    expect(outline.units.map(unit => unit.name)).toEqual(['lib_fact', 'double', 'double_eq', 'double_sub_zero']);
+    expect(outline).toMatchObject({ target: 'double_sub_zero', cyclic: false, axioms: ['propext'] });
     expect(outline.units[0]).toMatchObject({ module: 'Lib', file: 'Lib.lean', source: LIB_SOURCE.trim() });
     expect(outline.units[1]!.source).toBe('/-- Twice a number. -/\ndef double (n : Nat) : Nat := n + n');
     expect(outline.units[3]!.proofDependencies).toEqual(['double', 'double_eq', 'lib_fact']);
@@ -683,10 +683,10 @@ describe('declaration outline', () => {
 
   it('marks a dependency cycle and still places the target last', () => {
     const outline = outlineOf(report => {
-      report.units[3]!.proofDependencies = ['double_add_zero'];
+      report.units[3]!.proofDependencies = ['double_sub_zero'];
     });
     expect(outline.cyclic).toBe(true);
-    expect(outline.units.map(unit => unit.name)).toEqual(['double', 'double_eq', 'lib_fact', 'double_add_zero']);
+    expect(outline.units.map(unit => unit.name)).toEqual(['double', 'double_eq', 'lib_fact', 'double_sub_zero']);
   });
 
   it('slices by codepoint columns over normalized line endings', () => {
@@ -705,7 +705,7 @@ describe('declaration outline', () => {
       nonce: INFORMALIZATION_NONCE,
       rootModule: 'Proof',
       modules: ['Lib', 'Proof'],
-      target: 'double_add_zero',
+      target: 'double_sub_zero',
     });
     expect(query).toContain('import Proof\n');
     expect(query).toContain(`namespace TheoremOSInformalization_${INFORMALIZATION_NONCE}`);
@@ -716,7 +716,7 @@ describe('declaration outline', () => {
           nonce: INFORMALIZATION_NONCE,
           rootModule: 'Proof',
           modules: ['Lib', 'Proof'],
-          target: 'double_add_zero',
+          target: 'double_sub_zero',
           ...input,
         }),
       ).toThrow(/informalization_extraction_(?:nonce|name)_invalid/u);
@@ -745,7 +745,7 @@ function writerInput(index: number, accepted = new Map<string, InformalizationSe
     sources: informalizationSources(),
     language: 'zh',
     round: 1,
-    problemStatement: 'Show that double (n + 0) is 2n.',
+    problemStatement: 'Show that double (n - 0) is 2n.',
     feedback: null,
     previousOutput: null,
   });
@@ -765,11 +765,11 @@ describe('host checks', () => {
   it('batches in dependency order by count and by source bytes', () => {
     expect(batchesOf()).toEqual([
       { index: 0, count: 2, final: false, declarations: ['lib_fact', 'double'] },
-      { index: 1, count: 2, final: true, declarations: ['double_eq', 'double_add_zero'] },
+      { index: 1, count: 2, final: true, declarations: ['double_eq', 'double_sub_zero'] },
     ]);
     expect(
       informalizationBatches(outline, { maxUnits: 64, maxSourceBytes: 1 }).map(batch => batch.declarations),
-    ).toEqual([['lib_fact'], ['double'], ['double_eq'], ['double_add_zero']]);
+    ).toEqual([['lib_fact'], ['double'], ['double_eq'], ['double_sub_zero']]);
     expect(batchesOf(64)).toEqual([
       { index: 0, count: 1, final: true, declarations: outline.units.map(unit => unit.name) },
     ]);
@@ -1124,14 +1124,14 @@ describe('host checks', () => {
       {
         declaration: 'lib_fact',
         kind: 'theorem',
-        signature: 'lib_fact (n : Nat) : n + 0 = n',
+        signature: 'lib_fact (n : Nat) : n - 0 = n',
         title: 'T lib_fact',
-        statement: 'S lib_fact (n : Nat) : n + 0 = n',
+        statement: 'S lib_fact (n : Nat) : n - 0 = n',
       },
     ]);
     expect(input.units.map(unit => [unit.declaration, unit.mustCite, unit.citableLibrary])).toEqual([
       ['double_eq', [], ['Nat.two_mul', 'Eq']],
-      ['double_add_zero', ['double_eq', 'lib_fact'], ['Eq.mpr', 'Nat']],
+      ['double_sub_zero', ['double_eq', 'lib_fact'], ['Eq.mpr', 'Nat']],
     ]);
     expect(input.files).toEqual([
       { module: 'Lib', path: 'proof/Lib.lean' },
@@ -1181,7 +1181,7 @@ describe('host checks', () => {
       (o: InformalizationWriterOutput) => {
         o.sections.reverse();
       },
-      'sections must explain exactly these declarations, in this order: double_eq, double_add_zero',
+      'sections must explain exactly these declarations, in this order: double_eq, double_sub_zero',
     ],
     [
       'a theorem without steps',
@@ -1223,7 +1223,7 @@ describe('host checks', () => {
       (o: InformalizationWriterOutput) => {
         o.sections[1]!.proof[0]!.uses = ['double_eq'];
       },
-      'double_add_zero: the Lean proof uses lib_fact; cite each in the step that uses it',
+      'double_sub_zero: the Lean proof uses lib_fact; cite each in the step that uses it',
     ],
     [
       'no overview in the final batch',
@@ -1277,16 +1277,16 @@ describe('host checks', () => {
     [
       'a statement',
       (o: InformalizationWriterOutput) => {
-        o.sections[1]!.statement = '\\[double\\ (n + 0) = 2n \\text{ by } double_eq\\]';
+        o.sections[1]!.statement = '\\[double\\ (n - 0) = 2n \\text{ by } double_eq\\]';
       },
-      'double_add_zero statement: write the Lean name double_eq as `code`, not inside $...$: double\\ (n + 0) = 2n \\text{ by } double_eq',
+      'double_sub_zero statement: write the Lean name double_eq as `code`, not inside $...$: double\\ (n - 0) = 2n \\text{ by } double_eq',
     ],
     [
       'a display formula',
       (o: InformalizationWriterOutput) => {
         o.sections[1]!.proof[0]!.text = '用 $$Eq.mpr$$ 改写。';
       },
-      'double_add_zero step 1: write the Lean name Eq.mpr as `code`, not inside $...$: Eq.mpr',
+      'double_sub_zero step 1: write the Lean name Eq.mpr as `code`, not inside $...$: Eq.mpr',
     ],
     [
       'the overview',
@@ -1314,7 +1314,7 @@ describe('host checks', () => {
           sections[0]!.statement = '对 $n : \\mathbb{N}$，$double\\ n = 2n$（`double n = 2 * n`）。';
           sections[0]!.proof[0]!.text =
             '由 ``$Nat.two_mul n$`` 即 $2 \\cdot n = n + n$；价格 \\$3 与 Nat.two_mul 和 \\$4。';
-          sections[1]!.proof[0]!.text = '**由 $n + 0 = n$ 得** Eq.mpr 之后 $f_{k}$ 与 $\\mathrm{Nat.two\\_mul}$。';
+          sections[1]!.proof[0]!.text = '**由 $n - 0 = n$ 得** Eq.mpr 之后 $f_{k}$ 与 $\\mathrm{Nat.two\\_mul}$。';
         }),
       ),
     ).toEqual([]);
@@ -1362,7 +1362,7 @@ describe('host checks', () => {
       (o: InformalizationAuditOutput) => {
         o.sections[1]!.steps[0]!.verdict = 'gap';
       },
-      'double_add_zero step 1: a gap verdict needs an explanation',
+      'double_sub_zero step 1: a gap verdict needs an explanation',
     ],
     [
       'an unexplained mismatch',
@@ -1402,7 +1402,7 @@ describe('host checks', () => {
   it('approves only when every verdict approves, and attributes each finding to its auditor', () => {
     const input = auditInput(1);
     const gap = review(input, output => {
-      output.sections[1]!.steps[0] = { verdict: 'gap', explanation: 'Why does n + 0 rewrite to n?' };
+      output.sections[1]!.steps[0] = { verdict: 'gap', explanation: 'Why does n - 0 rewrite to n?' };
     });
     const omission = review(input, output => {
       output.sections[0]!.omissions = [{ lean: 'omega', explanation: 'The arithmetic is not stated.' }];
@@ -1419,7 +1419,7 @@ describe('host checks', () => {
       { auditorId: 'auditor-2', output: omission },
     ]);
     expect(feedback.split('\n').slice(1)).toEqual([
-      'auditor-1, double_add_zero, step 1 gap: Why does n + 0 rewrite to n?',
+      'auditor-1, double_sub_zero, step 1 gap: Why does n - 0 rewrite to n?',
       'auditor-2, double_eq, unexplained Lean "omega": The arithmetic is not stated.',
     ]);
   });
@@ -1530,7 +1530,7 @@ const withGoals = (results = goalResults(), base = outline) =>
   attachInformalizationGoals(base, results, { nonce: INFORMALIZATION_NONCE, sources: informalizationSources() });
 const tacticsOf = (value: InformalizationOutline) =>
   value.units.map(unit => unit.goals?.tactics.map(tactic => tactic.tactic));
-// A tactic record of `double_add_zero` with this many codepoints of goal text in each of 4 printed goals.
+// A tactic record of `double_sub_zero` with this many codepoints of goal text in each of 4 printed goals.
 const heavy = (snippet: string, size: number) => ({
   range: sourceRange(PROOF_SOURCE, snippet),
   before: Array(4).fill('x'.repeat(size)),
@@ -1647,7 +1647,7 @@ describe('goal states', () => {
         {
           range: { line: 11, column: 2, endLine: 11, endColumn: 15 },
           tactic: 'rw [lib_fact]',
-          before: ['n : Nat\n⊢ double (n + 0) = 2 * n'],
+          before: ['n : Nat\n⊢ double (n - 0) = 2 * n'],
           beforeCount: 1,
           after: ['n : Nat\n⊢ double n = 2 * n'],
           afterCount: 1,
@@ -1672,7 +1672,7 @@ describe('goal states', () => {
       ...outline,
       units: outline.units
         .map(unit =>
-          unit.name !== 'double_add_zero' ? unit : { ...unit, range: { ...unit.range, line: 6, column: 0 } },
+          unit.name !== 'double_sub_zero' ? unit : { ...unit, range: { ...unit.range, line: 6, column: 0 } },
         )
         .reverse(),
     };
@@ -1846,7 +1846,7 @@ describe('goal states', () => {
       ...context,
       outline: attached,
       round: 1,
-      problemStatement: 'Show that double (n + 0) is 2n.',
+      problemStatement: 'Show that double (n - 0) is 2n.',
       feedback: null,
       previousOutput: null,
     });
@@ -1864,7 +1864,7 @@ describe('goal states', () => {
         ...context,
         outline: unavailable,
         round: 1,
-        problemStatement: 'Show that double (n + 0) is 2n.',
+        problemStatement: 'Show that double (n - 0) is 2n.',
         feedback: null,
         previousOutput: null,
       }).inputDigest,
@@ -1904,7 +1904,7 @@ const alignedWriterInput = (index: number, base = outline) =>
     language: 'zh',
     alignment: INFORMALIZATION_ALIGNMENT,
     round: 1,
-    problemStatement: 'Show that double (n + 0) is 2n.',
+    problemStatement: 'Show that double (n - 0) is 2n.',
     feedback: null,
     previousOutput: null,
   });
@@ -1957,7 +1957,7 @@ describe('source fidelity', () => {
     ['x < y', 'x ≤ y'],
     ['∀ x : ℕ, ∃ y : ℕ, x < y', '∃ y, ∀ x, x < y'],
   ])('locates a changed claim from %s to %s', (lean, text) => {
-    expect(findings(lean, text)).toMatchObject([{ declaration: 'double_add_zero', paragraph: 0 }]);
+    expect(findings(lean, text)).toMatchObject([{ declaration: 'double_sub_zero', paragraph: 0 }]);
   });
   it.each([
     ['x ≤ y', '$y \\geq x$'],
@@ -2029,7 +2029,7 @@ describe('source fidelity', () => {
         }),
       correct: input => ({
         inputDigest: input.inputDigest,
-        statements: [{ declaration: 'double_add_zero', statement: 'Wrong section.', statementLinks: [] }],
+        statements: [{ declaration: 'double_sub_zero', statement: 'Wrong section.', statementLinks: [] }],
         steps: [],
       }),
       diagnostic: call => (call.role === 'write' && call.round === 3 ? { code: 'other' } : undefined),
@@ -2173,7 +2173,7 @@ describe('concise explanations', () => {
     expect(await run.run(agent)).toMatchObject({ status: 'approved', rounds: 3 });
     expect(agent.calls.map(item => item.role)).toEqual(['write', 'audit', 'write', 'write', 'audit']);
     for (const call of agent.calls.slice(2, 4)) {
-      expect(call.input.units).toMatchObject([{ declaration: 'double_add_zero' }]);
+      expect(call.input.units).toMatchObject([{ declaration: 'double_sub_zero' }]);
       expect(call.input.feedback).toContain('missing rewrite');
     }
     const approved = readInformalizationArtifact(path.join(run.directory, 'artifact')).batches[0]!.writer;
@@ -2181,7 +2181,7 @@ describe('concise explanations', () => {
       'lib_fact',
       'double',
       'double_eq',
-      'double_add_zero',
+      'double_sub_zero',
     ]);
     expect(approved.sections[3]!.proof[0]!.lean).toEqual(['rw [lib_fact]\n  exact double_eq n']);
     expect(approved.overview).toBe('Combine the lemmas into the target.');
@@ -2396,7 +2396,7 @@ describe('native citation repair', () => {
     expect(await run.run(agent)).toMatchObject({ status: 'approved', rounds: 4 });
     const writes = agent.calls.filter(call => call.batch === 1 && call.role === 'write');
     expect(writes[1]!.input.units).toHaveLength(2);
-    expect(writes[2]!.input.units).toMatchObject([{ declaration: 'double_add_zero', field: 'text' }]);
+    expect(writes[2]!.input.units).toMatchObject([{ declaration: 'double_sub_zero', field: 'text' }]);
     expect(agent.calls.filter(call => call.batch === 1 && call.role === 'audit').map(call => call.round)).toEqual([
       3, 3,
     ]);
@@ -2486,7 +2486,7 @@ describe('phrase alignment', () => {
       (s: AlignedSection[]) => {
         s[1]!.statementLinks = [];
       },
-      'double_add_zero statement: link at least one phrase to the Lean signature',
+      'double_sub_zero statement: link at least one phrase to the Lean signature',
     ],
     [
       'a step link outside its own excerpts',
@@ -2513,7 +2513,7 @@ describe('phrase alignment', () => {
       (s: AlignedSection[]) => {
         s[1]!.proof[0]!.links[0]!.text = 'Follow the Lean proof of double_eq';
       },
-      'double_add_zero step 1: link text is not verbatim text of it: Follow the Lean proof of double_eq',
+      'double_sub_zero step 1: link text is not verbatim text of it: Follow the Lean proof of double_eq',
     ],
   ])('rejects a linked explanation with %s', (_name, edit, problem) => {
     const input = alignedWriterInput(1),
@@ -2551,10 +2551,10 @@ describe('phrase alignment', () => {
         ],
       },
       {
-        declaration: 'double_add_zero',
+        declaration: 'double_sub_zero',
         steps: [
           {
-            before: [goal('double (n + 0) = 2 * n')],
+            before: [goal('double (n - 0) = 2 * n')],
             beforeCount: 1,
             after: [],
             afterCount: 0,
@@ -2585,7 +2585,7 @@ describe('phrase alignment', () => {
       (o: InformalizationAlignedAuditOutput) => {
         o.sections[1]!.steps[0]!.goals = 'consistent';
       },
-      'double_add_zero step 1: goals must be unrecorded',
+      'double_sub_zero step 1: goals must be unrecorded',
     ],
     [
       'unexplained inconsistent goals',
@@ -2593,7 +2593,7 @@ describe('phrase alignment', () => {
       (o: InformalizationAlignedAuditOutput) => {
         o.sections[1]!.steps[0]!.goals = 'inconsistent';
       },
-      'double_add_zero step 1: inconsistent goals need an explanation',
+      'double_sub_zero step 1: inconsistent goals need an explanation',
     ],
   ])('rejects an aligned audit with %s', (_name, base, edit, problem) => {
     const input = alignedAuditInput(1, base);
@@ -2612,7 +2612,7 @@ describe('phrase alignment', () => {
       output.sections[1]!.steps[0] = {
         verdict: 'justified',
         goals: 'inconsistent',
-        explanation: 'The recorded goal is double (n + 0) = 2 * n, not n + 0 = n.',
+        explanation: 'The recorded goal is double (n - 0) = 2 * n, not n - 0 = n.',
       };
     });
     const both = alignedReview(input, output => {
@@ -2634,7 +2634,7 @@ describe('phrase alignment', () => {
         .split('\n')
         .slice(1),
     ).toEqual([
-      'auditor-1, double_add_zero, step 1 goals inconsistent: The recorded goal is double (n + 0) = 2 * n, not n + 0 = n.',
+      'auditor-1, double_sub_zero, step 1 goals inconsistent: The recorded goal is double (n - 0) = 2 * n, not n - 0 = n.',
       'auditor-2, double_eq, step 1 gap, goals inconsistent: omega closes n + n = 2 * n, which the step never states.',
     ]);
   });
@@ -2984,7 +2984,7 @@ describe('mathematical exposition with an independent reader', () => {
       {
         kind: 'support' as const,
         claim: 'The argument is unchanged.',
-        reason: 'Zero is neutral.',
+        reason: 'Subtracting zero preserves the value.',
         quote: 'rw [lib_fact]',
         dependsOn: [] as number[],
       },
@@ -3127,7 +3127,7 @@ describe('mathematical exposition with an independent reader', () => {
     const input = { ...legacy, stepDetails: true as const };
     const draft = alignedExplain(input);
     const step = draft.sections.at(-1)!.proof[0]!;
-    const calculation = { kind: 'calculation', excerpt: 1, text: 'By distributivity, $2(n+0)=2n+0=2n$.' };
+    const calculation = { kind: 'calculation', excerpt: 1, text: 'By distributivity, $2(n-0)=2n-0=2n$.' };
     for (const section of draft.sections) for (const item of section.proof) Object.assign(item, { details: [] });
     const check = (...details: unknown[]) => {
       Object.assign(step, { details });
@@ -3137,8 +3137,8 @@ describe('mathematical exposition with an independent reader', () => {
     expect(informalizationWriterSubmissionRejections(legacy, draft)).not.toEqual([]);
     expect(check({ ...calculation, excerpt: 2 }).join()).toContain('existing Lean excerpt');
     expect(check(calculation, calculation).join()).toContain('one answer per kind');
-    expect(check({ ...calculation, text: '$2(n+0)=2n$' }).join()).toContain('justification');
-    expect(check({ ...calculation, text: '\\[2(n+0)=2n\\]' }).join()).toContain('justification');
+    expect(check({ ...calculation, text: '$2(n-0)=2n$' }).join()).toContain('justification');
+    expect(check({ ...calculation, text: '\\[2(n-0)=2n\\]' }).join()).toContain('justification');
     expect(check({ ...calculation, text: 'By distributivity.' }).join()).toContain('formula');
     expect(check({ ...calculation, kind: 'why', text: step.text }).join()).toContain('new intermediate');
     expect(check({ ...calculation, text: 'Use $double_eq$.' }).join()).toContain('Lean name');
@@ -3148,7 +3148,7 @@ describe('mathematical exposition with an independent reader', () => {
     graph.proofContext = 'paths-v5';
     const target = graph.units.at(-1)!;
     target.source =
-      'theorem double_add_zero (n : ℕ) : double (n + 0) = 2 * n := by\n  -- double_eq omitted\n  exact double_eq n';
+      'theorem double_sub_zero (n : ℕ) : double (n - 0) = 2 * n := by\n  -- double_eq omitted\n  exact double_eq n';
     target.applications = [{ declaration: 'double_eq', premises: ['first', 'second'], result: 'twice n' }];
     const input = () =>
       informalizationWriterInput({
@@ -3284,13 +3284,13 @@ describe('mathematical exposition with an independent reader', () => {
     ).toEqual([]);
   });
   it('accepts only intact obstacle and idea quotations for a multi-stage guide', () => {
-    const obstacle = 'The summand $n+0$ obscures the input.';
+    const obstacle = 'The summand $n-0$ obscures the input.';
     const idea = 'Simplify before doubling.';
     const overview = obstacle + ' ' + idea;
     const first = {
       title: 'Simplify',
-      claim: '$n+0=n$.',
-      reason: 'Zero is an additive identity.',
+      claim: '$n-0=n$.',
+      reason: 'Subtracting zero preserves the value.',
       declarations: [outline.target],
       startParagraph: 1,
     };
@@ -3327,12 +3327,12 @@ describe('mathematical exposition with an independent reader', () => {
       const idea = 'First remove zero and then double the input.';
       const bridge = 'Replacing the argument by the equal number gives the required instance.';
       r.extract.mockResolvedValue(graph);
-      const cue = 'Adding zero preserves the argument';
+      const cue = 'Raising to the zeroth power preserves the argument';
       const move = 'apply the doubling identity';
       const result = '$D_n=2n$';
       const missing = 'Why does the zero disappear?';
       const original = 'The equality follows.';
-      const repaired = 'Since zero is the additive identity, the sum is the original number.';
+      const repaired = 'Subtracting zero gives the original number.';
       const agent = presetAgent({
         plan: articlePlan,
         write: input => {
@@ -3342,7 +3342,7 @@ describe('mathematical exposition with an independent reader', () => {
               if (detailed) for (const step of section.proof) step.details = [];
               if (section.declaration === 'double') section.statement = definition.statement;
               if (section.declaration === 'lib_fact') {
-                section.statement = 'Adding zero to a natural number preserves it.';
+                section.statement = 'Subtracting zero from a natural number preserves it.';
                 section.proof[0]!.text = original;
               }
               if (section.declaration === 'double_eq') {
@@ -3427,7 +3427,7 @@ describe('mathematical exposition with an independent reader', () => {
                           {
                             kind: 'why',
                             excerpt: 1,
-                            text: 'Addition on natural numbers starts with the defining equation $n+0=n$.',
+                            text: 'Subtraction on natural numbers starts with the defining equation $n-0=n$.',
                           },
                         ],
                       }
@@ -3575,7 +3575,8 @@ describe('mathematical exposition with an independent reader', () => {
           for (const section of sections) {
             if (section.declaration === 'double') section.statement = definition.statement;
             if (section.declaration === input.target)
-              section.proof[0]!.text = 'Adding zero preserves the argument, so apply the doubling identity $D_n=2n$.';
+              section.proof[0]!.text =
+                'Raising to the zeroth power preserves the argument, so apply the doubling identity $D_n=2n$.';
           }
         }),
       read: input => ({
@@ -3583,7 +3584,7 @@ describe('mathematical exposition with an independent reader', () => {
         motivations: [
           {
             paragraph: 1,
-            cue: 'Adding zero preserves the argument',
+            cue: 'Raising to the zeroth power preserves the argument',
             move: 'apply the doubling identity',
             purpose: 'Compute the original double.',
           },
@@ -3674,7 +3675,7 @@ describe('mathematical exposition with an independent reader', () => {
   it('repairs only the missing transition and binds the reader reconstruction to the exported proof', async () => {
     const r = runner({ ...article, explanationPolicy: INFORMALIZATION_CONNECTION_POLICY });
     const cue = 'The argument contains a zero',
-      move = 'remove it by addition neutrality';
+      move = 'remove it by power_id neutrality';
     const use = 'The simplified argument is $n$';
     const result = 'The doubling identity gives $D_n=2n$.';
     const agent = presetAgent({
@@ -3734,13 +3735,13 @@ describe('mathematical exposition with an independent reader', () => {
       };
       const run = runner(settings);
       const cue = 'The argument contains a zero';
-      const move = 'remove it by addition neutrality';
-      const quote = 'Hence $n+0=n$.';
+      const move = 'remove it by power_id neutrality';
+      const quote = 'Hence $n-0=n$.';
       const result = 'The doubling identity gives $D_n=2n$.';
       const use = 'Substitute the simplified argument $n$.';
-      const declaration = 'double_add_zero';
+      const declaration = 'double_sub_zero';
       const original = 'Only even inputs are allowed.';
-      const statement = 'For all natural numbers $n$, $D_{n+0}=2n$.';
+      const statement = 'For all natural numbers $n$, $D_{n-0}=2n$.';
       const first = {
         text: cue + ', so ' + move + '. ' + quote,
         lean: ['rw [lib_fact]'],
@@ -3866,8 +3867,8 @@ describe('mathematical exposition with an independent reader', () => {
         expect(await r.run(stopped)).toMatchObject({ status: 'stopped' });
       }
       const cue = 'The argument contains a zero';
-      const move = 'remove it by addition neutrality';
-      const quote = 'Hence $n+0=n$.';
+      const move = 'remove it by power_id neutrality';
+      const quote = 'Hence $n-0=n$.';
       const result = 'The doubling identity gives $D_n=2n$.';
       const use = 'Substitute the simplified argument $n$.';
       const agent = presetAgent({
@@ -4083,7 +4084,7 @@ describe('mathematical exposition with an independent reader', () => {
             : [
                 {
                   paragraph: 1,
-                  cue: 'Adding zero preserves the argument',
+                  cue: 'Raising to the zeroth power preserves the argument',
                   move: 'apply the doubling identity',
                   purpose: 'Double the original input.',
                 },
@@ -4100,7 +4101,7 @@ describe('mathematical exposition with an independent reader', () => {
               paragraph: 1,
               step: {
                 ...step,
-                text: 'Adding zero preserves the argument, so apply the doubling identity to the original number.',
+                text: 'Raising to the zeroth power preserves the argument, so apply the doubling identity to the original number.',
               },
             },
           ],
@@ -4141,7 +4142,10 @@ describe('mathematical exposition with an independent reader', () => {
             replacements: [
               {
                 paragraph: 1,
-                step: { ...step, text: 'Adding zero preserves the argument, so doubling gives twice the input.' },
+                step: {
+                  ...step,
+                  text: 'Raising to the zeroth power preserves the argument, so doubling gives twice the input.',
+                },
               },
             ],
           };
@@ -4170,9 +4174,9 @@ describe('mathematical exposition with an independent reader', () => {
   );
   const stage = {
     title: 'Simplify the argument',
-    claim: 'Adding zero leaves the input unchanged.',
+    claim: 'Raising to the zeroth power leaves the input unchanged.',
     reason: 'This lets us apply the doubling identity directly.',
-    declarations: ['double_add_zero', 'double_eq'],
+    declarations: ['double_sub_zero', 'double_eq'],
     startParagraph: 1,
   };
   it('binds the mathematical reason to both reviews and the main proof heading', async () => {
@@ -4259,7 +4263,7 @@ describe('mathematical exposition with an independent reader', () => {
     r.extract.mockResolvedValue(withGoals());
     const route = [
       { claim: 'Simplify the argument.', declarations: ['lib_fact'] },
-      { claim: 'Double the result.', declarations: ['double_eq', 'double_add_zero'] },
+      { claim: 'Double the result.', declarations: ['double_eq', 'double_sub_zero'] },
     ];
     const agent = presetAgent({
       inlineOnly: true,
@@ -4273,7 +4277,10 @@ describe('mathematical exposition with an independent reader', () => {
         return {
           inputDigest: input.inputDigest,
           replacements: [
-            { paragraph: 1, step: { ...original, text: original.text + ' Adding zero leaves n unchanged.' } },
+            {
+              paragraph: 1,
+              step: { ...original, text: original.text + ' Raising to the zeroth power leaves n unchanged.' },
+            },
           ],
         };
       },
@@ -4323,7 +4330,9 @@ describe('mathematical exposition with an independent reader', () => {
       expect(call.message).not.toContain('proof/Proof.lean');
     }
     expect(lastReader.input.inputDigest).not.toBe(firstReader.input.inputDigest);
-    expect(lastReader.input.paragraphs).toEqual([expect.stringContaining('Adding zero leaves n unchanged.')]);
+    expect(lastReader.input.paragraphs).toEqual([
+      expect.stringContaining('Raising to the zeroth power leaves n unchanged.'),
+    ]);
     for (const call of calls.filter(call => call.role !== 'read')) {
       expect(call.input.units).toMatchObject([
         { goalTable: { truncated: false } },
@@ -4406,7 +4415,7 @@ describe('mathematical exposition with an independent reader', () => {
       }),
       write: input =>
         explain(input, sections => {
-          if (input.round === 3) sections.at(-1)!.proof[0]!.text += ' Zero is neutral.';
+          if (input.round === 3) sections.at(-1)!.proof[0]!.text += ' Subtracting zero preserves the value.';
         }),
     });
     expect(await r.run(agent)).toMatchObject({ status: 'approved', rounds: 4 });
@@ -4469,7 +4478,7 @@ describe('rendering', () => {
     const evidence = readInformalizationArtifact(path.join(r.directory, 'artifact'));
     const { markdown } = assertInformalizationEvidence(evidence);
     expect(markdown).toContain('## 证明思路');
-    expect(markdown).toContain('## 证明\n\nFollow the Lean proof of double_add_zero.\n\n<details>');
+    expect(markdown).toContain('## 证明\n\nFollow the Lean proof of double_sub_zero.\n\n<details>');
     expect(markdown.indexOf('## 证明\n')).toBeLessThan(markdown.indexOf('## 定义与引理'));
     expect(markdown.match(/<details>/gu)).toHaveLength(evidence.metrics.steps);
     expect(markdown).toContain('theorem double_eq (n : Nat)');
@@ -4490,8 +4499,8 @@ describe('rendering', () => {
     });
     const headings = markdown.split('\n').filter(line => line.startsWith('#'));
     expect(headings).toEqual([
-      '# 证明：double_add_zero',
-      '## 主定理：T double_add_zero',
+      '# 证明：double_sub_zero',
+      '## 主定理：T double_sub_zero',
       '## 证明思路',
       '## 定义与引理',
       '### 定义 1：T double',
@@ -4500,12 +4509,12 @@ describe('rendering', () => {
       '## 主定理的证明',
     ]);
     expect(markdown).toContain(
-      '1. Follow the Lean proof of double_add_zero.\n\n   *依据*：引理 3 `double_eq`，引理 2 `lib_fact`',
+      '1. Follow the Lean proof of double_sub_zero.\n\n   *依据*：引理 3 `double_eq`，引理 2 `lib_fact`',
     );
     expect(markdown).toContain(
       '   ```lean\n   theorem double_eq (n : Nat) : double n = 2 * n := by\n     unfold double\n     omega\n   ```',
     );
-    expect(markdown).toContain('Lean：`theorem lib_fact (n : Nat) : n + 0 = n := rfl`');
+    expect(markdown).toContain('Lean：`theorem lib_fact (n : Nat) : n - 0 = n := rfl`');
     expect(markdown).toContain('> 本文由模型根据 Lean 证明自动撰写');
     expect(markdown.trimEnd().split('\n').slice(-2)).toEqual([
       `来源：\`Lib.lean\` (sha256 ${'a'.repeat(64)})，\`Proof.lean\` (sha256 ${'b'.repeat(64)})，Lean leanprover/lean4:v4.33.0。`,
@@ -4524,7 +4533,7 @@ describe('rendering', () => {
       overview: 'Combine.',
       provenance: { ...provenance, mathlibRevision: 'db584cd6d46c92f209a44c0f1c829460d327499d' },
     });
-    expect(markdown).toContain('# Proof of double_add_zero');
+    expect(markdown).toContain('# Proof of double_sub_zero');
     expect(markdown).toContain('### Definition 1: T double');
     expect(markdown).toContain('**Notes**\n\n1. A note.');
     expect(markdown).toContain('Lean: `` a `b` c ``');
@@ -4572,7 +4581,7 @@ describe('preparation', () => {
       rootModule: 'Proof',
       environment: 'standard',
       mathlibRevision: null,
-      statementSha256: mathDigest('Show that double (n + 0) is 2n.'),
+      statementSha256: mathDigest('Show that double (n - 0) is 2n.'),
     });
     for (const file of ['request.json', 'sources/Lib.lean', 'sources/Proof.lean'])
       expect(fs.statSync(path.join(f.directory, file)).mode & 0o777).toBe(0o400);
@@ -4895,7 +4904,7 @@ describe('informalization runner', () => {
     ]);
     const [write0, write1] = agent.calls.filter(call => call.role === 'write');
     expect(write0!.input).toMatchObject({
-      problemStatement: 'Show that double (n + 0) is 2n.',
+      problemStatement: 'Show that double (n - 0) is 2n.',
       feedback: null,
       previousOutput: null,
       batch: { index: 0, count: 2, final: false },
@@ -4930,12 +4939,12 @@ describe('informalization runner', () => {
       authority: 'model',
       proofCompiledByHost: true,
       humanReviewed: false,
-      target: 'double_add_zero',
+      target: 'double_sub_zero',
       metrics: { declarations: 4, steps: 3, citations: 2 },
     });
     expect(evidence.sessions).toHaveLength(6);
     const markdown = readMathText(result.proof!);
-    expect(markdown).toContain('## 主定理的证明\n\n1. Follow the Lean proof of double_add_zero.');
+    expect(markdown).toContain('## 主定理的证明\n\n1. Follow the Lean proof of double_sub_zero.');
     expect(markdown).toContain(`\`Lib.lean\` (sha256 ${mathDigest(LIB_SOURCE)})`);
     expect(readInformalizationState(r.directory)).toMatchObject({ status: 'approved' });
 
@@ -5046,7 +5055,7 @@ describe('informalization runner', () => {
     expect(writes[1]!.input.feedback).toContain('OUTPUT.json was not written as complete JSON');
     expect(writes[1]!.input.previousOutput).toBeNull();
     expect(writes[3]!.input.feedback).toContain(
-      'double_add_zero: the Lean proof uses double_eq; cite each in the step that uses it',
+      'double_sub_zero: the Lean proof uses double_eq; cite each in the step that uses it',
     );
     expect((writes[3]!.input.previousOutput as InformalizationWriterOutput).sections[1]!.proof[0]!.uses).toEqual([
       'lib_fact',
@@ -5084,7 +5093,7 @@ describe('informalization runner', () => {
         audit: (input, auditorId, count) =>
           auditorId === 'auditor-2' && count === 2
             ? review(input, output => {
-                output.sections[1]!.steps[0] = { verdict: 'gap', explanation: 'Where is n + 0 = n used?' };
+                output.sections[1]!.steps[0] = { verdict: 'gap', explanation: 'Where is n - 0 = n used?' };
               })
             : review(input),
       });
@@ -5095,11 +5104,11 @@ describe('informalization runner', () => {
       [1, 1],
       [1, 2],
     ]);
-    expect(writes[2]!.input.feedback).toContain('auditor-2, double_add_zero, step 1 gap: Where is n + 0 = n used?');
+    expect(writes[2]!.input.feedback).toContain('auditor-2, double_sub_zero, step 1 gap: Where is n - 0 = n used?');
     expect(writes[2]!.input.previousOutput).toEqual(explain(writes[1]!.input as unknown as InformalizationWriterInput));
     const reaudit = agent.calls.filter(call => call.role === 'audit' && call.round === 2);
     expect(reaudit).toHaveLength(2);
-    for (const call of reaudit) expect(JSON.stringify(call.input)).not.toContain('Where is n + 0 = n used?');
+    for (const call of reaudit) expect(JSON.stringify(call.input)).not.toContain('Where is n - 0 = n used?');
     expect(
       readInformalizationState(r.directory)!.batches.map(batch => [batch.status, batch.rounds, batch.feedback]),
     ).toEqual([
@@ -5114,7 +5123,7 @@ describe('informalization runner', () => {
         audit: (input, auditorId) =>
           auditorId === 'auditor-1' && input.batch.index === 0
             ? review(input, output => {
-                output.sections[0]!.omissions = [{ lean: 'rfl', explanation: 'Say why n + 0 is n by definition.' }];
+                output.sections[0]!.omissions = [{ lean: 'rfl', explanation: 'Say why n - 0 is n by definition.' }];
               })
             : review(input),
       });
@@ -5123,7 +5132,7 @@ describe('informalization runner', () => {
     expect(result.error).toMatch(
       /^informalization_rounds_exhausted: batch 1\/2 \(lib_fact, double\)\nIndependent auditors/u,
     );
-    expect(result.error).toContain('auditor-1, lib_fact, unexplained Lean "rfl": Say why n + 0 is n by definition.');
+    expect(result.error).toContain('auditor-1, lib_fact, unexplained Lean "rfl": Say why n - 0 is n by definition.');
     expect(agent.calls.filter(call => call.role === 'write').map(call => call.round)).toEqual([1, 2, 3]);
     expect(fs.existsSync(path.join(r.directory, 'artifact'))).toBe(false);
     // Resuming an exhausted run does not dispatch again.
@@ -5304,7 +5313,7 @@ describe('informalization runner', () => {
     const [directory, request, sources] = r.extract.mock.calls[0]!;
     expect(path.dirname(directory)).toBe(r.directory);
     expect(path.basename(directory)).toMatch(/^extraction-[0-9a-f-]+$/u);
-    expect(request).toMatchObject({ target: 'double_add_zero', rootModule: 'Proof' });
+    expect(request).toMatchObject({ target: 'double_sub_zero', rootModule: 'Proof' });
     expect(sources).toEqual(informalizationSources());
     expect(await r.run(agent)).toMatchObject({ status: 'approved' });
     expect(r.extract).toHaveBeenCalledTimes(2);
@@ -5316,7 +5325,7 @@ describe('informalization runner', () => {
       attachInformalizationGoals(
         informalizationOutline(informalizationReport(), {
           nonce: INFORMALIZATION_NONCE,
-          target: 'double_add_zero',
+          target: 'double_sub_zero',
           sources,
         }),
         goalResults(),
@@ -5406,7 +5415,7 @@ describe('informalization runner', () => {
       attachInformalizationGoals(
         informalizationOutline(informalizationReport(), {
           nonce: INFORMALIZATION_NONCE,
-          target: 'double_add_zero',
+          target: 'double_sub_zero',
           sources,
         }),
         goalResults(),
@@ -5426,14 +5435,14 @@ describe('informalization runner', () => {
                   links: [{ text: 'n+n=2n', lean: 'omega' }],
                 },
               ];
-            if (section.declaration === 'double_add_zero')
+            if (section.declaration === 'double_sub_zero')
               section.proof = [
                 {
-                  text: 'Apply `lib_fact` to this natural number $n$: $n+0=n$. Substituting in `double (n + 0)` leaves `double n`; the proved `double_eq` at the same $n$ now gives $2n$, which closes the target.',
+                  text: 'Apply `lib_fact` to this natural number $n$: $n-0=n$. Substituting in `double (n - 0)` leaves `double n`; the proved `double_eq` at the same $n$ now gives $2n$, which closes the target.',
                   uses: ['lib_fact', 'double_eq'],
                   lean: ['rw [lib_fact]\n  exact double_eq n'],
                   links: [
-                    { text: 'n+0=n', lean: 'lib_fact' },
+                    { text: 'n-0=n', lean: 'lib_fact' },
                     { text: '2n', lean: 'double_eq n' },
                   ],
                 },
@@ -5480,7 +5489,10 @@ describe('informalization runner', () => {
     const r = runner({ outlinePolicy: INFORMALIZATION_OUTLINE_POLICY });
     const route = [
       { claim: 'Doubling is multiplication by two.', declarations: ['double', 'double_eq'] },
-      { claim: 'Adding zero changes nothing, so the target follows.', declarations: ['lib_fact', 'double_add_zero'] },
+      {
+        claim: 'Raising to the zeroth power changes nothing, so the target follows.',
+        declarations: ['lib_fact', 'double_sub_zero'],
+      },
     ];
     const outlined = (input: InformalizationWriterInput, last = route) => ({
       ...explain(input),
@@ -5521,7 +5533,7 @@ describe('informalization runner', () => {
       [1, 3],
     ]);
     expect(writes[2]!.input.feedback).toContain('route: nowhere is not a declaration of this proof');
-    expect(writes[2]!.input.feedback).toContain('route: the last step must list the target double_add_zero');
+    expect(writes[2]!.input.feedback).toContain('route: the last step must list the target double_sub_zero');
     expect(writes[3]!.input.feedback).toContain(
       'auditor-1, double_eq, summary mismatch: The lemma does not give this.',
     );
@@ -5529,7 +5541,7 @@ describe('informalization runner', () => {
       if (call.role === 'plan' || call.role === 'read') throw new Error('unexpected role');
       expect(call.input).toMatchObject({
         outlinePolicy: INFORMALIZATION_OUTLINE_POLICY,
-        declarations: ['lib_fact', 'double', 'double_eq', 'double_add_zero'],
+        declarations: ['lib_fact', 'double', 'double_eq', 'double_sub_zero'],
       });
       expect(readMathText(path.join(call.workspace, 'ROLE.md'))).toContain(
         informalizationRoleInstructions(call.role, undefined, undefined, INFORMALIZATION_OUTLINE_POLICY),
@@ -5584,7 +5596,7 @@ describe('informalization runner', () => {
           sections[1]!.proof[0]!.text =
             input.feedback === null
               ? 'Apply the lemmas to obtain the result.'
-              : 'At this $n$, `lib_fact` gives $n+0=n$. Substitution reduces the target to `double n = 2 * n`, exactly the proved `double_eq` at the same natural number.';
+              : 'At this $n$, `lib_fact` gives $n-0=n$. Substitution reduces the target to `double n = 2 * n`, exactly the proved `double_eq` at the same natural number.';
         }),
       audit: (input, auditorId) =>
         review(input, output => {
@@ -5613,7 +5625,7 @@ describe('informalization runner', () => {
       [1, 2],
     ]);
     expect(writes[2]!.input.feedback).toContain('double_eq, step 1 gap: State why the unfolded relation');
-    expect(writes[2]!.input.feedback).toContain('double_add_zero, step 1 gap: Instantiate lib_fact and double_eq at n');
+    expect(writes[2]!.input.feedback).toContain('double_sub_zero, step 1 gap: Instantiate lib_fact and double_eq at n');
     expect((writes[2]!.input.previousOutput as InformalizationWriterOutput).sections[0]!.proof[0]!.text).toBe(
       'By omega.',
     );
@@ -5651,28 +5663,28 @@ describe('informalization runner', () => {
   });
 });
 
-const additionUnit = (name: string, snippet: string, proofDependencies: string[]) => ({
+const powerUnit = (name: string, snippet: string, proofDependencies: string[]) => ({
   name,
   displayName: name,
   kind: 'theorem',
   module: 'Proof',
-  range: sourceRange(ADDITION_PROOF, snippet),
+  range: sourceRange(POWER_ID_PROOF, snippet),
   signature: snippet.split(' :=')[0]!.replace(/^theorem /u, ''),
   statementDependencies: [],
   proofDependencies,
   external: ['Nat'],
   externalTruncated: false,
 });
-function additionOutline(sources: readonly { module: string; file: string; text: string }[]) {
+function powerOutline(sources: readonly { module: string; file: string; text: string }[]) {
   const report = {
     nonce: INFORMALIZATION_NONCE,
-    target: 'addition',
+    target: 'power_id',
     axioms: [],
     library: [],
     libraryTruncated: false,
     units: [
-      additionUnit('addition', 'theorem addition (n : Nat) : n + 0 = n := by\n  exact helper n', ['helper']),
-      additionUnit('helper', 'theorem helper (n : Nat) : n + 0 = n := rfl', []),
+      powerUnit('power_id', 'theorem power_id (n : Nat) : n ^ 0 = 1 := by\n  exact helper n', ['helper']),
+      powerUnit('helper', 'theorem helper (n : Nat) : n ^ 0 = 1 := rfl', []),
     ],
   };
   const goals = {
@@ -5681,8 +5693,8 @@ function additionOutline(sources: readonly { module: string; file: string; text:
     truncated: false,
     tactics: [
       {
-        range: sourceRange(ADDITION_PROOF, 'exact helper n'),
-        before: ['n : Nat\n⊢ n + 0 = n'],
+        range: sourceRange(POWER_ID_PROOF, 'exact helper n'),
+        before: ['n : Nat\n⊢ n ^ 0 = 1'],
         beforeCount: 1,
         after: [],
         afterCount: 0,
@@ -5690,18 +5702,18 @@ function additionOutline(sources: readonly { module: string; file: string; text:
     ],
   };
   return attachInformalizationGoals(
-    informalizationOutline(report, { nonce: INFORMALIZATION_NONCE, target: 'addition', sources }),
+    informalizationOutline(report, { nonce: INFORMALIZATION_NONCE, target: 'power_id', sources }),
     [{ module: 'Proof', report: goals }],
     { nonce: INFORMALIZATION_NONCE, sources },
   );
 }
-/** An aligned informalization of ADDITION_PROOF bound to an approved formalization run. */
-async function formalizedRunner(overrides: Parameters<typeof informalizationFixture>[1] = {}, proof = ADDITION_PROOF) {
+/** An aligned informalization of POWER_ID_PROOF bound to an approved formalization run. */
+async function formalizedRunner(overrides: Parameters<typeof informalizationFixture>[1] = {}, proof = POWER_ID_PROOF) {
   const formalization = await approvedFormalization(roots);
   const f = informalizationFixture(
     roots,
     {
-      target: 'addition',
+      target: 'power_id',
       statement: null,
       alignment: INFORMALIZATION_ALIGNMENT,
       formalizationArtifact: path.join(formalization, 'artifact'),
@@ -5716,7 +5728,7 @@ async function formalizedRunner(overrides: Parameters<typeof informalizationFixt
         _directory: string,
         _request: unknown,
         sources: readonly { module: string; file: string; text: string }[],
-      ) => additionOutline(sources)) as never,
+      ) => powerOutline(sources)) as never,
       waitForRetry: async () => {},
     });
   return { ...f, formalization, run };
@@ -5738,12 +5750,12 @@ describe('formalized proofs', () => {
       artifact = path.join(f.formalization, 'artifact');
     const evidence = readFormalizationArtifact(artifact);
     expect(request).toMatchObject({
-      target: 'addition',
+      target: 'power_id',
       statement: fixtureStatement,
       statementSha256: mathDigest(fixtureStatement),
       alignment: INFORMALIZATION_ALIGNMENT,
       formalization: {
-        problemId: 'synthetic_addition',
+        problemId: 'synthetic_power_id',
         evidenceSha256: formalizationDigest(evidence),
         statementSha256: evidence.sourceSha256,
         originalSha256: evidence.request.statementSha256,
@@ -5762,31 +5774,31 @@ describe('formalized proofs', () => {
     [
       'a changed theorem header',
       {},
-      ADDITION_PROOF.replace('theorem addition (n : Nat) : n + 0 = n', 'theorem addition (n : Nat) : 0 + n = n'),
-      'informalization_formalization_declaration_changed: addition',
+      POWER_ID_PROOF.replace('theorem power_id (n : Nat) : n ^ 0 = 1', 'theorem power_id (n : Nat) : 1 ^ n = 1'),
+      'informalization_formalization_declaration_changed: power_id',
     ],
     [
       'a renamed theorem',
       { target: 'sum' },
-      ADDITION_PROOF.replaceAll('addition', 'sum'),
+      POWER_ID_PROOF.replaceAll('power_id', 'sum'),
       'informalization_formalization_target_missing',
     ],
     [
       'a target the formalization does not state',
       { target: 'helper' },
-      ADDITION_PROOF,
+      POWER_ID_PROOF,
       'informalization_formalization_target_missing',
     ],
     [
       'another environment',
       { environment: 'mathlib' as const },
-      ADDITION_PROOF,
+      POWER_ID_PROOF,
       'informalization_formalization_environment_mismatch',
     ],
     [
       'a statement of its own',
-      { statement: 'Show n + 0 = n.' },
-      ADDITION_PROOF,
+      { statement: 'Show n ^ 0 = 1.' },
+      POWER_ID_PROOF,
       'informalization_formalization_statement_conflict',
     ],
   ])('refuses a proof with %s before writing anything', async (_name, overrides, proof, error) => {
@@ -5797,7 +5809,7 @@ describe('formalized proofs', () => {
 
   it('refuses a formalization copy other than the one the request records', async () => {
     const f = await formalizedRunner(),
-      other = path.join(await approvedFormalization(roots, 'other_addition'), 'artifact');
+      other = path.join(await approvedFormalization(roots, 'other_power_id'), 'artifact');
     f.prepare();
     for (const name of ['Statement.lean', 'original.txt', 'evidence.json']) {
       const copy = path.join(f.directory, 'formalization', name);
@@ -5820,16 +5832,16 @@ describe('formalized proofs', () => {
     expect(evidence).toMatchObject({
       statementSha256: mathDigest(fixtureStatement),
       alignment: INFORMALIZATION_ALIGNMENT,
-      formalization: { problemId: 'synthetic_addition', evidenceSha256: formalizationDigest(formalization) },
+      formalization: { problemId: 'synthetic_power_id', evidenceSha256: formalizationDigest(formalization) },
     });
 
-    const document = explanationDocument(evidence, ADDITION_PROOF, formalization);
-    const [helper, addition] = document.sections;
-    expect(addition!.statementLinks).toEqual([
+    const document = explanationDocument(evidence, POWER_ID_PROOF, formalization);
+    const [helper, power_id] = document.sections;
+    expect(power_id!.statementLinks).toEqual([
       { start: 'For every '.length, end: 'For every (n : Nat)'.length, lean: [{ line: 3, start: 17, end: 26 }] },
     ]);
-    expect(addition!.steps[0]).toMatchObject({
-      goals: { before: ['n : Nat\n⊢ n + 0 = n'], after: [] },
+    expect(power_id!.steps[0]).toMatchObject({
+      goals: { before: ['n : Nat\n⊢ n ^ 0 = 1'], after: [] },
       goalsChecked: 2,
       links: [{ lean: [{ line: 4, start: 2, end: 16 }] }],
     });
@@ -5837,7 +5849,7 @@ describe('formalized proofs', () => {
     expect(helper!.steps[0]).not.toHaveProperty('goalsChecked');
     expect(document).toMatchObject({
       alignment: INFORMALIZATION_ALIGNMENT,
-      problem: { problemId: 'synthetic_addition', original: fixtureStatement },
+      problem: { problemId: 'synthetic_power_id', original: fixtureStatement },
     });
     // Fragments are placed in the formalization's own declaration, not the helper that repeats its statement.
     const where = Object.fromEntries(
@@ -5845,23 +5857,23 @@ describe('formalized proofs', () => {
     );
     expect(where).toEqual({
       domains: ['(n : Nat)', [{ line: 3, start: 17, end: 26 }], 2],
-      assumptions: ['addition (n : Nat) :', [{ line: 3, start: 8, end: 28 }], 2],
-      conclusions: ['n + 0 = n', [{ line: 3, start: 29, end: 38 }], 2],
-      definitions: ['+', [{ line: 3, start: 31, end: 32 }], 2],
-      quantifierScope: ['theorem addition (n : Nat)', [{ line: 3, start: 0, end: 26 }], 2],
-      instanceCoherence: ['forall (n : Nat), n + 0 = n', [], 2],
+      assumptions: ['power_id (n : Nat) :', [{ line: 3, start: 8, end: 28 }], 2],
+      conclusions: ['n ^ 0 = 1', [{ line: 3, start: 29, end: 38 }], 2],
+      definitions: ['^', [{ line: 3, start: 31, end: 32 }], 2],
+      quantifierScope: ['theorem power_id (n : Nat)', [{ line: 3, start: 0, end: 26 }], 2],
+      instanceCoherence: ['forall (n : Nat), n ^ 0 = 1', [], 2],
     });
-    expect(() => explanationDocument(evidence, ADDITION_PROOF)).toThrow('explanation_formalization_mismatch');
+    expect(() => explanationDocument(evidence, POWER_ID_PROOF)).toThrow('explanation_formalization_mismatch');
     const other = readFormalizationArtifact(
-      path.join(await approvedFormalization(roots, 'other_addition'), 'artifact'),
+      path.join(await approvedFormalization(roots, 'other_power_id'), 'artifact'),
     );
-    expect(() => explanationDocument(evidence, ADDITION_PROOF, other)).toThrow('explanation_formalization_mismatch');
+    expect(() => explanationDocument(evidence, POWER_ID_PROOF, other)).toThrow('explanation_formalization_mismatch');
   });
 
   it('writes the offline report page from the approved run without a model', async () => {
     const f = await formalizedRunner();
     f.prepare();
-    const output = path.join(f.base, 'addition.html');
+    const output = path.join(f.base, 'power_id.html');
     await expect(cli(['--phase', 'report', '--directory', f.directory, '--output', output])).rejects.toThrow(
       'informalization_artifact_missing',
     );
@@ -5891,10 +5903,10 @@ describe('formalized proofs', () => {
             schema: 'theorem-os.web-explanation-report.v1',
             title: 'synthetic_double',
             environment: 'standard',
-            proof: ADDITION_PROOF,
-            document: explanationDocument(evidence, ADDITION_PROOF, formalization),
+            proof: POWER_ID_PROOF,
+            document: explanationDocument(evidence, POWER_ID_PROOF, formalization),
             markdown: readMathText(path.join(f.directory, 'artifact', 'proof.md')),
-            filename: 'addition.md',
+            filename: 'power_id.md',
           },
         },
       },

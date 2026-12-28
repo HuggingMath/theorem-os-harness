@@ -37,7 +37,7 @@ vi.mock('../src/math/mathProofEnvironment', async original => ({
 vi.mock('../src/math/leanToolchainReadiness', () => ({ checkResolvedLeanToolchainReadiness: readiness }));
 
 const nonce = '0123456789abcdef0123456789abcdef';
-const probe = (proof: string, opens: string[] = [], target = 'addition') => ({
+const probe = (proof: string, opens: string[] = [], target = 'power_id') => ({
   target,
   opens,
   proof,
@@ -151,7 +151,7 @@ describe('refutation query and verdicts', () => {
   });
 
   it('gives the refuter the elaborated statement only', () => {
-    const elaborated = syntheticElaboration('theorem addition (n : Nat) : n + 0 = n := by simp\n');
+    const elaborated = syntheticElaboration('theorem power_id (n : Nat) : n ^ 0 = 1 := by simp\n');
     const input = formalizationRefutationInput(
       elaborated.snapshot,
       elaborated.snapshotDigest,
@@ -161,7 +161,7 @@ describe('refutation query and verdicts', () => {
       schema: 'theorem-os.formalization-refutation-input.v1',
       protocol: 'lean-refutation-v1',
       snapshotDigest: elaborated.snapshotDigest,
-      targets: [{ name: 'addition', type: 'forall (n : Nat), n + 0 = n' }],
+      targets: [{ name: 'power_id', type: 'forall (n : Nat), n ^ 0 = 1' }],
     });
     expect(input.source).toContain(':= by sorry');
     expect(JSON.stringify(input)).not.toContain(fixtureStatement);
@@ -180,7 +180,7 @@ describe('refutation query and verdicts', () => {
     const output = {
       snapshotDigest: 'a'.repeat(64),
       refutations: [probe('by simp')],
-      summary: 'Refuted addition at n = 0.',
+      summary: 'Refuted power_id at n = 0.',
     };
     expect(getFormalizationRoleOutputValidator('refute').parse(output)).toEqual(output);
     expect(formalizationRefutationOutputSchema.safeParse({ ...output, extra: true }).success).toBe(false);
@@ -229,7 +229,7 @@ describe('refutation harness', () => {
   const check = () =>
     checkFormalizationRefutations(
       attempt(),
-      'theorem addition (n : Nat) : n + 0 = n := by simp\n',
+      'theorem power_id (n : Nat) : n ^ 0 = 1 := by simp\n',
       'standard',
       [
         probe('by intro h; exact absurd (h 0) (by decide)'),

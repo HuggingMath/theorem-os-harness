@@ -56,7 +56,7 @@ const catalog = readFirstProofCatalog(sourceRoot),
   problem = catalog.problems[0]!;
 const source =
   'namespace SyntheticAutomationFixture\n' +
-  'theorem identity (n : Nat) : n + 0 = n := by sorry\nend SyntheticAutomationFixture\n';
+  'theorem identity (n : Nat) : n ^ 0 = 1 := by sorry\nend SyntheticAutomationFixture\n';
 const roots: string[] = [];
 function temporaryDirectory() {
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'first-proof-automation-unit-')));
@@ -108,7 +108,7 @@ function evidenceFixture(selected: FirstProofProblem = problem): FormalizationEv
     environmentDigest,
     targets: targets.map(target => ({
       ...target,
-      context: { type: '∀ (n : Nat), n + 0 = n', constants: [], omitted: [] },
+      context: { type: '∀ (n : Nat), n ^ 0 = 1', constants: [], omitted: [] },
     })),
   };
   const snapshotDigest = formalizationDigest(snapshot),

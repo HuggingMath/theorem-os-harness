@@ -178,7 +178,7 @@ describe('frozen formalization semantic-review inputs', () => {
   it('normalizes supplied ProofNetVerif labels and prevents candidates of one source family entering different splits', () => {
     const rows = [0, 1, 2].map(index => ({
       id: 'upstream_theorem',
-      nl_statement: 'For every n, n + 0 = n.',
+      nl_statement: 'For every n, n ^ 0 = 1.',
       lean4_src_header: 'import Mathlib\n',
       lean4_formalization: 'PRIVATE_UPSTREAM_REFERENCE',
       lean4_prediction: 'theorem candidate_' + index + ' : True := by sorry',
@@ -203,7 +203,7 @@ describe('frozen formalization semantic-review inputs', () => {
   it('links changed source IDs through identical original text, including whitespace variants', () => {
     const rows = [0, 1].map(index => ({
       id: 'different_' + index,
-      nl_statement: index ? 'For\n every n, n + 0 = n.' : 'For every n, n + 0 = n.',
+      nl_statement: index ? 'For\n every n, n ^ 0 = 1.' : 'For every n, n ^ 0 = 1.',
       lean4_src_header: '',
       lean4_formalization: 'REFERENCE',
       lean4_prediction: 'theorem c' + index + ' : True := by sorry',

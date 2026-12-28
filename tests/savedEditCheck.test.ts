@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_EXAMPLE_PROOF, LOCAL_EXAMPLE_STATEMENT } from '../src/math/localExample';
+import { powerProof, powerStatement } from './helpers/powerFixture';
 import type { MathematicsVerifierBatchRequest } from '../src/math/verifier';
 import { solverSourceDigest } from '../src/solver/modules/evidence';
 import { git } from '../src/solver/problem';
@@ -41,10 +41,10 @@ describe('checking saved edits in a disposable checkout', () => {
   it('returns only the matching digest, without moving HEAD, staging the proof or recording a checkpoint', async () => {
     const { workspace, problem, file, check } = fixture();
     expect(await check()).toBeUndefined();
-    fs.writeFileSync(file, LOCAL_EXAMPLE_STATEMENT.replace('by sorry', 'by rfl'));
+    fs.writeFileSync(file, powerStatement.replace('by sorry', 'by rfl'));
     expect(await check()).toBeUndefined();
     expect(host.verify).not.toHaveBeenCalled();
-    fs.writeFileSync(file, LOCAL_EXAMPLE_PROOF + '-- a comment about sorry\n');
+    fs.writeFileSync(file, powerProof + '-- a comment about sorry\n');
     const digest = solverSourceDigest(problem, workspace);
     host.verify.mockImplementation((request: MathematicsVerifierBatchRequest) => {
       expect(request.projectRoot).not.toBe(path.dirname(file));
@@ -71,9 +71,9 @@ describe('checking saved edits in a disposable checkout', () => {
 
   it('rejects source changed during verification, even without another event', async () => {
     const { file, check } = fixture();
-    fs.writeFileSync(file, LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(file, powerProof);
     host.verify.mockImplementation((request: MathematicsVerifierBatchRequest) => {
-      fs.writeFileSync(file, LOCAL_EXAMPLE_STATEMENT);
+      fs.writeFileSync(file, powerStatement);
       return verified(request);
     });
     expect(await check()).toBeUndefined();
@@ -82,7 +82,7 @@ describe('checking saved edits in a disposable checkout', () => {
 
   it('coalesces overlapping edits, checks the newest bytes serially, and deduplicates failed versions', async () => {
     const { workspace, problem, file, check } = fixture();
-    fs.writeFileSync(file, LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(file, powerProof);
     let called!: () => void, release!: () => void;
     const started = new Promise<void>(resolve => {
       called = resolve;
@@ -99,30 +99,30 @@ describe('checking saved edits in a disposable checkout', () => {
       .mockImplementation(verified);
     const checking = check();
     await started;
-    fs.writeFileSync(file, LOCAL_EXAMPLE_PROOF + '-- newer edit\n');
+    fs.writeFileSync(file, powerProof + '-- newer edit\n');
     expect(check()).toBe(checking);
     expect(check()).toBe(checking);
     expect(host.verify).toHaveBeenCalledOnce();
     release();
     expect(await checking).toBe(solverSourceDigest(problem, workspace));
     expect(host.verify).toHaveBeenCalledTimes(2);
-    fs.writeFileSync(file, LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(file, powerProof);
     expect(await check()).toBeUndefined();
     expect(host.verify).toHaveBeenCalledTimes(2);
   });
 
   it('rejects changes outside ownership, linked files and a changed declaration', async () => {
     const { workspace, file, check } = fixture();
-    fs.writeFileSync(file, LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(file, powerProof);
     const outside = path.join(workspace, 'unowned.txt');
-    fs.writeFileSync(outside, LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(outside, powerProof);
     expect(await check()).toBeUndefined();
     fs.unlinkSync(file);
     fs.symlinkSync(outside, file);
     expect(await check()).toBeUndefined();
     fs.unlinkSync(outside);
     fs.unlinkSync(file);
-    fs.writeFileSync(file, LOCAL_EXAMPLE_PROOF.replace('add_zero', 'different_statement'));
+    fs.writeFileSync(file, powerProof.replace('pow_zero', 'different_statement'));
     expect(await check()).toBeUndefined();
     expect(host.verify).not.toHaveBeenCalled();
   });
@@ -132,7 +132,7 @@ describe('checking saved edits in a disposable checkout', () => {
       timer = new AbortController();
     const { file, check } = fixture(controller.signal);
     vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timer.signal);
-    fs.writeFileSync(file, LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(file, powerProof);
     host.verify.mockImplementation((request: MathematicsVerifierBatchRequest) => {
       (cause === 'deadline' ? timer : controller).abort();
       const result = verified(request);

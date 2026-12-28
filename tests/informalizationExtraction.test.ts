@@ -109,7 +109,7 @@ describe('informalization extraction harness', () => {
     const fixture = extraction({ explanationPolicy: INFORMALIZATION_CONCISE_POLICY });
     const outline = await fixture.extract();
     expect(diagnostics.mock.calls.map(call => call[0].files)).toEqual([['Proof.lean'], [QUERY]]);
-    expect(outline.units.at(-1)!.name).toBe('double_add_zero');
+    expect(outline.units.at(-1)!.name).toBe('double_sub_zero');
     expect(outline).not.toHaveProperty('goalStates');
     expect(JSON.parse(fs.readFileSync(path.join(fixture.out, 'outline.json'), 'utf8'))).toEqual(outline);
     report = nonce => ({ ...informalizationReport(nonce), axioms: ['sorryAx'] });
@@ -128,7 +128,7 @@ describe('informalization extraction harness', () => {
   it('compiles the proof before the query exists, then reads the nonce-bound report', async () => {
     const x = extraction(),
       outline = await x.extract();
-    expect(outline.units.map(unit => unit.name)).toEqual(['lib_fact', 'double', 'double_eq', 'double_add_zero']);
+    expect(outline.units.map(unit => unit.name)).toEqual(['lib_fact', 'double', 'double_eq', 'double_sub_zero']);
     expect(diagnostics.mock.calls.map(call => call[0].files)).toEqual([['Proof.lean'], [QUERY], [GOALS0], [GOALS1]]);
     expect(queryBeforeProof).toBe(false);
     const project = path.join(x.out, 'project');
@@ -288,7 +288,7 @@ describe('informalization goals pass', () => {
     arrange();
     const x = extraction(),
       outline = await x.extract();
-    expect(outline.units.map(unit => unit.name)).toEqual(['lib_fact', 'double', 'double_eq', 'double_add_zero']);
+    expect(outline.units.map(unit => unit.name)).toEqual(['lib_fact', 'double', 'double_eq', 'double_sub_zero']);
     expect(outline.units.some(unit => 'goals' in unit)).toBe(false);
     expect(outline.goalStates).toEqual({
       protocol: 'lean-tactic-goals-v1',

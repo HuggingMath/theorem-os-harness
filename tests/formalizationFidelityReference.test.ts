@@ -205,9 +205,9 @@ describe.skipIf(process.env.THEOREMOS_TEST_REFERENCE_LEAN !== '1')(
     });
 
     it.each(['identical', 'namespace-import-layout'] as const)(
-      'admits the complete v2 add-zero claim with %s sources using checked opposite-assumption conversions',
+      'admits the complete v2 pow-zero claim with %s sources using checked opposite-assumption conversions',
       async variant => {
-        const source = 'theorem target (n : Nat) : n + 0 = n := by sorry\n';
+        const source = 'theorem target (n : Nat) : n ^ 0 = 1 := by sorry\n';
         const input: FormalizationReferenceInput =
           variant === 'identical'
             ? {
@@ -216,15 +216,15 @@ describe.skipIf(process.env.THEOREMOS_TEST_REFERENCE_LEAN !== '1')(
               }
             : {
                 candidateSource:
-                  'namespace Candidate\ntheorem add_zero (n : Nat) : n + 0 = n := by sorry\nend Candidate\n',
+                  'namespace Candidate\ntheorem pow_zero (n : Nat) : n ^ 0 = 1 := by sorry\nend Candidate\n',
                 referenceSource:
                   'import Init\r\nnamespace SourceContract\r\n' +
-                  'theorem zero_identity : ∀ (k : Nat), k + 0 = k := by\r\n  sorry\r\n\r\nend SourceContract\r\n',
+                  'theorem power_identity : ∀ (k : Nat), k ^ 0 = 1 := by\r\n  sorry\r\n\r\nend SourceContract\r\n',
                 environment: 'standard',
                 purpose: 'task-fidelity-v2',
-                pairs: [{ candidateTarget: 'Candidate.add_zero', referenceTarget: 'SourceContract.zero_identity' }],
+                pairs: [{ candidateTarget: 'Candidate.pow_zero', referenceTarget: 'SourceContract.power_identity' }],
               };
-        const result = await compare('v2-add-zero-' + variant, input);
+        const result = await compare('v2-pow-zero-' + variant, input);
         expect(result).toMatchObject({
           schema: 'theoremos.formalization-reference.v7',
           method: 'definitional-identity-v1',
@@ -261,13 +261,13 @@ describe.skipIf(process.env.THEOREMOS_TEST_REFERENCE_LEAN !== '1')(
 
     it.each([
       ['different-reflexive-claim', 'theorem target (n : Nat) : Nat.succ n = Nat.succ n := by sorry\n'],
-      ['extra-unused-binder', 'theorem target (n unused : Nat) : n + 0 = n := by sorry\n'],
-      ['extra-hypothesis', 'theorem target (n : Nat) (extra : n = 0) : n + 0 = n := by sorry\n'],
+      ['extra-unused-binder', 'theorem target (n unused : Nat) : n ^ 0 = 1 := by sorry\n'],
+      ['extra-hypothesis', 'theorem target (n : Nat) (extra : n = 0) : n ^ 0 = 1 := by sorry\n'],
     ])(
       'keeps a baseline-provable v2 %s outside definitional identity',
       async (name, reference) => {
         const input: FormalizationReferenceInput = {
-          ...request('theorem target (n : Nat) : n + 0 = n := by sorry\n', reference),
+          ...request('theorem target (n : Nat) : n ^ 0 = 1 := by sorry\n', reference),
           purpose: 'task-fidelity-v2',
         };
         const result = await compare('v2-' + name, input);

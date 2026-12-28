@@ -23,14 +23,18 @@ import {
 } from '../../src/math/formalizationReviewV2';
 
 // Synthetic compiler/session evidence for disposable contract tests only, never real benchmark evidence.
-export const fixtureStatement = 'For every natural number n, prove n + 0 = n.';
-export function candidateFixture(statement = fixtureStatement): FormalizationCandidate {
+export const fixtureStatement = 'For every natural number n, prove n ^ 0 = 1.';
+export function candidateFixture(
+  statement = fixtureStatement,
+  source = 'theorem power_id (n : Nat) : n ^ 0 = 1 := by sorry\n',
+): FormalizationCandidate {
+  const targetNames = formalizationTargets(source).map(target => target.name);
   return {
-    source: 'theorem addition (n : Nat) : n + 0 = n := by sorry\n',
-    coverage: [{ originalText: statement, targetNames: ['addition'], explanation: 'Synthetic test target.' }],
+    source,
+    coverage: [{ originalText: statement, targetNames, explanation: 'Synthetic test target.' }],
     assumptions: [],
     assumptionsExplanation: 'Natural-number domain.',
-    definitionsExplanation: 'Standard addition.',
+    definitionsExplanation: 'Standard natural-number operations.',
   };
 }
 
@@ -245,14 +249,14 @@ export function syntheticElaboration(
     targets: targets.map(item => ({
       ...item,
       context: {
-        type: 'forall (n : Nat), n + 0 = n',
+        type: 'forall (n : Nat), n ^ 0 = 1',
         constants: [],
         omitted: [],
         ...(options.detailedContext || options.semanticContext || options.structureContext
           ? {
               bindings: {
                 binders: [{ id: 'b0', name: 'n', type: 'Nat', kind: 'explicit' as const, dependencies: [] }],
-                conclusion: 'n + 0 = n',
+                conclusion: 'n ^ 0 = 1',
                 conclusionDependencies: ['b0'],
               },
             }

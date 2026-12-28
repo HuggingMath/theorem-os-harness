@@ -51,7 +51,7 @@ describe('campaign library native continuation', () => {
       const logs = vi.spyOn(console, 'log').mockImplementation(() => {});
       const taskDirectory = path.join(root, 'tasks/Native');
       fs.mkdirSync(taskDirectory, { recursive: true, mode: 0o700 });
-      const source = 'namespace Original\ntheorem goal (n : Nat) : n + 0 = n := by sorry\nend Original\n';
+      const source = 'namespace Original\ntheorem goal (n : Nat) : n ^ 0 = 1 := by sorry\nend Original\n';
       const receipt = bootstrapLeanTask(path.join(taskDirectory, 'workspace'), {
         source,
         task: 'Prove the unchanged target.',
@@ -59,7 +59,7 @@ describe('campaign library native continuation', () => {
       const release = path.join(root, 'release');
       fs.mkdirSync(release);
       const file = 'Submission/Library/Campaign/Identity.lean',
-        moduleSource = 'namespace Campaign\ntheorem identity (n : Nat) : n + 0 = n := Nat.add_zero n\nend Campaign\n';
+        moduleSource = 'namespace Campaign\ntheorem identity (n : Nat) : n ^ 0 = 1 := Nat.pow_zero n\nend Campaign\n';
       writeMathJsonDurable(path.join(release, 'library.json'), {
         schema: 'theorem-os.library-release.v1',
         repository: 'native-fixture',

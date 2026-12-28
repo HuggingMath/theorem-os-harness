@@ -372,14 +372,6 @@ export function getWebEnvironments(): WebEnvironmentOption[] {
 export const webTemplates: WebTemplate[] = [
   ...researchExamples.map(({ id, name, environment, source, task }) => ({ id, name, environment, source, task })),
   {
-    id: 'addition',
-    name: '自然数加法',
-    environment: webTaskEnvironment,
-    source:
-      'namespace Tutorial\n\ntheorem add_zero (n : Nat) : n + 0 = n := by sorry\n\ntheorem zero_add (n : Nat) : 0 + n = n := by sorry\n\nend Tutorial\n',
-    task: '证明两个自然数加法定理，保持原题声明不变。根据 Lean 反馈修复候选，并验收完整原题。',
-  },
-  {
     id: 'logic',
     name: '命题逻辑',
     environment: webTaskEnvironment,

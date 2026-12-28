@@ -133,14 +133,14 @@ describe('a hit carries a stable rule id and the fragment a re-planning message 
 
 describe('the plan text is the conclusions, joined the way the prototype measured them', () => {
   it('normalizes whitespace and joins conclusions in order', () => {
-    expect(formalizationClaimText(planOf('For every  natural\n n, n + 0 = n.', 'And 0 + n = n.'))).toBe(
-      'For every natural n, n + 0 = n. | And 0 + n = n.',
+    expect(formalizationClaimText(planOf('For every  natural\n n, n ^ 0 = 1.', 'And 1 ^ n = 1.'))).toBe(
+      'For every natural n, n ^ 0 = 1. | And 1 ^ n = 1.',
     );
   });
 
   it('lints what the planner wrote, not the source statement', () => {
     // An accepted plan produces no rejection, so the loop proceeds to generation.
-    expect(claimShapeRejection(planOf('For every natural n, n + 0 = n.'))).toBeUndefined();
+    expect(claimShapeRejection(planOf('For every natural n, n ^ 0 = 1.'))).toBeUndefined();
   });
 
   it('names each rule, quotes its fragment and says the mathematics is not judged', () => {

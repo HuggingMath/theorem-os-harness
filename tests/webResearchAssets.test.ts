@@ -64,7 +64,7 @@ const pack = (suffix = 'zero'): LibraryPack => ({
   modules: [
     {
       file: 'Submission/Library/Shared.lean',
-      source: `namespace Shared\ntheorem ${suffix} (n : Nat) : n + 0 = n := by simp\nend Shared\n`,
+      source: `namespace Shared\ntheorem ${suffix} (n : Nat) : n ^ 0 = 1 := by simp\nend Shared\n`,
       origin: {
         kind: 'run',
         runId: 'canonical-run-A',
@@ -81,7 +81,7 @@ const mathOptions = (extra: Partial<ResearchAssetOptions> = {}): ResearchAssetOp
       environment: 'standard',
       environmentDigest: getLeanTaskEnvironment('standard').dependencyDigest,
       pack: pack(selected.kind === 'run' && selected.runId === 'run-B' ? 'other' : 'zero'),
-      declarations: [{ name: 'Shared.zero', type: '(n : Nat) : n + 0 = n', file: 'Submission/Library/Shared.lean' }],
+      declarations: [{ name: 'Shared.zero', type: '(n : Nat) : n ^ 0 = 1', file: 'Submission/Library/Shared.lean' }],
     };
   },
   async validateMathematics() {
@@ -93,7 +93,7 @@ const createMath = (assets: WebResearchAssets, requestId = 'math-one', selected:
   assets.create('owner-A', {
     requestId,
     type: 'mathematics',
-    name: 'Natural addition',
+    name: 'Natural power',
     content: { source: selected },
   });
 const status = (call: () => unknown, code: number) => {

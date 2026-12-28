@@ -53,10 +53,10 @@ function evidenceFixture(
     snapshotDigest = elaborated.snapshotDigest;
   const translation = {
     snapshotDigest,
-    mathematics: 'For every natural n, n + 0 = n.',
+    mathematics: 'For every natural n, n ^ 0 = 1.',
     assumptions: [],
     definitions: [],
-    targets: [{ name: 'addition', mathematics: 'For every natural n, n + 0 = n.' }],
+    targets: [{ name: 'power_id', mathematics: 'For every natural n, n ^ 0 = 1.' }],
   };
   const translationDigest = formalizationDigest(translation);
   const review = {
@@ -80,8 +80,8 @@ function evidenceFixture(
       {
         id: 'identity',
         spanIds: ['source'],
-        mathematics: 'For every natural n, n + 0 = n.',
-        targetNames: ['addition'],
+        mathematics: 'For every natural n, n ^ 0 = 1.',
+        targetNames: ['power_id'],
         assumptionIds: [],
       },
     ],
@@ -232,12 +232,12 @@ describe('formalization unlimited execution contract', () => {
 
   it('treats an optional reference time limit as the same nonnegative safe-integer contract', () => {
     const workflow = defaultFormalizationWorkflow(author),
-      source = 'theorem gold (n : Nat) : n + 0 = n := by sorry\n';
+      source = 'theorem gold (n : Nat) : n ^ 0 = 1 := by sorry\n';
     const reference = {
       source,
       sourceSha256: mathDigest(source),
       provenance: 'Synthetic reference only.',
-      pairs: [{ candidateTarget: 'addition', referenceTarget: 'gold' }],
+      pairs: [{ candidateTarget: 'power_id', referenceTarget: 'gold' }],
       maxSeconds: 0,
     };
     for (const maxSeconds of [0, 60, 3601, Number.MAX_SAFE_INTEGER])

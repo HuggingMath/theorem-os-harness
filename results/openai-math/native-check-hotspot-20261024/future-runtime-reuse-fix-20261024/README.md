@@ -38,7 +38,7 @@ headless build 成功生成 3 个 bundle，200 个源码输入已绑定到 manif
 
 Manifest：[build-state/builds/74fd563c-1e68-4d0d-83d0-14ebbd9f79f8/manifest.json](build-state/builds/74fd563c-1e68-4d0d-83d0-14ebbd9f79f8/manifest.json)。
 
-Solver bundle：[runtime/out/main/math-solver.js](runtime/out/main/math-solver.js)，SHA256 `0b464edfbcf9765e208cf667f1445a8bee1a6a2366f5eb914328c35b92cb72c2`。
+原构建的 solver SHA256 为 `0b464edfbcf9765e208cf667f1445a8bee1a6a2366f5eb914328c35b92cb72c2`。
 
 后续重新构建入口（从本目录执行）：
 
