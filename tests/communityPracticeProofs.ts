@@ -312,4 +312,108 @@ ring`,
   P089: `intro a b c ha hb hc
 simpa using imo2001_q2 ha hb hc`,
   P090: 'exact @imo2005_q3',
+  // P091–P120 use the pinned Compfiles.<contest><year>P<number> and Archive.Wiedijk100Theorems
+  // modules listed in competitionPractice.ts. Only the verification driver imports those modules.
+  P091: 'exact @Usa2014P3.usa2014_p3',
+  P092: 'exact @Usa2001P4.usa2001_p4',
+  P093: 'exact @Imo1989P3.imo1989_p3',
+  P094: `intro T D
+exact Imo1991P1.imo1991_p1 T D`,
+  P095: `intro o T p
+let _ : Fact (Module.finrank ℝ Plane = 2) := ⟨by simp [Plane]⟩
+exact Imo1986P2.imo1986_p2 o T p`,
+  P096: `intro g
+exact Imo1973P1.imo1973_p1 g`,
+  P097: `intro A B C H A₁ A₂ B₁ B₂ C₁ C₂ hABC
+let _ : Fact (Module.finrank ℝ Plane = 2) := ⟨by simp [Plane]⟩
+exact Imo2008P1.imo2008_p1 (H := H) (A₁ := A₁) (A₂ := A₂) (B₁ := B₁) (B₂ := B₂)
+  (C₁ := C₁) (C₂ := C₂) hABC`,
+  P098: 'exact @Imo2009P2.imo2009_p2',
+  P099: 'exact @Usa1972P3.usa1972_p3',
+  P100: 'exact @Usa1979P3.usa1979_p3',
+  P101: `constructor
+· let p (n : ℕ) : ℝ := if n = 0 then 1/3 else if n = 1 then 1/2 else if n = 3 then 1/6 else 0
+  have finite (f : ℕ → ℝ) : HasSum (fun n ↦ f n * p n) (f 0 / 3 + f 1 / 2 + f 3 / 6) := by
+    have h : HasSum (fun n ↦ f n * p n) (∑ n ∈ ({0, 1, 3} : Finset ℕ), f n * p n) := by
+      apply hasSum_sum_of_ne_finset_zero
+      intro n hn
+      simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hn
+      simp [p, hn.1, hn.2.1, hn.2.2]
+    convert h using 1
+    norm_num [p]
+    ring
+  refine ⟨p, by simp [p], fun n ↦ ?_, ?_, ?_, ?_, ?_⟩
+  · unfold p
+    split_ifs <;> norm_num
+  · convert finite (fun _ ↦ 1) using 1 <;> norm_num
+  · convert finite (fun n ↦ n) using 1
+    norm_num
+  · convert finite (fun n ↦ (n : ℝ)^2) using 1
+    norm_num
+  · convert finite (fun n ↦ (n : ℝ)^3) using 1
+    norm_num
+· rintro _ ⟨p, rfl, hp, h₀, h₁, h₂, h₃⟩
+  have h := ((((h₀.mul_left 6).sub (h₁.mul_left 11)).add (h₂.mul_left 6)).sub h₃).div_const 6
+  have bound := hasSum_le (fun n ↦ ?_) h (hasSum_ite_eq 0 (p 0))
+  · norm_num at bound
+    exact bound
+  · split
+    · subst n
+      norm_num
+    · rename_i hn0
+      by_cases hn : n ≤ 2
+      · obtain h1 | h2 : n = 1 ∨ n = 2 := by omega
+        · rw [h1]
+          norm_num
+          linarith
+        · rw [h2]
+          norm_num
+          linarith
+      have hn' : 3 ≤ (n : ℝ) := by exact_mod_cast (show 3 ≤ n by omega)
+      have hpos : 0 ≤ ((n : ℝ) - 1) * (n - 2) * (n - 3) * p n :=
+        mul_nonneg (mul_nonneg (mul_nonneg (by linarith) (by linarith)) (by linarith)) (hp n)
+      linarith`,
+  P102: `intro p hp
+convert Usa1983P1.usa1983_p1 p hp using 2 <;> rfl`,
+  // Archive.Wiedijk100Theorems.BallotProblem
+  P103: 'exact @Ballot.ballot_problem',
+  // Archive.Wiedijk100Theorems.BuffonsNeedle
+  P104: 'exact @BuffonsNeedle.buffon_long',
+  P105: `let F (x : ℝ) := x^7 / 7 - 2 * x^6 / 3 + x^5 - 4 * x^3 / 3 + 4 * x - 4 * Real.arctan x
+let f (x : ℝ) := x^4 * (1 - x)^4 / (1 + x^2)
+have deriv (x : ℝ) : HasDerivAt F (f x) x := by
+  have h := hasDerivAt_id' x
+  have h₁ := ((h.pow 7).div_const 7).sub (((h.pow 6).const_mul 2).div_const 3)
+  have h₂ := (h₁.add (h.pow 5)).sub (((h.pow 3).const_mul 4).div_const 3)
+  convert (h₂.add (h.const_mul 4)).sub ((Real.hasDerivAt_arctan x).const_mul 4) using 1
+  unfold f
+  have hpos : 0 < 1 + x^2 := by positivity
+  field_simp
+  ring
+have cont : Continuous f := by
+  unfold f
+  fun_prop (disch := intro x; positivity)
+rw [intervalIntegral.integral_eq_sub_of_hasDerivAt (fun x _ ↦ deriv x) (cont.intervalIntegrable _ _)]
+norm_num [F, Real.arctan_one]
+ring`,
+  P106: 'exact @Imo1985P6.imo1985_p6',
+  // Archive.Wiedijk100Theorems.SumOfPrimeReciprocalsDiverges
+  P107: 'exact @Theorems100.Real.tendsto_sum_one_div_prime_atTop',
+  P108: 'exact @Imo1997P1.imo1997_p1',
+  P109: 'exact @Imo1988P4.imo1988_p4',
+  P110: 'exact @Usa1989P2.usa1989_p2',
+  P111: 'exact @Usa1985P4.usa1985_p4',
+  P112: 'exact @Usa1995P5.usa1995_p5',
+  P113: 'exact @Usa2008P6.usa2008_p6',
+  // Archive.Wiedijk100Theorems.FriendshipGraphs
+  P114: `intro V _ _ G h
+exact Theorems100.friendship_theorem (G := G) h`,
+  // Archive.Wiedijk100Theorems.AscendingDescendingSequences
+  P115: `intro n r s f hn hf
+exact Theorems100.erdos_szekeres (by simpa using hn) hf`,
+  P116: 'exact @Imo1997P4.imo1997_p4',
+  P117: 'exact @Imo2021P6.imo2021_p6',
+  P118: 'exact @Usa2000P6.usa2000_p6',
+  P119: 'exact @Usa2002P3.usa2002_p3',
+  P120: 'exact @Usa2025P2.usa2025_p2',
 };

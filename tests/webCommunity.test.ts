@@ -2459,6 +2459,11 @@ describe('community service', () => {
       ['sequences', 3],
       ['functions', 6],
       ['inequalities', 5],
+      ['geometry', 8],
+      ['probability', 6],
+      ['analysis', 5],
+      ['graphs', 5],
+      ['structures', 6],
     ]);
     expect(training?.tracks.flatMap(track => track.taskIds).sort()).toEqual(problems.map(problem => problem.id));
     for (const track of training!.tracks) {
@@ -2636,8 +2641,8 @@ describe('community service', () => {
     const { plan, insights } = service.practice(alice);
     expect(plan?.target).toBe(2000);
     expect(insights?.levels.slice(-2)).toEqual([
-      { difficulty: 1800, total: 14, attempted: 1, solved: 1 },
-      { difficulty: 2000, total: 28, attempted: 1, solved: 1 },
+      { difficulty: 1800, total: 20, attempted: 1, solved: 1 },
+      { difficulty: 2000, total: 52, attempted: 1, solved: 1 },
     ]);
     await send('P060', 'simp');
     const settings = { date: plan!.date, daily: 1 };
@@ -2692,6 +2697,7 @@ describe('community service', () => {
       service
         .practice()
         .problems.filter(task => task.difficulty === 1800)
+        .slice(0, result.days.length * result.daily)
         .map(task => task.id),
     );
     expect(JSON.stringify(result)).not.toMatch(/owner|digest|source|[abc]{64}/u);
@@ -2800,8 +2806,8 @@ describe('community service', () => {
       { date: '2026-12-15', added: 2, solved: 3 },
     ]);
     expect(insights().levels).toEqual([
-      { difficulty: 1800, total: 14, attempted: 3, solved: 3 },
-      { difficulty: 2000, total: 28, attempted: 0, solved: 0 },
+      { difficulty: 1800, total: 20, attempted: 3, solved: 3 },
+      { difficulty: 2000, total: 52, attempted: 0, solved: 0 },
     ]);
     expect(insights().tracks[0]).toMatchObject({ id: 'algebra', total: 4, attempted: 2, solved: 2, peak: 1800 });
     now += 29 * 86_400_000;
@@ -3582,7 +3588,7 @@ describe('community service', () => {
     const { id } = draft;
     const publishInput = { revision: 1, acknowledged: true };
     expect(community.drafts(bob).drafts).toEqual([]);
-    expect(community.practice(alice).problems).toHaveLength(42);
+    expect(community.practice(alice).problems).toHaveLength(72);
     expect(() => community.checkDraft(bob, id, { revision: 1 })).toThrow();
     expect(() => community.publishDraft(alice, id, publishInput)).toThrow(/校验/u);
     community.checkDraft(alice, id, { revision: 1 });
@@ -3705,13 +3711,15 @@ describe('community service', () => {
       'P058',
       'P059',
       'P060',
-      ...Array.from({ length: 30 }, (_, index) => 'P0' + (61 + index)),
+      ...Array.from({ length: 60 }, (_, index) => 'P' + String(61 + index).padStart(3, '0')),
     ]);
     const competition = lessons.slice(12);
     expect(competition.every(lesson => lesson.environment === 'mathlib')).toBe(true);
-    expect(new Set(competition.map(lesson => lesson.source)).size).toBe(30);
-    expect(competition.filter(lesson => lesson.source?.startsWith('IMO '))).toHaveLength(24);
-    expect(competition.filter(lesson => lesson.source?.startsWith('Putnam '))).toHaveLength(6);
+    expect(new Set(competition.map(lesson => lesson.source)).size).toBe(60);
+    expect(competition.filter(lesson => lesson.source?.startsWith('IMO '))).toHaveLength(35);
+    expect(competition.filter(lesson => lesson.source?.startsWith('Putnam '))).toHaveLength(8);
+    expect(competition.filter(lesson => lesson.source?.startsWith('USAMO '))).toHaveLength(12);
+    expect(competition.filter(lesson => lesson.source?.startsWith('Mathlib · '))).toHaveLength(5);
     for (const lesson of lessons) {
       for (const field of [lesson.title, lesson.description, lesson.hint, lesson.topic]) {
         expect(field.zh.trim()).not.toBe('');
