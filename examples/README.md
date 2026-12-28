@@ -17,6 +17,6 @@
 | Material | What to inspect or reproduce |
 | --- | --- |
 | [Dimitrov's lower bound](dimitrov/README.md) | Match a published proof kit against the upstream statement and this repository's archived submission, then check it locally with Lean. No solver or API key is needed. |
-| [Research components](components/README.md) | Follow a preset M1 session from its first candidate to the independent Lean check. |
+| [Custom solver replay](components/README.md) | Follow a preset solver session from its first candidate to independent Lean verification. |
 | [Reusing a reciprocal inequality](knowledge-reuse/reciprocal/README.md) | View recorded Lean checks for a successful application, a missing assumption and a counterexample. Rechecking needs Docker and the pinned local worker image. The browser replays the records; this example does not run whole-problem acceptance. |
 | [Finite Boolean constraints](finite/old-b1-nine-constraints.json) | Use the CLI's [finite checker](../docs/solver-modules.md) to enumerate assignments for this exact input. Its count applies only to the encoded constraints, not the original geometry problem. |

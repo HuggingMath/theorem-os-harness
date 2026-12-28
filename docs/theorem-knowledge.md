@@ -184,7 +184,7 @@ For each publication, the host can check up to four new applications in a dispos
 
 ## Context hints and their limits
 
-The [Skill context](../src/solver/skillResearchContext.ts) supplies the team with tool instructions. When a workflow uses the [M4 context builder](../src/solver/modules/context.ts), its retrieval observations also describe automatically selected hints.
+The [Skill context](../src/solver/skillResearchContext.ts) supplies the team with tool instructions. When a workflow uses the [programmatic context builder](../src/solver/modules/context.ts), its retrieval observations also describe automatically selected hints.
 
 - Each query uses the complete goal, frozen source header, closed lemma type or research objective. A residual goal includes its local hypotheses. The host checks the exact source, project configuration, tool identities and complete diagnostics before using it. Ambiguous, stale or interrupted diagnostics fall back to the original query.
 - Up to eight searches share one index. Each target can contribute up to three theorem candidates and two findings within a 4 KiB section. Oversized queries are recorded as skipped. `searchCandidateIds` records hits before display limits, `candidateIds` records the rendered set, and the context manifest identifies omitted sections.
