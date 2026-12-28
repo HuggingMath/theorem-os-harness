@@ -1,3 +1,4 @@
+import { fifthTactic } from '../../tests/helpers/residueFixture';
 import type { WebSampleFile } from '../../apps/web/sample';
 import type { WorkerMessage } from '../../apps/web/shared';
 
@@ -12,17 +13,17 @@ export function withFailedAttempt(base: WebSampleFile): WebSampleFile {
     ...passingSource,
     commit,
     sourceDigest: 'f'.repeat(64),
-    source: passingSource.source.replace('by exact Nat.one_pow n', 'by rfl'),
+    source: passingSource.source.replace(`by ${fifthTactic}`, 'by rfl'),
   };
   const stdout =
-    'Submission.lean:4:44: error: The rfl tactic failed. Possible reasons:\n- The goal is not a reflexive relation (neither `=` nor a relation with a @[refl] lemma).\n- The arguments of the relation are not equal.\nTry using the reflexivity lemma for your relation explicitly, e.g. `exact Eq.refl _` or\n`exact HEq.rfl` etc.\nn : Nat\n⊢ 1 ^ n = 1';
+    'Submission.lean:4:44: error: The rfl tactic failed. Possible reasons:\n- The goal is not a reflexive relation (neither `=` nor a relation with a @[refl] lemma).\n- The arguments of the relation are not equal.\nTry using the reflexivity lemma for your relation explicitly, e.g. `exact Eq.refl _` or\n`exact HEq.rfl` etc.\nn : Nat\n⊢ n ^ 5 % 30 = n % 30';
   const check = {
     ...passing,
     id: 'lean-failed-attempt',
     commit,
     sourceDigest: source.sourceDigest,
     record: {
-      theoremName: 'Tutorial.one_pow',
+      theoremName: 'Tutorial.fifth_mod_thirty',
       passed: false,
       status: 'failed',
       stdoutPreview: stdout,

@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,12 +60,12 @@ async function publish(
   return settled.release!;
 }
 const source = { kind: 'run' as const, runId: 'run-A', commit: 'a'.repeat(40) };
-const pack = (suffix = 'zero'): LibraryPack => ({
+const pack = (suffix = 'cube_mod_six'): LibraryPack => ({
   schema: LIBRARY_PACK_SCHEMA,
   modules: [
     {
       file: 'Submission/Library/Shared.lean',
-      source: `namespace Shared\ntheorem ${suffix} (n : Nat) : n ^ 0 = 1 := by simp\nend Shared\n`,
+      source: `namespace Shared\ntheorem ${suffix} (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\nend Shared\n`,
       origin: {
         kind: 'run',
         runId: 'canonical-run-A',
@@ -80,8 +81,10 @@ const mathOptions = (extra: Partial<ResearchAssetOptions> = {}): ResearchAssetOp
     return {
       environment: 'standard',
       environmentDigest: getLeanTaskEnvironment('standard').dependencyDigest,
-      pack: pack(selected.kind === 'run' && selected.runId === 'run-B' ? 'other' : 'zero'),
-      declarations: [{ name: 'Shared.zero', type: '(n : Nat) : n ^ 0 = 1', file: 'Submission/Library/Shared.lean' }],
+      pack: pack(selected.kind === 'run' && selected.runId === 'run-B' ? 'other' : 'cube_mod_six'),
+      declarations: [
+        { name: 'Shared.cube_mod_six', type: '(n : Nat) : n ^ 3 % 6 = n % 6', file: 'Submission/Library/Shared.lean' },
+      ],
     };
   },
   async validateMathematics() {
@@ -93,7 +96,7 @@ const createMath = (assets: WebResearchAssets, requestId = 'math-one', selected:
   assets.create('owner-A', {
     requestId,
     type: 'mathematics',
-    name: 'Natural power',
+    name: 'Natural congruence',
     content: { source: selected },
   });
 const status = (call: () => unknown, code: number) => {
@@ -392,12 +395,12 @@ describe('shared research assets', () => {
     expect(released.mathematics?.receiptRefs).toEqual(['host-check-001']);
     const frozen = assets.freeze('owner-B', { libraries: [ref, ref] }, 'standard');
     expect(frozen.libraries).toHaveLength(1);
-    expect(frozen.libraryPack?.modules[0].source).toContain('theorem zero');
+    expect(frozen.libraryPack?.modules[0].source).toContain('theorem cube_mod_six');
     status(() => assets.freeze('owner-B', { libraries: [ref] }, 'mathlib'), 409);
     const second = createMath(assets, 'math-two', { ...source, runId: 'run-B' }),
       other = await publish(assets, second);
     status(() => assets.freeze('owner-B', { libraries: [ref, other] }, 'standard'), 409);
-    expect(assets.list('public', { query: 'Shared.zero', type: 'mathematics' })).toHaveLength(2);
+    expect(assets.list('public', { query: 'Shared.cube_mod_six', type: 'mathematics' })).toHaveLength(2);
   });
 
   it('rechecks mathematical forks from their copied package rather than granting access to the original account', async () => {

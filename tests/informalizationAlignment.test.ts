@@ -177,12 +177,15 @@ describe('step goals for a quoted block head', () => {
     expect(sectionStepGoals(gauss(true), GAUSS_STEPS, { blockHeads: true })).toEqual(
       sectionStepGoals(gauss(), GAUSS_STEPS, { blockHeads: false }),
     );
-    const value = unit(['theorem v (a : Nat) : a - 0 = a := by', '  conv_lhs =>', '    rw [Nat.sub_zero]'].join('\n'), [
-      ['conv_lhs =>\n    rw [Nat.sub_zero]', ['a : Nat\n⊢ a - 0 = a'], []],
-      ['rw [Nat.sub_zero]', ['a : Nat\n| a - 0'], ['a : Nat\n| a']],
-    ]);
+    const value = unit(
+      ['theorem v (a : Nat) : a % 6 + 6 * (a / 6) = a := by', '  conv_lhs =>', '    rw [Nat.mod_add_div]'].join('\n'),
+      [
+        ['conv_lhs =>\n    rw [Nat.mod_add_div]', ['a : Nat\n⊢ a % 6 + 6 * (a / 6) = a'], []],
+        ['rw [Nat.mod_add_div]', ['a : Nat\n| a % 6 + 6 * (a / 6)'], ['a : Nat\n| a']],
+      ],
+    );
     const [current, v1] = both(value, [['conv_lhs =>']]);
     expect(current).toEqual(v1);
-    expect(current).toEqual([goals(['a : Nat\n⊢ a - 0 = a'], [], 2, 3)]);
+    expect(current).toEqual([goals(['a : Nat\n⊢ a % 6 + 6 * (a / 6) = a'], [], 2, 3)]);
   });
 });

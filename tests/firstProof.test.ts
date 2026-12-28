@@ -39,8 +39,8 @@ function temporaryDirectory() {
 const fixtureSource = [
   'namespace FirstProofAdapterFixture',
   'def marker : Nat := 0',
-  'theorem left (n : Nat) : n ^ 0 = 1 := by sorry',
-  'lemma right (n : Nat) : 1 ^ n = 1 := by sorry',
+  'theorem left (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry',
+  'lemma right (n : Nat) : n ^ 5 % 30 = n % 30 := by sorry',
   'end FirstProofAdapterFixture',
   '',
 ].join('\n');
@@ -382,11 +382,11 @@ describe('First Proof Lean seed admission', () => {
     ['#eval IO.println "not executed"\n' + fixtureSource, 'unsupported_declaration'],
     ['set_option debug.skipKernelTC true\n' + fixtureSource, 'unsupported_declaration'],
     ['opaque hidden : Nat\n' + fixtureSource, 'unsupported_declaration'],
-    [fixtureSource.replace('n ^ 0 = 1', 'Lean.sorryAx'), 'unsupported_declaration'],
+    [fixtureSource.replace('n ^ 3 % 6 = n % 6', 'Lean.sorryAx'), 'unsupported_declaration'],
     ['def answer : Nat := by sorry\n' + fixtureSource, 'placeholder_outside_proof'],
     ['def answer : Nat := _\n' + fixtureSource, 'placeholder_outside_proof'],
     [fixtureSource.replace('(n : Nat)', '(n : _)'), 'placeholder_outside_proof'],
-    [fixtureSource.replace('n ^ 0 = 1', 'n = (by sorry : Nat)'), 'placeholder_outside_proof'],
+    [fixtureSource.replace('n ^ 3 % 6 = n % 6', 'n = (by sorry : Nat)'), 'placeholder_outside_proof'],
     [fixtureSource.replace(':= by sorry', ':= sorry'), 'placeholder_outside_proof'],
     ['def marker : Nat := 0\n', 'targets_missing'],
   ])('rejects invalid statement/definition inputs without kernel or model calls: %s', (source, reason) => {

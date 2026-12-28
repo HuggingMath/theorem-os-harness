@@ -149,7 +149,7 @@ for line in sys.stdin:
                 assert error.errno == 30, error
             send(id="plan-tool", method="item/tool/call", params=dict(threadId=thread, turnId=turn, tool="theoremos_team", callId="plan",
                 arguments=dict(operation="publish_plan", goals=[dict(theoremName="Tutorial." + name, objective="Prove " + name)
-                    for name in ("pow_zero", "one_pow")], investigations=["Check Nat induction lemmas."])))
+                    for name in ("cube_mod_six", "fifth_mod_thirty")], investigations=["Check Nat induction lemmas."])))
             continue
         assert not frame.get("error"), frame
         spawned_child = frame["result"]["result"]["agent"]["threadId"]
@@ -180,10 +180,10 @@ for line in sys.stdin:
         if handoff:
             project = json.loads((worktree / ".scratch/worker-project.json").read_text())["projectRelative"]
             source = worktree / project / "Submission.lean"
-            helper = "theorem helper (n : Nat) : 1 ^ n = 1 := by exact Nat.one_pow n\n\n"
-            source.write_text(source.read_text().replace("theorem pow_zero", helper + "theorem pow_zero"))
-            expected_type = "∀ n : Nat, 1 ^ n = 1" if handoff == "valid" else "∀ n : Nat, n ^ 0 = 1"
-            team_tool("submit", summary="A helper for exponentiation.", declarations=[
+            helper = "theorem helper (n : Nat) : n ^ 5 % 30 = n % 30 := by rw [Nat.pow_mod]; exact (show ∀ r : Fin 30, r.val ^ 5 % 30 = r.val by decide) ⟨n % 30, Nat.mod_lt _ (by decide)⟩\n\n"
+            source.write_text(source.read_text().replace("theorem cube_mod_six", helper + "theorem cube_mod_six"))
+            expected_type = "∀ n : Nat, n ^ 5 % 30 = n % 30" if handoff == "valid" else "∀ n : Nat, n ^ 3 % 6 = n % 6"
+            team_tool("submit", summary="A helper for checking residues.", declarations=[
                 dict(file="Submission.lean", name="Tutorial.helper", type=expected_type)
             ])
             continue

@@ -40,7 +40,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 const author = { model: 'preset-author', effort: 'none', profile: '/preset-author', executable: '/no-model' };
-const negativeSource = 'theorem power_id (n : Nat) : n + 1 = n + 1 := by sorry\n';
+const negativeSource = 'theorem cube_mod_six (n : Nat) : n ^ 5 % 30 = n % 30 := by sorry\n';
 function fixture(policy = true, parallel = true, maxRounds = 1) {
   const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fidelity-workflow-')));
   roots.push(parent);
@@ -49,7 +49,7 @@ function fixture(policy = true, parallel = true, maxRounds = 1) {
   const workflow = defaultFormalizationWorkflow(author);
   if (parallel) workflow.reviewScheduling = 'parallel';
   const request = prepareFormalization(directory, {
-    problemId: 'synthetic_power_id',
+    problemId: 'synthetic_cube_mod_six',
     statement: fixtureStatement,
     environment: 'standard',
     execution: 'replay',
@@ -76,10 +76,10 @@ function plan(statement: string): FormalizationPlan {
     unresolved: [],
     conclusions: [
       {
-        id: 'power-identity',
+        id: 'cube-congruence',
         spanIds: ['source'],
-        mathematics: 'For every natural n, n ^ 0 = 1.',
-        targetNames: ['power_id'],
+        mathematics: 'For every natural n, n ^ 3 % 6 = n % 6.',
+        targetNames: ['cube_mod_six'],
         assumptionIds: [],
       },
     ],
@@ -92,7 +92,7 @@ function fidelity(input: StructuredReviewInput, source = input.observation.snaps
       targetName: target.name,
       originalFragment: input.original,
       sourceClaim: input.original,
-      candidateClaim: 'For every natural n, n ^ 0 = 1.',
+      candidateClaim: 'For every natural n, n ^ 3 % 6 = n % 6.',
       hypothesisScope: 'Only the natural-number domain is assumed.',
       quantifierOrder: 'The natural number is universally quantified.',
       binderIds: target.context.bindings!.binders.map(binder => binder.id),
@@ -156,12 +156,12 @@ function preset(
         else if (role === 'backtranslate')
           output = {
             snapshotDigest: input.snapshotDigest,
-            mathematics: 'The natural power identity.',
+            mathematics: 'The cube congruence modulo six.',
             assumptions: [],
             definitions: [],
             targets: input.targets.map((target: { name: string }) => ({
               name: target.name,
-              mathematics: 'For every n, n ^ 0 = 1.',
+              mathematics: 'For every n, n ^ 3 % 6 = n % 6.',
             })),
           };
         else {
@@ -351,7 +351,7 @@ describe('frozen fidelity policy and parallel formalization workflow', () => {
       mathematics: fixtureStatement,
       assumptions: [],
       definitions: [],
-      targets: [{ name: 'power_id', mathematics: fixtureStatement }],
+      targets: [{ name: 'cube_mod_six', mathematics: fixtureStatement }],
     };
     const legacy = formalizationReviewInput(f.request, candidate, snapshot, translation);
     const oldInputText = canonicalMathJson(legacy),

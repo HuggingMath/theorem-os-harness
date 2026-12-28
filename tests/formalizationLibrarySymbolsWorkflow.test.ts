@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -57,12 +58,12 @@ async function fixture(protocol: 'symbols' | 'resolved' | 'legacy' | 'absent' = 
     source,
     'namespace Fixture\n' +
       `def ${marker} (n : Nat) : Nat := n\n` +
-      'theorem power_id_lookup (n : Nat) : n ^ 0 = 1 := by rfl\nend Fixture\n',
+      `theorem cube_mod_six_lookup (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\nend Fixture\n`,
   );
   const corpusFile = path.join(base, 'corpus.json');
   fs.writeFileSync(corpusFile, canonicalMathJson(await createMathRetrievalCorpus(workspace, ['mathlib'])));
   const request = prepareFormalization(directory, {
-    problemId: 'synthetic_power_id',
+    problemId: 'synthetic_cube_mod_six',
     statement: fixtureStatement,
     environment: 'mathlib',
     execution: 'replay',
@@ -123,10 +124,10 @@ function plan(statement: string): FormalizationPlan {
     unresolved: [],
     conclusions: [
       {
-        id: 'power-identity',
+        id: 'cube-congruence',
         spanIds: ['source'],
-        mathematics: 'For every natural n, n ^ 0 = 1.',
-        targetNames: ['power_id'],
+        mathematics: 'For every natural n, n ^ 3 % 6 = n % 6.',
+        targetNames: ['cube_mod_six'],
         assumptionIds: [],
       },
     ],
@@ -155,12 +156,12 @@ function preset(afterOutput?: (role: string, input: any) => void, makePlan = pla
             : role === 'backtranslate'
               ? {
                   snapshotDigest: input.snapshotDigest,
-                  mathematics: 'The natural power identity.',
+                  mathematics: 'The cube congruence modulo six.',
                   assumptions: [],
                   definitions: [],
                   targets: input.targets.map((target: { name: string }) => ({
                     name: target.name,
-                    mathematics: 'For every natural n, n ^ 0 = 1.',
+                    mathematics: 'For every natural n, n ^ 3 % 6 = n % 6.',
                   })),
                 }
               : semanticReviewFixture(input);

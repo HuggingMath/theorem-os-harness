@@ -9,8 +9,8 @@ const source = [
   'import Mathlib',
   'namespace FormalizationFixture',
   'def marker : Nat := 0',
-  'theorem right (n : Nat) : n ^ 0 = 1 := by sorry',
-  'lemma left (n : Nat) : 1 ^ n = 1 := by sorry',
+  'theorem right (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry',
+  'lemma left (n : Nat) : n ^ 5 % 30 = n % 30 := by sorry',
   'end FormalizationFixture',
   '',
 ].join('\n');
@@ -99,8 +99,8 @@ describe('formalization source admission', () => {
     ['def unknown : Nat := _\n' + source],
     ['def unknown : Nat := ?missing\n' + source],
     [source.replace('(n : Nat)', '(n : _)')],
-    [source.replace('n ^ 0 = 1', 'n = (by sorry : Nat)')],
-    [source.replace('n ^ 0 = 1', 'n = ?missing')],
+    [source.replace('n ^ 3 % 6 = n % 6', 'n = (by sorry : Nat)')],
+    [source.replace('n ^ 3 % 6 = n % 6', 'n = ?missing')],
   ])('rejects placeholders in definitions and statement types', input => {
     expect(() => formalizationTargets(input)).toThrow('formalization_placeholder_outside_proof');
   });
@@ -123,7 +123,7 @@ describe('formalization source admission', () => {
   });
 
   it('keeps unfinished tactic proofs separate from unfinished definitions and statement types', () => {
-    const proof = 'by\n  have aux : n ^ 0 = 1 := by admit\n  exact aux';
+    const proof = 'by\n  have aux : n ^ 3 % 6 = n % 6 := by admit\n  exact aux';
     expect(formalizationTargets(source.replace('by sorry', proof))).toEqual(formalizationTargets(source));
   });
 
@@ -209,8 +209,8 @@ describe('proof erasure for formalization snapshots', () => {
       'def label : String := "-- retained text /- retained text -/"',
       'def marker : Nat := by\n  exact 0',
       '  /- A dedented block comment inside a proof must not end its region. -/',
-      'theorem first (n : Nat) : n ^ 0 = 1 := by',
-      '  have candidate := Nat.pow_zero n',
+      'theorem first (n : Nat) : n ^ 3 % 6 = n % 6 := by',
+      '  have candidate := Nat.pow_mod n 3 6',
       '/- proof-only comment with misleading theorem fake : False := by sorry -/',
       '  exact candidate',
       'lemma second : True := True.intro -- another proof',
@@ -220,7 +220,7 @@ describe('proof erasure for formalization snapshots', () => {
     const output = eraseFormalizationProofs(input);
     expect(output).toContain('def label : String := "-- retained text /- retained text -/"');
     expect(output).toContain('def marker : Nat := by\n  exact 0');
-    expect(output).toContain('theorem first (n : Nat) : n ^ 0 = 1 := by sorry\n');
+    expect(output).toContain('theorem first (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n');
     expect(output).toContain('lemma second : True := by sorry\nend Snapshot');
     expect(output).not.toMatch(/documentation|candidate|True\.intro|another proof|misleading/u);
     expect(formalizationTargets(output)).toEqual(formalizationTargets(input));

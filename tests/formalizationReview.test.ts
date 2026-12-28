@@ -67,7 +67,7 @@ function fixture(count = 3) {
   const rows = [
     {
       id: 'PRIVATE_SOURCE_POSITIVE',
-      candidate: 'theorem proposed_a (n : Nat) : n ^ 0 = 1 := by sorry\n',
+      candidate: 'theorem proposed_a (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n',
       label: 'correct',
     },
     {
@@ -77,7 +77,7 @@ function fixture(count = 3) {
     },
     {
       id: 'PRIVATE_SOURCE_UNCERTAIN',
-      candidate: 'theorem proposed_c (n : Nat) : 1 ^ n = 1 := by sorry\n',
+      candidate: 'theorem proposed_c (n : Nat) : n ^ 5 % 30 = n % 30 := by sorry\n',
       label: 'correct',
     },
   ]
@@ -87,7 +87,7 @@ function fixture(count = 3) {
       sourceFamily: 'PRIVATE_SOURCE_FAMILY',
       split: 'test',
       kind: 'mutation',
-      original: 'For every natural number n, prove n ^ 0 = 1.',
+      original: 'For every natural number n, prove n ^ 3 % 6 = n % 6.',
       header: 'import Std\n',
       reference: 'PRIVATE_REFERENCE_CANARY',
       mutation: 'PRIVATE_MUTATION_CANARY',

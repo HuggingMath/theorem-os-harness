@@ -231,7 +231,7 @@ describe('Library draft source handoff', () => {
     });
     expect(prefill.evidence.checkRefs).toContain(receipt.id);
     const material = await mathematics.resolve(owner, prefill.source);
-    expect(material.declarations.map(item => item.name)).toEqual(['Tutorial.pow_zero']);
+    expect(material.declarations.map(item => item.name)).toEqual(['Tutorial.cube_mod_six']);
     expect(material.pack.modules[0].origin).toMatchObject({
       commit: saved.commit,
       environmentDigest: saved.environmentDigest,

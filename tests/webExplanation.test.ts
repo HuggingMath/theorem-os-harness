@@ -30,8 +30,8 @@ const PROOF = [
   '  unfold double',
   '  omega',
   '',
-  'theorem target_thm (n : Nat) : double n - 0 = 2 * n := by',
-  '  rw [Nat.sub_zero]',
+  'theorem target_thm (n : Nat) : double (n % 6 + 6 * (n / 6)) = 2 * n := by',
+  '  rw [Nat.mod_add_div]',
   '  exact double_eq n',
   '',
 ].join('\n');
@@ -47,8 +47,9 @@ const UNITS: FixtureUnit[] = [
     name: 'target_thm',
     kind: 'theorem',
     uses: ['double', 'double_eq'],
-    snippet: 'theorem target_thm (n : Nat) : double n - 0 = 2 * n := by\n  rw [Nat.sub_zero]\n  exact double_eq n',
-    steps: [['rw [Nat.sub_zero]'], ['exact double_eq n']],
+    snippet:
+      'theorem target_thm (n : Nat) : double (n % 6 + 6 * (n / 6)) = 2 * n := by\n  rw [Nat.mod_add_div]\n  exact double_eq n',
+    steps: [['rw [Nat.mod_add_div]'], ['exact double_eq n']],
   },
 ];
 const evidence = (options: { proof?: string; maxUnits?: number; language?: 'zh' | 'en' } = {}) =>
@@ -100,7 +101,7 @@ describe('web explanation projection', () => {
       unit.name === 'double_eq'
         ? { ...unit, external: ['of_decide_eq_true', 'Nat.two_mul', 'Lean.Omega.x'] }
         : unit.name === 'target_thm'
-          ? { ...unit, external: ['Nat.sub_zero', 'Nat.two_mul', 'Lean.ofReduceBool'] }
+          ? { ...unit, external: ['Nat.mod_add_div', 'Nat.two_mul', 'Lean.ofReduceBool'] }
           : unit,
     );
     const value = webExplanationEvidence({ proof: PROOF, target: 'target_thm', units, outlined: true });
@@ -116,7 +117,7 @@ describe('web explanation projection', () => {
     ]);
     expect(document.library).toEqual([
       { name: 'Nat.two_mul', usedBy: ['double_eq', 'target_thm'] },
-      { name: 'Nat.sub_zero', usedBy: ['target_thm'] },
+      { name: 'Nat.mod_add_div', usedBy: ['target_thm'] },
     ]);
     const plain = explanationDocument(verifyExplanationEvidence(roundTrip(evidence()), binding).evidence, PROOF);
     expect(plain).not.toHaveProperty('route');
@@ -148,7 +149,7 @@ describe('web explanation projection', () => {
       '  exact h.symm',
       '',
       'theorem main_thm (n : Nat) :',
-      '    n = n ∧ ¬ n < n ∧ n - 0 = n := by',
+      '    n % 6 < 6 ∧ ¬ n < n ∧ n % 6 + 6 * (n / 6) = n := by',
       '  refine ⟨?_, ?_, ?_⟩',
       '  · omega',
       '  · exact Nat.lt_irrefl n',
@@ -227,14 +228,14 @@ describe('web explanation projection', () => {
         ? unit
         : {
             ...unit,
-            steps: [['rw [Nat.sub_zero]'], ['double_eq n']],
+            steps: [['rw [Nat.mod_add_div]'], ['double_eq n']],
             goals: [
               {
-                snippet: 'rw [Nat.sub_zero]',
-                before: [goal('double n - 0 = 2 * n')],
+                snippet: 'rw [Nat.mod_add_div]',
+                before: [goal('double (n % 6 + 6 * (n / 6)) = 2 * n')],
                 after: [goal('double n = 2 * n')],
               },
-              { snippet: 'Nat.sub_zero', before: [goal('double n - 0 = 2 * n')], after: [] },
+              { snippet: 'Nat.mod_add_div', before: [goal('double (n % 6 + 6 * (n / 6)) = 2 * n')], after: [] },
               { snippet: 'exact double_eq n', before: [goal('double n = 2 * n')], after: [] },
             ],
           },
@@ -245,7 +246,7 @@ describe('web explanation projection', () => {
     // The rewrite rule nests in `rw`; the second step quotes part of `exact` and gets its goals.
     expect(sections[2]!.steps.map(step => step.goals)).toEqual([
       {
-        before: [goal('double n - 0 = 2 * n')],
+        before: [goal('double (n % 6 + 6 * (n / 6)) = 2 * n')],
         beforeCount: 1,
         after: [goal('double n = 2 * n')],
         afterCount: 1,

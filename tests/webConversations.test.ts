@@ -1185,11 +1185,12 @@ describe('persistent conversations use saved owned task context', () => {
     const { service, run } = fixture();
     run.title = '帮我证明高斯定理';
     run.task = '帮我证明高斯定理';
-    run.source = 'namespace Tutorial\n\ntheorem pow_zero (n : Nat) : n ^ 0 = 1 := by\n  sorry\n\nend Tutorial\n';
+    run.source =
+      'namespace Tutorial\n\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by\n  sorry\n\nend Tutorial\n';
     const created = service.create('alice', { runId: run.id });
     expect(created.title).toBe('帮我证明高斯定理');
     expect(created.messages[0]?.text).toBe(
-      '帮我证明高斯定理\n\n```lean\nnamespace Tutorial\n\ntheorem pow_zero (n : Nat) : n ^ 0 = 1 := by\n  sorry\n\nend Tutorial\n```',
+      '帮我证明高斯定理\n\n```lean\nnamespace Tutorial\n\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by\n  sorry\n\nend Tutorial\n```',
     );
     // A source holding a fence of its own gets a longer one, so the block cannot end early.
     const { service: other, run: fenced } = fixture();
@@ -1204,7 +1205,8 @@ describe('persistent conversations use saved owned task context', () => {
     const { service, run, storage } = fixture();
     run.title = '帮我证明高斯定理';
     run.task = '帮我证明高斯定理';
-    run.source = 'namespace Tutorial\n\ntheorem pow_zero (n : Nat) : n ^ 0 = 1 := by\n  sorry\n\nend Tutorial\n';
+    run.source =
+      'namespace Tutorial\n\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by\n  sorry\n\nend Tutorial\n';
     const created = service.create('alice', { runId: run.id }),
       stored = storedConversation(storage, created.id);
     Object.assign(stored, { title: run.source.replace(/\s+/gu, ' ').slice(0, 80) });

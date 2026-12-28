@@ -51,7 +51,7 @@ function fixture(
   workflow.maxPlanningRounds = 2;
   configure?.(workflow);
   const request = prepareFormalization(directory, {
-    problemId: 'synthetic_power_id',
+    problemId: 'synthetic_cube_mod_six',
     statement: fixtureStatement,
     environment: 'standard',
     execution: 'replay',
@@ -79,9 +79,9 @@ function plan(statement: string, source?: string): FormalizationPlan {
     unresolved: [],
     conclusions: [
       {
-        id: 'power-identity',
+        id: 'cube-congruence',
         spanIds: ['source'],
-        mathematics: source ? statement : 'For every natural n, n ^ 0 = 1.',
+        mathematics: source ? statement : 'For every natural n, n ^ 3 % 6 = n % 6.',
         targetNames: candidateFixture(statement, source).coverage[0].targetNames,
         assumptionIds: [],
       },
@@ -134,7 +134,8 @@ function preset(
           plans++;
           const value = plan(input.statement, options.candidateSource);
           value.conclusions[0].targetNames.push(...(options.additionalTargets ?? []));
-          if (options.claimShapeFirst && plans === 1) value.conclusions[0].mathematics = 'IsConj (n ^ 0) (1 ^ n).';
+          if (options.claimShapeFirst && plans === 1)
+            value.conclusions[0].mathematics = 'IsConj (n ^ 3 % 6) (n ^ 5 % 30).';
           if (options.badSpanFirst && plans === 1) value.spans[0].text = 'x'.repeat(input.statement.length);
           if (options.unresolved)
             value.unresolved.push({
@@ -147,7 +148,7 @@ function preset(
         } else if (role === 'generate') {
           const value = candidateFixture(input.statement, options.candidateSource);
           for (const name of options.additionalTargets ?? []) {
-            value.source += `theorem ${name} (n : Nat) : n ^ 0 = 1 := by sorry\n`;
+            value.source += `theorem ${name} (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n`;
             value.coverage[0].targetNames.push(name);
           }
           if (options.addUnplannedDefinition) value.source = 'def hiddenMeaning : Nat := 0\n' + value.source;
@@ -159,12 +160,12 @@ function preset(
         } else if (role === 'backtranslate') {
           output = {
             snapshotDigest: input.snapshotDigest,
-            mathematics: options.candidateSource ? 'Commutativity with one.' : 'The natural power identity.',
+            mathematics: 'The cube congruence modulo six.',
             assumptions: [],
             definitions: [],
             targets: input.targets.map((target: { name: string }) => ({
               name: target.name,
-              mathematics: options.candidateSource ? 'For every n, n + 1 = 1 + n.' : 'For every n, n ^ 0 = 1.',
+              mathematics: 'For every n, n ^ 3 % 6 = n % 6.',
             })),
           };
         } else if (role === 'refute') {
@@ -206,7 +207,7 @@ function preset(
                 targetName: target.name,
                 originalFragment: input.original,
                 sourceClaim: input.original,
-                candidateClaim: options.candidateSource ? input.original : 'For every natural n, n ^ 0 = 1.',
+                candidateClaim: options.candidateSource ? input.original : 'For every natural n, n ^ 3 % 6 = n % 6.',
                 hypothesisScope: 'Only the natural-number domain is assumed.',
                 quantifierOrder: 'n is universally quantified.',
                 binderIds: target.context.bindings.binders.map(binder => binder.id),
@@ -631,7 +632,7 @@ describe('fidelity role context and submission reminders', () => {
     expect(protocol).not.toContain('the checker relates a candidate to a reference only');
     expect(protocol).toContain('directions of equivalence and boundary cases');
     expect(readMathText(path.join(blind.config.workspace, 'ROLE.md'))).not.toContain('HOST_SOURCE_SPAN');
-    for (const hidden of [statement, JSON.stringify(statement), 'Source tag:', 'power-identity'])
+    for (const hidden of [statement, JSON.stringify(statement), 'Source tag:', 'cube-congruence'])
       expect(blind.message).not.toContain(hidden);
     expect(blind.input).not.toHaveProperty('statement');
     expect(blind.input).not.toHaveProperty('plan');
@@ -697,7 +698,7 @@ describe('fidelity role context and submission reminders', () => {
     const f = fixture(undefined, { statement, fidelityPolicy: 'task-preserving-v2' });
     const agent = preset({
       verdicts: ['unknown', 'unknown'],
-      additionalTargets: ['power_id_copy_one', 'power_id_copy_two'],
+      additionalTargets: ['cube_mod_six_copy_one', 'cube_mod_six_copy_two'],
     });
     const result = await runFormalization(f.directory, f.root, {
       openSession: agent.open,
@@ -747,7 +748,7 @@ describe('fidelity role context and submission reminders', () => {
 
   it.each([
     [4096, []],
-    [11000, ['power_id_copy_one', 'power_id_copy_two']],
+    [11000, ['cube_mod_six_copy_one', 'cube_mod_six_copy_two']],
   ] as const)(
     'shares complete review observations with %i-byte definitions losslessly in the first message',
     async (length, additionalTargets) => {
@@ -819,7 +820,7 @@ describe('fidelity role context and submission reminders', () => {
       const f = fixture(undefined, { statement, fidelityPolicy: 'task-preserving-v2' });
       const agent = preset({
         verdicts: ['unknown', 'unknown'],
-        additionalTargets: oversized ? ['power_idSecond', 'power_idThird', 'power_idFourth'] : [],
+        additionalTargets: oversized ? ['cube_mod_sixSecond', 'cube_mod_sixThird', 'cube_mod_sixFourth'] : [],
       });
       const result = await runFormalization(f.directory, f.root, {
         openSession: agent.open,
@@ -1198,7 +1199,7 @@ describe('parallel review retries after a validated revision request', () => {
         if (reviewerCount === 3) workflow.reviewers.push({ ...workflow.reviewers[1], id: 'reviewer-3' });
       },
       {
-        statement: 'For every natural number n, prove n + 1 = 1 + n.',
+        statement: 'For every natural number n, prove n ^ 3 % 6 = n % 6.',
         fidelityPolicy: 'task-preserving-v2',
         maxRounds,
         maxRunSeconds: 0,
@@ -1641,7 +1642,7 @@ describe('planned formalization and unanimous review protocol', () => {
     expect(agent.seen[1].input.plan).toEqual(plan(fixtureStatement));
     const blind = JSON.stringify(agent.seen[2].input);
     expect(blind).not.toContain(fixtureStatement);
-    expect(blind).not.toContain('power-identity');
+    expect(blind).not.toContain('cube-congruence');
     expect(agent.seen[4].input).not.toHaveProperty('reviews');
     expect(agent.seen[4].input).not.toHaveProperty('verdict');
     const e = readFormalizationArtifact(path.join(f.directory, 'artifact'));
@@ -1740,8 +1741,8 @@ describe('planned formalization and unanimous review protocol', () => {
           { id: 'own', statement: fixtureStatement, lean: 'theorem own : True :=' },
           {
             id: 'nat-add',
-            statement: 'Prove that every natural number raised to the zeroth power equals one.',
-            lean: 'theorem z (n : ℕ) : n ^ 0 = 1 :=',
+            statement: 'Prove that each natural number is congruent to its cube modulo six.',
+            lean: 'theorem z (n : ℕ) : n ^ 3 % 6 = n % 6 :=',
           },
           {
             id: 'other',
@@ -1876,13 +1877,13 @@ describe('planned formalization and unanimous review protocol', () => {
     const f = fixture(
       workflow => {
         workflow.maxPlanningRounds = 0;
-        const source = 'theorem gold (n : Nat) : n ^ 0 = 1 := by sorry\n';
+        const source = 'theorem gold (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n';
         workflow.reference = {
           source,
           sourceSha256: mathDigest(source),
           maxSeconds: 0,
           provenance: 'Synthetic reference fixture.',
-          pairs: [{ candidateTarget: 'power_id', referenceTarget: 'gold' }],
+          pairs: [{ candidateTarget: 'cube_mod_six', referenceTarget: 'gold' }],
         };
       },
       { maxRounds: 0, maxRunSeconds: 0, maxTurnSeconds: 0, maxCompileSeconds: 0, maxTotalTokens: 0 },
@@ -2079,13 +2080,13 @@ describe('planned formalization and unanimous review protocol', () => {
 
   it('a configured reference must establish correspondence before any artifact can be created', async () => {
     const f = fixture(workflow => {
-        const source = 'theorem gold (n : Nat) : n ^ 0 = 1 := by sorry\n';
+        const source = 'theorem gold (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n';
         workflow.reference = {
           source,
           sourceSha256: mathDigest(source),
           maxSeconds: 2,
           provenance: 'Synthetic fixture only.',
-          pairs: [{ candidateTarget: 'power_id', referenceTarget: 'gold' }],
+          pairs: [{ candidateTarget: 'cube_mod_six', referenceTarget: 'gold' }],
         };
       }),
       agent = preset();
@@ -2137,7 +2138,7 @@ describe('lean-refutation-v1 falsification gate', () => {
   };
   const refuting =
     (proof = 'by intro h; exact absurd (h 0) (by decide)') =>
-    () => [{ target: 'power_id', opens: [], proof, explanation: 'At n = 0 the claim fails.' }];
+    () => [{ target: 'cube_mod_six', opens: [], proof, explanation: 'At n = 0 the claim fails.' }];
   type Refute = NonNullable<NonNullable<Parameters<typeof runFormalization>[2]>['refute']>;
   // Synthetic Lean verdicts: the listed calls refute every probe, the others leave them open.
   const lean = (refutedCalls: number[]) => {
@@ -2186,7 +2187,7 @@ describe('lean-refutation-v1 falsification gate', () => {
     expect(checked.calls).toHaveLength(2);
     expect(checked.calls[0]).toMatchObject({ environment: 'mathlib', timeoutMs: 60_000 });
     const second = agent.seen.filter(item => item.role === 'generate')[1]!.input;
-    expect(second.feedback).toContain('formalization_refuted: Lean proved the negation of power_id');
+    expect(second.feedback).toContain('formalization_refuted: Lean proved the negation of cube_mod_six');
     expect(second.feedback).toContain('At n = 0 the claim fails.');
     expect(second.feedback).toContain('by intro h; exact absurd (h 0) (by decide)');
     expect(readFormalizationState(f.directory).rejectedCandidates).toEqual([mathDigest(checked.calls[0]!.source)]);
@@ -2229,12 +2230,12 @@ describe('lean-refutation-v1 falsification gate', () => {
     const byRole = Object.fromEntries(agent.seen.map(item => [item.role, item]));
     expect(byRole.refute.input).toMatchObject({
       schema: 'theorem-os.formalization-refutation-input.v1',
-      targets: [{ name: 'power_id', type: 'forall (n : Nat), n ^ 0 = 1' }],
+      targets: [{ name: 'cube_mod_six', type: 'forall (n : Nat), n ^ 3 % 6 = n % 6' }],
     });
     const blind = JSON.stringify(byRole.refute.input);
     for (const hidden of [
       fixtureStatement,
-      'power-identity',
+      'cube-congruence',
       'Natural-number domain.',
       'Standard natural-number operations.',
     ])
@@ -2302,8 +2303,8 @@ describe('lean-refutation-v1 falsification gate', () => {
     const agent = preset({
         refutations: () => [
           { target: 'missing', opens: [], proof: 'by simp', explanation: 'Unknown target.' },
-          { target: 'power_id', opens: [], proof: 'by native_decide', explanation: 'Trust escape.' },
-          { target: 'power_id', opens: [], proof: 'by decide', explanation: 'Duplicate target.' },
+          { target: 'cube_mod_six', opens: [], proof: 'by native_decide', explanation: 'Trust escape.' },
+          { target: 'cube_mod_six', opens: [], proof: 'by decide', explanation: 'Duplicate target.' },
         ],
       }),
       checked = lean([1]);

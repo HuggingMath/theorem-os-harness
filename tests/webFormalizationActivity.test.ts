@@ -96,7 +96,7 @@ describe('formalization process view for its owner', () => {
           command(
             'c2',
             'cat INPUT.json',
-            JSON.stringify({ statement: 'n ^ 0 = 1', feedback: `failed at ${directory}/round-01-abc/x` }),
+            JSON.stringify({ statement: 'n ^ 3 % 6 = n % 6', feedback: `failed at ${directory}/round-01-abc/x` }),
           ),
           command('c3', 'env', `FORMALIZATION_RELAY_CAPABILITY=cap-0123456789\nOPENAI_API_KEY=${KEY}\nLANG=C.UTF-8`),
           command('c4', 'cat *', `{"description":"${DESCRIPTION}"}`),
@@ -107,7 +107,7 @@ describe('formalization process view for its owner', () => {
         ],
         output: {
           taskKind: 'prove',
-          conclusions: [{ id: 'c', spanIds: ['s'], mathematics: 'n ^ 0 = 1' }],
+          conclusions: [{ id: 'c', spanIds: ['s'], mathematics: 'n ^ 3 % 6 = n % 6' }],
           assumptions: [],
           definitions: [],
           unresolved: [{ id: 'u', spanIds: ['s'], description: 'Is 0 natural?' }],
@@ -146,7 +146,7 @@ describe('formalization process view for its owner', () => {
         summary: {
           taskKind: 'prove',
           sections: [
-            { kind: 'conclusions', items: ['n ^ 0 = 1'] },
+            { kind: 'conclusions', items: ['n ^ 3 % 6 = n % 6'] },
             { kind: 'unresolved', items: ['Is 0 natural?'] },
           ],
         },

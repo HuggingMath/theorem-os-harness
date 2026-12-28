@@ -2300,7 +2300,7 @@ describe('isolated solver and host acceptance', () => {
           'ProbeRoot.lean',
           path.join(problem.projectRelative, 'ProbeProject.lean'),
           'check-lean-submission.log',
-        ].map((file, index) => [file, Buffer.from(`-- Retained advisory file ${index}.\n#check Nat.pow_zero\n`)]),
+        ].map((file, index) => [file, Buffer.from(`-- Retained advisory file ${index}.\n#check Nat.pow_mod\n`)]),
       );
       for (const [relative, content] of advisory) {
         const file = path.join(workspace, relative);

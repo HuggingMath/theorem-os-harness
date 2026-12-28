@@ -16,7 +16,7 @@ import type {
 } from './communityTypes';
 import type { WebFormalizationBackgroundReview } from './formalizationTypes';
 import type { ResearchLibraryProposalOrigin } from './researchLibraryProposalOrigin';
-import { cantorExample } from './problemExamples';
+import { cantorExample, cauchyExample } from './problemExamples';
 import { webTaskEnvironment } from './environment';
 import {
   readHuggingMathProblem,
@@ -1497,7 +1497,7 @@ export function workbenchReturn(search: string): string {
     }
   } else if (params.get('entry') === 'statement' || params.get('entry') === 'lean') {
     const entry = params.get('entry')!,
-      template = entry === 'statement' ? cantorExample.id : 'polynomial',
+      template = entry === 'statement' ? cantorExample.id : cauchyExample.id,
       environment = webTaskEnvironment;
     if (
       (!params.has('template') || params.get('template') === template) &&

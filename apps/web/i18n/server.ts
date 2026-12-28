@@ -17,12 +17,6 @@ export const server: Record<string, string> = {
     'Pinned Lean, Mathlib and TheoremOS libraries, shared by formalization, proof and independent acceptance.',
   'Lean 标准库': 'Lean standard library',
   'Lean 核心与标准库，无第三方数学依赖。': 'Lean core and standard library, no third-party math dependencies.',
-  命题逻辑: 'Propositional logic',
-  '构造这个命题逻辑定理的 Lean 证明，保留全部参数与命题。':
-    'Construct a Lean proof of this propositional logic theorem, keeping every parameter and proposition.',
-  实数多项式: 'Real polynomial',
-  '使用 Mathlib 证明实数平方展开，可使用 ring 策略。保留原题的全部变量、类型与声明。':
-    'Use Mathlib to prove the real square expansion; the ring tactic is allowed. Keep every variable, type and declaration of the original problem.',
   'Lean 研究': 'Lean research',
   任务已进入队列: 'Task queued',
   运行已取消: 'Run cancelled',

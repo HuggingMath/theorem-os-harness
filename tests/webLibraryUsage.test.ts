@@ -1,3 +1,4 @@
+import { cubeTactic, fifthTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -17,8 +18,8 @@ const companion = 'Submission/Library/Visible/Companion.lean';
 const catalogOnly = 'Submission/Library/Visible/CatalogOnly.lean';
 const source =
   'namespace Current\n' +
-  'theorem first (n : Nat) : n ^ 0 = 1 := by sorry\n' +
-  'theorem second_target (n : Nat) : 1 ^ n = 1 := by sorry\nend Current\n';
+  'theorem first (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n' +
+  'theorem second_target (n : Nat) : n ^ 5 % 30 = n % 30 := by sorry\nend Current\n';
 const reference = (name: string, file = core) => ({ name, file });
 
 function fixture(extraTheorems = 0) {
@@ -27,14 +28,14 @@ function fixture(extraTheorems = 0) {
   const files = {
     [core]:
       'namespace Visible\nprivate theorem hidden : True := trivial\n' +
-      'theorem used (n : Nat) : n ^ 0 = 1 := Nat.pow_zero n\n' +
+      `theorem used (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\n` +
       'theorem unused : True := trivial\n' +
       Array.from(
         { length: extraTheorems },
         (_, index) => `theorem entry_${String(index).padStart(3, '0')} : True := trivial\n`,
       ).join('') +
       'end Visible\n',
-    [companion]: 'namespace Visible\ntheorem second (n : Nat) : 1 ^ n = 1 := Nat.one_pow n\nend Visible\n',
+    [companion]: `namespace Visible\ntheorem second (n : Nat) : n ^ 5 % 30 = n % 30 := by ${fifthTactic}\nend Visible\n`,
     [catalogOnly]: 'namespace Visible\ntheorem catalogOnly : True := trivial\nend Visible\n',
   };
   const modules: LibraryPack['modules'] = Object.entries(files).map(([file, source]) => ({

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mathDigest } from '../src/math/mathRuntimeIo';
-import { powerProof } from './helpers/powerFixture';
+import { residueProof } from './helpers/residueFixture';
 import {
   assertSolverSources,
   commitSolverSources,
@@ -124,12 +124,12 @@ describe('advisory scratch source ownership', () => {
         'ProbeCandidate.lean',
       ];
       for (const relative of files) write(scoped(scope, relative), `advisory-only ${relative}\n`);
-      fs.writeFileSync(path.join(project, 'Submission.lean'), powerProof);
+      fs.writeFileSync(path.join(project, 'Submission.lean'), residueProof);
       fs.writeFileSync(path.join(workspace, 'RESEARCH.md'), 'The original targets have saved proof bodies.\n');
       const commit = commitSolverSources(problem, workspace);
       expect(commit).not.toBe(problem.baseCommit);
       expect(committedSource(workspace, commit, path.join(problem.projectRelative, 'Submission.lean'))).toBe(
-        powerProof,
+        residueProof,
       );
       expect(committedSource(workspace, commit, 'RESEARCH.md')).toContain('original targets');
       expect(
@@ -298,9 +298,9 @@ describe('advisory scratch source ownership', () => {
         sourceStructure: { ...problem.sourceStructure, [relative]: problem.sourceStructure['Submission.lean'] },
         sourceImports: { ...problem.sourceImports, [relative]: problem.sourceImports!['Submission.lean'] },
       };
-      fs.writeFileSync(file, source.replace('n ^ 0 = 1', 'n ^ 0 = 1 + 1'));
+      fs.writeFileSync(file, source.replace('n ^ 3 % 6 = n % 6', 'n ^ 3 % 6 = n % 6 + 1'));
       unchangedFailure('math_original_declaration_changed');
-      expect(fs.readFileSync(file, 'utf8')).toContain('n ^ 0 = 1 + 1');
+      expect(fs.readFileSync(file, 'utf8')).toContain('n ^ 3 % 6 = n % 6 + 1');
     },
   );
 

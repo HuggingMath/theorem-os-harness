@@ -213,7 +213,7 @@ describe('frozen library knowledge snapshots', () => {
     const loaded = readKnowledgeCatalog(result.file, result.sha256),
       digest = mathDigest(modules[baseFile]);
     const blob = path.join(f.output + '.objects', digest);
-    replaceFrozen(blob, modules[baseFile].replace('n + n', 'n ^ 0'));
+    replaceFrozen(blob, modules[baseFile].replace('n + n', 'n ^ 3 % 6'));
     expect(() => prepareLibraryKnowledge(f.receipt.workspaceRoot, f.output)).toThrow('math_knowledge_source_changed');
     replaceFrozen(blob, modules[baseFile]);
     const manifest = JSON.parse(loaded.text);

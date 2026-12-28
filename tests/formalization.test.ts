@@ -38,7 +38,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
   const { root, manifest } = buildFixture(parent),
     directory = path.join(parent, 'run');
   const request = prepareFormalization(directory, {
-    problemId: 'synthetic_power_id',
+    problemId: 'synthetic_cube_mod_six',
     statement: fixtureStatement,
     environment: 'standard',
     execution: 'replay',
@@ -109,7 +109,10 @@ function preset(
             mathematics: 'Both sides are the same natural number.',
             assumptions: [],
             definitions: [],
-            targets: input.targets.map((item: { name: string }) => ({ name: item.name, mathematics: 'n ^ 0 = 1' })),
+            targets: input.targets.map((item: { name: string }) => ({
+              name: item.name,
+              mathematics: 'n ^ 3 % 6 = n % 6',
+            })),
           };
         else {
           const verdict =
@@ -416,9 +419,9 @@ describe('formalization generation and independent statement review', () => {
     expect(evidence.snapshot.targets[0].context).toHaveProperty('semantic');
     expect(evidence.snapshot.targets[0].context).not.toHaveProperty('structures');
     const captured = evidence.compilation.diagnostics.latest as { sourceFiles: { file: string; digest: string }[] };
-    // Pin the kernel-v1 query for the power declaration without structure-context export.
+    // Pin the kernel-v1 query for the cube congruence without structure-context export.
     expect(captured.sourceFiles.find(item => item.file === 'FormalizationContext.lean')!.digest).toBe(
-      '802d78d480dd00cd13436ee31d2a7e0725d45621c4dd4cd3fd4615d2b13b0111',
+      'b7cd196925f2dc49811945431b306e2513666af4d72384553bcfbb927abf91d0',
     );
     expect(readFormalizationRequest(f.directory)).toEqual(f.request);
   });

@@ -1,3 +1,4 @@
+import { cubeTactic, fifthTactic } from './helpers/residueFixture';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -25,24 +26,24 @@ const good = (id = 'T1') =>
 const bad = (id = 'T1') =>
   `import TheoremOSCommunity.${id}\n\ntheorem solution : TheoremOSCommunity.${id}.Goal := by\n  simp\n`;
 const contribution = {
-  title: 'Warm-up',
-  description: 'Show True.',
-  topic: 'Logic',
+  title: 'Cubes modulo six',
+  description: 'Show that cubing preserves every residue modulo six.',
+  topic: 'Number theory',
   difficulty: 800,
   environment: 'standard',
   source: 'Original',
-  statement: 'True',
+  statement: '∀ n : Nat, n ^ 3 % 6 = n % 6',
   prelude: '',
-  hint: 'Use a constructor.',
-  proof: 'trivial -- private reference',
+  hint: 'Reduce the base modulo six.',
+  proof: 'intro n\n' + cubeTactic + ' -- private reference',
 };
-/** Stands in for the sandbox: a proof "passes" the host query when it ends with `trivial`. */
+/** Stands in for the sandbox: a proof "passes" the host query for a known reference or a `trivial` sentinel. */
 function fakeRunner() {
   const calls: Parameters<WebPrecheckRunner>[0][] = [];
   const runner: WebPrecheckRunner = async input => {
     calls.push(input);
     if (!input.candidateTarget) return { output: '', exitCode: 0, timedOut: false };
-    const passes = input.source.includes('trivial');
+    const passes = input.source.includes('trivial') || input.source.includes('Nat.pow_mod');
     return passes
       ? { output: '', exitCode: 0, timedOut: false, checkedTarget: input.candidateTarget.name }
       : {
@@ -89,10 +90,15 @@ describe('community Lean guard', () => {
     ).toBeUndefined();
   });
   it('freezes the goal as a Prop definition in its own module', () => {
-    const built = communityTaskModule('T7', 'mathlib', 'def double (n : Nat) := 2 * n', '∀ n, double n = n + n');
+    const built = communityTaskModule(
+      'T7',
+      'mathlib',
+      'def residue (n : Nat) := n % 6',
+      '∀ n, residue (n ^ 3) = residue n',
+    );
     expect(built).toMatchObject({ module: 'TheoremOSCommunity.T7', file: 'TheoremOSCommunity/T7.lean' });
     expect(built.source).toBe(
-      'import Mathlib\n\nnamespace TheoremOSCommunity.T7\n\ndef double (n : Nat) := 2 * n\n\ndef Goal : Prop :=\n  ∀ n, double n = n + n\n\nend TheoremOSCommunity.T7\n',
+      'import Mathlib\n\nnamespace TheoremOSCommunity.T7\n\ndef residue (n : Nat) := n % 6\n\ndef Goal : Prop :=\n  ∀ n, residue (n ^ 3) = residue n\n\nend TheoremOSCommunity.T7\n',
     );
   });
 });
@@ -107,8 +113,8 @@ describe('community service', () => {
     community.setProfile(bob, { handle: 'bob' });
     return { community, storage, ...runner };
   };
-  const publish = (community: WebCommunity, statement = 'True') =>
-    community.createTask(admin, { title: 'A warm-up', environment: 'standard', statement, basePoints: 5 });
+  const publish = (community: WebCommunity, statement = contribution.statement) =>
+    community.createTask(admin, { title: contribution.title, environment: 'standard', statement, basePoints: 5 });
 
   async function contribute(service: WebCommunity, author = alice) {
     const { draft } = service.saveDraft(author, contribution);
@@ -121,7 +127,12 @@ describe('community service', () => {
 
   async function round(service: WebCommunity, start: number) {
     service.setProfile(admin, { handle: 'organizer' });
-    const { draft } = service.saveDraft(admin, { ...contribution, title: 'Secret lemma', statement: 'True ∧ True' });
+    const { draft } = service.saveDraft(admin, {
+      ...contribution,
+      title: 'Secret lemma',
+      statement: '∀ n : Nat, n ^ 5 % 30 = n % 30',
+      proof: 'intro n\n' + fifthTactic + ' -- private reference',
+    });
     const problems = [{ id: draft.id, revision: draft.revision }];
     const input = {
       title: 'Weekly 1',
@@ -1460,7 +1471,7 @@ describe('community service', () => {
     community.changeGroup(alice, id, { action: 'invite', handle: 'bob' });
     community.changeGroup(bob, id, { action: 'respond', accept: true });
     const task = await contribute(community);
-    const sheet = { action: 'sheet', title: 'Warm-up', problems: [{ id: task.taskId, digest: task.digest }] };
+    const sheet = { action: 'sheet', title: 'Cubes modulo six', problems: [{ id: task.taskId, digest: task.digest }] };
     expect(() =>
       community.changeGroup(alice, id, { ...sheet, problems: [...sheet.problems, ...sheet.problems] }),
     ).toThrow(/重复/u);
@@ -1543,7 +1554,7 @@ describe('community service', () => {
   function hostedInputFor(service: WebCommunity) {
     const { id, digest } = service.practice().problems[0]!;
     return {
-      title: 'Logic practice',
+      title: 'Algebra practice',
       startsAt: new Date(clock + 60000).toISOString(),
       minutes: 15,
       visibility: 'private',
@@ -1584,7 +1595,7 @@ describe('community service', () => {
       problems: [],
       rated: false,
     });
-    expect(JSON.stringify(guest)).not.toMatch(/invitees|renamed|P001|[abc]{64}/u);
+    expect(JSON.stringify(guest)).not.toMatch(/invitees|renamed|P033|[abc]{64}/u);
     for (const denied of [{ actor: undefined }, { actor: admin }, { viaToken: true }]) {
       await expect(handleCommunityRequest(service, { ...read, ...denied })).rejects.toMatchObject({ status: 404 });
       expect((await handleCommunityRequest(service, { ...read, path: create.path, ...denied })).body).toEqual({
@@ -1679,16 +1690,16 @@ describe('community service', () => {
     const { id } = community.scheduleHosted(alice, input);
     const other = community.scheduleHosted(alice, { ...input, visibility: 'public', invitees: [] });
     expect(community.listContests(undefined, true).contests.map(row => row.id)).toEqual([other.id]);
-    const task = { taskId: 'P001', digest: input.problems[0]!.digest, proof: 'trivial' };
+    const task = { taskId: 'P033', digest: input.problems[0]!.digest, proof: 'trivial' };
     expect(() => community.submitContest(bob, id, task)).toThrow(/比赛时间/u);
     clock += 60000;
     expect(community.contest(id, bob).problems[0]).toMatchObject({
-      id: 'P001',
+      id: 'P033',
       solved: false,
       hint: { zh: '', en: '' },
     });
     expect(() => community.submitContest(alice, id, task)).toThrow(/主办人/u);
-    expect(() => community.submitContest(bob, id, { ...task, taskId: 'P002' })).toThrow(/不存在/u);
+    expect(() => community.submitContest(bob, id, { ...task, taskId: 'P034' })).toThrow(/不存在/u);
     community.submitContest(bob, id, { ...task, proof: 'simp' });
     await community.settled();
     clock += 120000;
@@ -1715,7 +1726,7 @@ describe('community service', () => {
     });
     expect(() => replay.submitContest(bob, id, task)).toThrow(/比赛时间/u);
     expect(replay.contest(id, alice).statistics).toEqual([
-      { taskId: 'P001', attempts: 2, participants: 1, solved: 1, firstMinute: 2 },
+      { taskId: 'P033', attempts: 2, participants: 1, solved: 1, firstMinute: 2 },
     ]);
     expect(() => replay.startVirtual(bob, id, { confirmed: true })).toThrow(/不存在/u);
     expect(replay.practice(bob).attempts).toEqual([]);
@@ -1736,7 +1747,7 @@ describe('community service', () => {
       { invitees: ['missing'] },
       { visibility: 'public' },
       { problems: [...input.problems, ...input.problems] },
-      { problems: [{ id: 'P001', digest: 'stale' }] },
+      { problems: [{ id: 'P033', digest: 'stale' }] },
       { startsAt: new Date(clock + 31 * 86400000).toISOString() },
     ])
       expect(() => community.scheduleHosted(alice, { ...input, ...invalid })).toThrow();
@@ -1917,7 +1928,7 @@ describe('community service', () => {
     expect(() => resumed.submitContest({ key: admin.key }, id, submission)).toThrow(/出题人/u);
     expect(() => resumed.submitContest(alice, id, submission)).toThrow(/公开名称/u);
     resumed.setProfile(alice, { handle: 'alice' });
-    expect(() => resumed.submitContest(alice, id, { ...submission, taskId: 'P001' })).toThrow(/不存在/u);
+    expect(() => resumed.submitContest(alice, id, { ...submission, taskId: 'P033' })).toThrow(/不存在/u);
     expect(() => resumed.submitContest(alice, id, { ...submission, digest: 'stale' })).toThrow(/更新/u);
     const route = {
       method: 'POST',
@@ -1941,7 +1952,7 @@ describe('community service', () => {
       contributors: [],
       contests: [{ ...resumed.listContests().contests[0], phase: 'live' }],
     });
-    expect(JSON.stringify(resumed.contest(id))).not.toMatch(/private reference|trivial|Use a constructor/u);
+    expect(JSON.stringify(resumed.contest(id))).not.toMatch(/private reference|trivial|Reduce the base modulo six/u);
     now += 3600000;
     expect(() => resumed.submitContest(alice, id, submission)).toThrow(/比赛时间/u);
     expect(resumed.home()).toMatchObject({
@@ -2016,7 +2027,7 @@ describe('community service', () => {
     expect(() => service.virtualContest(alice, id)).toThrow(/还没有/u);
     expect(() => service.submitVirtual(alice, id, {})).toThrow(/还没有/u);
     const attempt = { taskId, digest, proof: 'trivial -- private replay' };
-    expect(() => service.submitVirtual(bob, id, { ...attempt, taskId: 'P001' })).toThrow(/不存在/u);
+    expect(() => service.submitVirtual(bob, id, { ...attempt, taskId: 'P033' })).toThrow(/不存在/u);
     expect(() => service.submitVirtual(bob, id, { ...attempt, digest: 'old' })).toThrow(/版本/u);
     expect(() => service.submitPractice(bob, { ...attempt, virtualContestId: id })).toThrow(/无效/u);
     now += 120_000;
@@ -2290,7 +2301,7 @@ describe('community service', () => {
       .practice()
       .problems.slice(0, 2)
       .map(({ id, digest }) => ({ id, digest }));
-    const fields = { title: 'Logic', description: '', items, published: true };
+    const fields = { title: 'Algebra', description: '', items, published: true };
     const source = community.saveList(alice, fields);
     const second = community.saveList(alice, { ...fields, title: 'Second' });
     const path = `/api/community/practice/lists/${source.id}`;
@@ -2441,23 +2452,16 @@ describe('community service', () => {
   it('covers every built-in exercise once and keeps training personal and independent of featured contributions', async () => {
     const { community } = setup();
     const { problems, training } = community.practice();
-    expect(training?.tracks).toHaveLength(9);
-    expect(training?.tracks.slice(-3).map(track => track.id)).toEqual(['algebra', 'numbertheory', 'combinatorics']);
+    expect(training?.tracks).toHaveLength(3);
+    expect(training?.tracks.map(track => track.id)).toEqual(['algebra', 'numbertheory', 'combinatorics']);
     expect(training?.tracks.flatMap(track => track.taskIds).sort()).toEqual(problems.map(problem => problem.id));
     for (const track of training!.tracks) {
       const tasks = track.taskIds.map(id => problems.find(problem => problem.id === id)!);
       expect(new Set(tasks.map(task => task.topic.en)).size).toBe(1);
-      if (['algebra', 'numbertheory', 'combinatorics'].includes(track.id)) {
-        expect(tasks.map(task => task.difficulty)).toEqual(
-          [1000, 1200, 1400, 1600, 1800, 2000].flatMap(level => [level, level]),
-        );
-      }
-      expect(tasks.map(task => task.difficulty)).toEqual(
-        tasks.map(task => task.difficulty).sort((left, right) => left - right),
-      );
+      expect(tasks.map(task => task.difficulty)).toEqual([1800, 1800, 2000, 2000]);
     }
     expect(training?.stats).toBeUndefined();
-    expect(training?.next).toEqual({ taskId: 'P001', reason: 'level' });
+    expect(training?.next).toEqual({ taskId: 'P033', reason: 'level' });
     const problem = await contribute(community);
     community.moderate(admin, problem.taskId, 'feature', { featured: true });
     community.submitPractice(bob, problem);
@@ -2507,14 +2511,14 @@ describe('community service', () => {
       },
       { now: () => now, concurrency: 2 },
     );
-    const current = () => service.practice().problems.find(task => task.id === 'P029')!;
-    const version = await sampleAttempts(service, 'P029', 5, 19);
+    const current = () => service.practice().problems.find(task => task.id === 'P045')!;
+    const version = await sampleAttempts(service, 'P045', 5, 19);
     now++;
     service.submitPractice(participant(18), { ...version, proof: 'trivial' });
     service.submitPractice(participant(20), { ...version, proof: 'simp -- timeout' });
     await service.settled();
-    expect(current().calibration).toEqual({ baseline: 1400 });
-    expect(current().difficulty).toBe(1400);
+    expect(current().calibration).toEqual({ baseline: 1800 });
+    expect(current().difficulty).toBe(1800);
     now++;
     service.submitPractice(participant(19), { ...version, proof: 'simp -- slow' });
     const later = service.submitPractice(participant(19), { ...version, proof: 'trivial' });
@@ -2527,16 +2531,16 @@ describe('community service', () => {
       release();
     }
     await service.settled();
-    expect(current()).toMatchObject({ digest: version.digest, difficulty: 1600, solvers: 7 });
-    expect(current().calibration).toEqual({ baseline: 1400, sample: { participants: 20, firstPasses: 5 } });
+    expect(current()).toMatchObject({ digest: version.digest, difficulty: 2000, solvers: 7 });
+    expect(current().calibration).toEqual({ baseline: 1800, sample: { participants: 20, firstPasses: 5 } });
     const replay = new WebCommunity(storage, runner);
-    expect(replay.practice().problems.find(task => task.id === 'P029')).toEqual(current());
+    expect(replay.practice().problems.find(task => task.id === 'P045')).toEqual(current());
     now++;
     service.submitPractice(participant(20), { ...version, proof: 'trivial' });
     await service.settled();
     expect(current()).toMatchObject({
-      difficulty: 1400,
-      calibration: { baseline: 1400, sample: { participants: 21, firstPasses: 6 } },
+      difficulty: 1800,
+      calibration: { baseline: 1800, sample: { participants: 21, firstPasses: 6 } },
     });
     expect(service.ratings().players).toEqual([]);
   });
@@ -2544,24 +2548,26 @@ describe('community service', () => {
   it('uses calibrated levels for tracks, insights, recommendations and future plans without rescheduling saved work', async () => {
     const { community } = setup();
     const initial = community.practice(alice);
-    const plan = community.savePlan(alice, { date: initial.plan!.date, revision: 0, target: 800, daily: 2 });
-    expect(plan.days.flatMap(day => day.items).some(item => item.taskId === 'P001')).toBe(true);
-    await sampleAttempts(community, 'P001', 0);
-    await sampleAttempts(community, 'P002', 20);
-    await sampleAttempts(community, 'P029', 5);
-    await sampleAttempts(community, 'P030', 15);
+    const plan = community.savePlan(alice, { date: initial.plan!.date, revision: 0, target: 1800, daily: 2 });
+    expect(plan.days.flatMap(day => day.items).some(item => item.taskId === 'P033')).toBe(true);
+    await sampleAttempts(community, 'P033', 0);
+    await sampleAttempts(community, 'P034', 20);
+    await sampleAttempts(community, 'P045', 5);
+    await sampleAttempts(community, 'P046', 15);
     await sampleAttempts(community, 'P060', 0);
     const data = community.practice(alice);
     expect(data.plan).toEqual(plan);
-    expect(data.training?.next).toEqual({ taskId: 'P002', reason: 'level' });
+    expect(data.training?.next).toEqual({ taskId: 'P034', reason: 'level' });
     const levels = new Map(data.problems.map(task => [task.id, task.difficulty]));
-    expect(['P001', 'P002', 'P029', 'P030', 'P060'].map(id => levels.get(id))).toEqual([1000, 800, 1600, 1200, 2000]);
-    const algebra = data.training!.tracks.find(track => track.id === 'algebra')!;
-    expect(algebra.taskIds.slice(4, 6)).toEqual(['P030', 'P029']);
-    expect(data.insights?.levels.find(level => level.difficulty === 800)?.total).toBe(5);
-    const revised = community.savePlan(alice, { date: plan.date, revision: plan.revision, target: 800, daily: 2 });
-    expect(revised.days.flatMap(day => day.items.map(item => item.taskId))).not.toContain('P001');
-    expect(community.practice(participant(0)).insights?.tracks.find(track => track.id === 'algebra')?.peak).toBe(1600);
+    expect(['P033', 'P034', 'P045', 'P046', 'P060'].map(id => levels.get(id))).toEqual([2000, 1600, 2000, 1600, 2000]);
+    const numberTheory = data.training!.tracks.find(track => track.id === 'numbertheory')!;
+    expect(numberTheory.taskIds.slice(0, 2)).toEqual(['P046', 'P045']);
+    expect(data.insights?.levels.find(level => level.difficulty === 1600)?.total).toBe(2);
+    const revised = community.savePlan(alice, { date: plan.date, revision: plan.revision, target: 1800, daily: 2 });
+    expect(revised.days.flatMap(day => day.items.map(item => item.taskId))).not.toContain('P033');
+    expect(community.practice(participant(0)).insights?.tracks.find(track => track.id === 'numbertheory')?.peak).toBe(
+      2000,
+    );
   });
 
   it('leaves author estimates immutable and excludes self-tests, private checks, competitions and other versions', async () => {
@@ -2616,11 +2622,8 @@ describe('community service', () => {
       service.submitPractice(alice, { taskId, digest, proof });
       await service.settled();
     };
-    await send('P025', 'trivial');
-    expect(service.practice(alice).training?.next).toEqual({ taskId: 'P026', reason: 'topic' });
-    await send('P032', 'trivial');
-    expect(service.practice(alice).plan?.target).toBe(1800);
-    await send('P045', 'trivial');
+    await send('P033', 'trivial');
+    expect(service.practice(alice).training?.next).toEqual({ taskId: 'P034', reason: 'topic' });
     expect(service.practice(alice).plan?.target).toBe(2000);
     await send('P059', 'trivial');
     const { plan, insights } = service.practice(alice);
@@ -2642,7 +2645,7 @@ describe('community service', () => {
     const now = Date.parse('2026-12-14T02:00:00Z');
     const storage = new WebStorage();
     const service = new WebCommunity(storage, fakeRunner().runner, { now: () => now });
-    const input = { revision: 0, date: '2026-12-14', target: 800, daily: 2 };
+    const input = { revision: 0, date: '2026-12-14', target: 1800, daily: 2 };
     const request = {
       path: '/api/community/practice/plan',
       method: 'POST',
@@ -2650,7 +2653,7 @@ describe('community service', () => {
       writable: true,
       body: async () => input,
     };
-    expect(service.practice(alice).plan).toMatchObject({ active: false, revision: 0, target: 1200 });
+    expect(service.practice(alice).plan).toMatchObject({ active: false, revision: 0, target: 1800 });
     expect(service.practice().plan).toBeUndefined();
     expect(service.practice(alice, false).plan).toBeUndefined();
     await expect(handleCommunityRequest(service, { ...request, actor: undefined })).rejects.toMatchObject({
@@ -2668,20 +2671,20 @@ describe('community service', () => {
       { daily: 4 },
       { daily: 1.5 },
       { daily: 0 },
-      { taskIds: ['P001'] },
+      { taskIds: ['P033'] },
     ]) {
       expect(() => service.savePlan(alice, { ...input, ...invalid })).toThrow(/设置无效/u);
     }
     const response = await handleCommunityRequest(service, request);
     const result = service.practice(alice).plan!;
     expect(response).toEqual({ status: 200, body: result });
-    expect(result).toMatchObject({ active: true, revision: 1, target: 800, daily: 2 });
+    expect(result).toMatchObject({ active: true, revision: 1, target: 1800, daily: 2 });
     expect(result.days.map(day => day.items.length)).toEqual([2, 2, 2, 0, 0, 0, 0]);
     const ids = result.days.flatMap(day => day.items.map(item => item.taskId));
     expect(ids).toEqual(
       service
         .practice()
-        .problems.filter(task => task.difficulty === 800)
+        .problems.filter(task => task.difficulty === 1800)
         .map(task => task.id),
     );
     expect(JSON.stringify(result)).not.toMatch(/owner|digest|source|[abc]{64}/u);
@@ -2700,36 +2703,36 @@ describe('community service', () => {
       service.submitPractice(alice, { taskId, digest: tasks.find(task => task.id === taskId)!.digest, proof });
       await service.settled();
     };
-    await submit('P004', 'simp');
-    await submit('P004', 'trivial');
-    await submit('P003', 'simp');
+    await submit('P045', 'simp');
+    await submit('P045', 'trivial');
+    await submit('P057', 'simp');
     const plan = () => service.practice(alice).plan!;
-    const result = service.savePlan(alice, { date: plan().date, revision: 0, target: 1200, daily: 2 });
+    const result = service.savePlan(alice, { date: plan().date, revision: 0, target: 1800, daily: 2 });
     expect(result.days[0]?.items).toEqual([
-      { taskId: 'P003', kind: 'retry', state: 'open' },
-      { taskId: 'P008', kind: 'focus', state: 'open' },
+      { taskId: 'P057', kind: 'retry', state: 'open' },
+      { taskId: 'P046', kind: 'focus', state: 'open' },
     ]);
     const review = () => plan().days[1]?.items[0];
-    expect(review()).toEqual({ taskId: 'P004', kind: 'review', state: 'locked' });
-    await submit('P004', 'trivial');
+    expect(review()).toEqual({ taskId: 'P045', kind: 'review', state: 'locked' });
+    await submit('P045', 'trivial');
     expect(review()?.state).toBe('locked');
-    await submit('P003', 'trivial');
-    await submit('P003', 'simp');
+    await submit('P057', 'trivial');
+    await submit('P057', 'simp');
     expect(plan().days[0]?.items[0]?.state).toBe('done');
     now = Date.parse('2026-12-14T16:00:00Z');
     expect(review()?.state).toBe('open');
-    await submit('P004', 'trivial');
+    await submit('P045', 'trivial');
     expect(review()?.state).toBe('done');
-    const revised = service.savePlan(alice, { date: plan().date, revision: 1, target: 800, daily: 1 });
+    const revised = service.savePlan(alice, { date: plan().date, revision: 1, target: 1800, daily: 1 });
     expect(revised.days[0]).toEqual({
       date: '2026-12-14',
       items: [
-        { taskId: 'P003', kind: 'retry', state: 'done' },
-        { taskId: 'P008', kind: 'focus', state: 'open' },
+        { taskId: 'P057', kind: 'retry', state: 'done' },
+        { taskId: 'P046', kind: 'focus', state: 'open' },
       ],
     });
-    expect(revised.days[1]?.items).toEqual([{ taskId: 'P004', kind: 'review', state: 'done' }]);
-    expect(revised.days[2]?.items[0]?.taskId).toBe('P001');
+    expect(revised.days[1]?.items).toEqual([{ taskId: 'P045', kind: 'review', state: 'done' }]);
+    expect(revised.days[2]?.items[0]?.taskId).toBe('P058');
   });
 
   it('keeps pending plan tasks stable, skips interrupted checks and rolls weeks at UTC+8 Monday', async () => {
@@ -2740,7 +2743,7 @@ describe('community service', () => {
       async input => (input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input)),
       { now: () => now },
     );
-    const input = { revision: 0, date: '2026-12-20', target: 1000, daily: 3 };
+    const input = { revision: 0, date: '2026-12-20', target: 1800, daily: 3 };
     const state = () => service.practice(alice).plan!;
     const initial = service.savePlan(alice, input);
     expect(initial.days.map(day => day.items.length)).toEqual([0, 0, 0, 0, 0, 0, 3]);
@@ -2754,11 +2757,11 @@ describe('community service', () => {
     service.submitPractice(alice, { taskId, digest, proof: 'trivial' });
     now += 100;
     await service.settled();
-    expect(state()).toMatchObject({ date: '2026-12-21', revision: 2, daily: 1, target: 1000, active: false });
+    expect(state()).toMatchObject({ date: '2026-12-21', revision: 2, daily: 1, target: 1800, active: false });
     expect(state().days.flatMap(day => day.items)).toEqual([]);
     expect(() => service.savePlan(alice, { ...input, revision: 2 })).toThrow(/日期/u);
     const current = service.savePlan(alice, { ...input, date: state().date, revision: 2, daily: 1 });
-    expect(current.days[0]?.items[0]?.taskId).toBe('P002');
+    expect(current.days[0]?.items[0]?.taskId).toBe('P034');
     expect(current.days.flatMap(day => day.items).some(item => item.taskId === taskId)).toBe(false);
   });
 
@@ -2776,25 +2779,24 @@ describe('community service', () => {
     const insights = () => service.practice(alice).insights!;
     expect(insights().days).toHaveLength(30);
     expect(insights().tracks.every(track => !track.attempted && !track.peak && !track.reviewing)).toBe(true);
-    expect(insights().next).toEqual({ taskId: 'P001', reason: 'level' });
-    solve('P001');
+    expect(insights().next).toEqual({ taskId: 'P033', reason: 'level' });
+    solve('P033');
     now++;
     await service.settled();
-    solve('P001');
-    solve('P002');
+    solve('P033');
+    solve('P034');
     await service.settled();
-    solve('P003');
+    solve('P057');
     await service.settled();
     expect(insights().days.slice(-2)).toEqual([
       { date: '2026-12-14', added: 1, solved: 1 },
       { date: '2026-12-15', added: 2, solved: 3 },
     ]);
-    expect(insights().levels).toHaveLength(7);
-    expect(insights().levels.slice(0, 2)).toEqual([
-      { difficulty: 800, total: 6, attempted: 2, solved: 2 },
-      { difficulty: 1000, total: 12, attempted: 1, solved: 1 },
+    expect(insights().levels).toEqual([
+      { difficulty: 1800, total: 6, attempted: 3, solved: 3 },
+      { difficulty: 2000, total: 6, attempted: 0, solved: 0 },
     ]);
-    expect(insights().tracks[0]).toMatchObject({ id: 'logic', total: 8, attempted: 2, solved: 2, peak: 800 });
+    expect(insights().tracks[0]).toMatchObject({ id: 'algebra', total: 4, attempted: 2, solved: 2, peak: 1800 });
     now += 29 * 86_400_000;
     expect(insights().days[0]).toEqual({ date: '2026-12-15', added: 2, solved: 3 });
     now += 86_400_000;
@@ -2818,29 +2820,29 @@ describe('community service', () => {
       now++;
       service.submitPractice(alice, { taskId, digest: problems.find(problem => problem.id === taskId)!.digest, proof });
     };
-    send('P001', 'simp -- timeout');
-    expect(insights().next?.taskId).not.toBe('P001');
+    send('P033', 'simp -- timeout');
+    expect(insights().next?.taskId).not.toBe('P033');
     await service.settled();
     expect(insights().tracks[0]).toMatchObject({ attempted: 0, failures: 0, reviewing: 0, due: 0 });
-    send('P004', 'simp');
+    send('P045', 'simp');
     await service.settled();
     expect(insights().tracks[1]).toMatchObject({ attempted: 1, solved: 0, failures: 1, reviewing: 1, due: 1 });
-    expect(insights().next).toEqual({ taskId: 'P004', reason: 'retry' });
-    send('P004', 'trivial');
-    expect(insights().next?.taskId).not.toBe('P004');
+    expect(insights().next).toEqual({ taskId: 'P045', reason: 'retry' });
+    send('P045', 'trivial');
+    expect(insights().next?.taskId).not.toBe('P045');
     await service.settled();
-    send('P001', 'trivial');
+    send('P033', 'trivial');
     await service.settled();
     expect(insights().tracks[1]).toMatchObject({ attempted: 1, solved: 1, failures: 1, reviewing: 1, due: 0 });
-    expect(insights().next).toEqual({ taskId: 'P008', reason: 'reinforce' });
+    expect(insights().next).toEqual({ taskId: 'P046', reason: 'reinforce' });
     now += 86_400_000;
-    expect(insights().next).toEqual({ taskId: 'P004', reason: 'due' });
-    send('P001', 'simp');
+    expect(insights().next).toEqual({ taskId: 'P045', reason: 'due' });
+    send('P033', 'simp');
     await service.settled();
-    expect(insights().next).toEqual({ taskId: 'P001', reason: 'retry' });
+    expect(insights().next).toEqual({ taskId: 'P033', reason: 'retry' });
     expect(insights().days.at(-1)).toMatchObject({ solved: 2, added: 0 });
-    send('P001', 'trivial');
-    expect(insights().next).toEqual({ taskId: 'P004', reason: 'due' });
+    send('P033', 'trivial');
+    expect(insights().next).toEqual({ taskId: 'P045', reason: 'due' });
     await service.settled();
   });
 
@@ -2938,15 +2940,15 @@ describe('community service', () => {
       service.submitPractice(alice, { taskId, digest, proof });
       await service.settled();
     };
-    for (const id of ['P003', 'P001', 'P024', 'P024']) await send(id, 'simp');
-    for (let index = 0; index < 51; index++) await send('P002', 'trivial');
+    for (const id of ['P057', 'P033', 'P060', 'P060']) await send(id, 'simp');
+    for (let index = 0; index < 51; index++) await send('P034', 'trivial');
     const result = service.practice(alice);
     expect(result.attempts).toHaveLength(50);
-    expect(result.attempts.every(item => item.taskId === 'P002')).toBe(true);
+    expect(result.attempts.every(item => item.taskId === 'P034')).toBe(true);
     expect(result.insights?.days.at(-1)?.solved).toBe(1);
     expect(result.insights?.tracks[0]).toMatchObject({ attempted: 2, solved: 1, due: 1 });
-    expect(result.insights?.next).toEqual({ taskId: 'P024', reason: 'retry' });
-    expect(result.review?.items.map(item => item.lastFailure.taskId)).toEqual(['P024', 'P001', 'P003']);
+    expect(result.insights?.next).toEqual({ taskId: 'P060', reason: 'retry' });
+    expect(result.review?.items.map(item => item.lastFailure.taskId)).toEqual(['P060', 'P057', 'P033']);
     expect(result.review?.items[0]).toMatchObject({ failures: 2, lastFailure: { reason: 'simp made no progress' } });
     expect(JSON.stringify(result.review)).not.toMatch(/"source"|"owner"|"digest"|trivial/u);
     expect(service.practice(bob).review?.items).toEqual([]);
@@ -3019,28 +3021,31 @@ describe('community service', () => {
       service.submitPractice(alice, { taskId, proof, digest: problem.digest });
     };
     const next = () => service.practice(alice).training?.next;
-    attempt('P004', 'simp');
+    attempt('P045', 'simp');
     await service.settled();
-    expect(next()).toEqual({ taskId: 'P004', reason: 'resume' });
-    attempt('P005', 'simp -- timeout');
+    expect(next()).toEqual({ taskId: 'P045', reason: 'resume' });
+    attempt('P035', 'simp -- timeout');
     await service.settled();
-    expect(next()?.taskId).toBe('P004');
-    attempt('P004', 'trivial');
-    expect(next()?.taskId).not.toBe('P004');
+    expect(next()?.taskId).toBe('P045');
+    attempt('P045', 'trivial');
+    expect(next()?.taskId).not.toBe('P045');
     await service.settled();
-    expect(next()).toEqual({ taskId: 'P008', reason: 'topic' });
-    attempt('P004', 'simp');
+    expect(next()).toEqual({ taskId: 'P046', reason: 'topic' });
+    attempt('P045', 'simp');
     await service.settled();
-    expect(next()?.taskId).toBe('P008');
-    attempt('P008', 'trivial');
-    await service.settled();
-    expect(next()).toEqual({ taskId: 'P001', reason: 'level' });
+    expect(next()?.taskId).toBe('P046');
+    for (const taskId of ['P046', 'P047', 'P048']) {
+      expect(next()).toEqual({ taskId, reason: 'topic' });
+      attempt(taskId, 'trivial');
+      await service.settled();
+    }
+    expect(next()).toEqual({ taskId: 'P033', reason: 'level' });
     expect(service.practice(bob).training?.stats?.streak).toBe(0);
-    expect(service.practice(alice).training?.stats?.days.at(-1)?.solved).toBe(2);
+    expect(service.practice(alice).training?.stats?.days.at(-1)?.solved).toBe(4);
     expect(service.ratings().players).toEqual([]);
   });
 
-  it('rotates daily across 60 exercises at UTC+8 midnight, crediting delayed checks to the submission day', async () => {
+  it('rotates daily across the complete catalogue at UTC+8 midnight, crediting delayed checks to the submission day', async () => {
     let now = Date.parse('2026-12-14T15:59:59.990Z');
     const storage = new WebStorage();
     const { runner } = fakeRunner();
@@ -3073,11 +3078,11 @@ describe('community service', () => {
     await service.settled();
     expect(challenge().stats?.streak).toBe(2);
     expect(new WebCommunity(storage, runner, { now: () => now }).practice(alice).training).toEqual(challenge());
-    for (let index = 1; index < 60; index++) {
+    for (let index = 1; index < service.practice().problems.length; index++) {
       seen.add(challenge().daily);
       now += 86_400_000;
     }
-    expect(seen.size).toBe(60);
+    expect(seen.size).toBe(service.practice().problems.length);
     expect(challenge().daily).toBe(first.daily);
     expect(challenge().stats).toMatchObject({ dailyCompleted: false, streak: 0 });
     expect(challenge().stats?.days.map(day => day.solved)).toEqual([0, 0, 0, 0, 0, 0, 0]);
@@ -3280,11 +3285,11 @@ describe('community service', () => {
     const task = await contribute(community, bob);
     community.submitPractice(alice, task);
     await community.settled();
-    for (const problem of [problems[0]!, problems[0]!, problems[1]!, problems[34]!]) {
+    for (const problem of [problems[0]!, problems[0]!, problems[1]!, problems[2]!]) {
       community.submitPractice(alice, {
         taskId: problem.id,
         digest: problem.digest,
-        proof: problem.id === 'P002' ? 'simp' : 'trivial',
+        proof: problem.id === 'P034' ? 'simp' : 'trivial',
       });
       await community.settled();
     }
@@ -3292,15 +3297,15 @@ describe('community service', () => {
     expect(community.standings().all[0]?.playerId).toEqual(id);
     const token = community.issueToken(alice).token;
     await expect(handleCommunityRequest(community, request)).resolves.toMatchObject({
-      body: { mine: true, solved: ['P001', 'P035'] },
+      body: { mine: true, solved: ['P033', 'P035'] },
     });
     expect(community.actorForToken(token)).toEqual(alice);
     const replay = new WebCommunity(storage, runner);
     await expect(handleCommunityRequest(replay, get)).resolves.toMatchObject({
-      body: { mine: false, solved: ['P001', 'P035'] },
+      body: { mine: false, solved: ['P033', 'P035'] },
     });
     await expect(handleCommunityRequest(replay, { ...get, actor: alice, viaToken: true })).resolves.toMatchObject({
-      body: { mine: false, solved: ['P001', 'P035'] },
+      body: { mine: false, solved: ['P033', 'P035'] },
     });
     await handleCommunityRequest(replay, { ...request, body: async () => ({ showSolved: false }) });
     expect(replay.memberProfile(id!)).not.toHaveProperty('solved');
@@ -3471,7 +3476,7 @@ describe('community service', () => {
   it('keeps discussion separate from proofs and restricts solutions to the author and solvers', async () => {
     const { community, storage, runner } = setup();
     const { taskId, digest } = await contribute(community);
-    const solution = { action: 'post', kind: 'solution', digest, body: 'Try a constructor.' };
+    const solution = { action: 'post', kind: 'solution', digest, body: 'Check all six residues.' };
     expect(() => community.interact(bob, taskId, solution)).toThrow(/出题人/u);
     expect(() => community.interact(alice, taskId, { ...solution, digest: 'old' })).toThrow(/版本/u);
     expect(() => community.interact(alice, taskId, { ...solution, body: ' ' })).toThrow(/无效/u);
@@ -3569,7 +3574,7 @@ describe('community service', () => {
     const { id } = draft;
     const publishInput = { revision: 1, acknowledged: true };
     expect(community.drafts(bob).drafts).toEqual([]);
-    expect(community.practice(alice).problems).toHaveLength(60);
+    expect(community.practice(alice).problems).toHaveLength(12);
     expect(() => community.checkDraft(bob, id, { revision: 1 })).toThrow();
     expect(() => community.publishDraft(alice, id, publishInput)).toThrow(/校验/u);
     community.checkDraft(alice, id, { revision: 1 });
@@ -3581,7 +3586,7 @@ describe('community service', () => {
     expect(community.drafts(alice).drafts[0]?.check?.status).toBe('accepted');
     expect(() => community.submission(admin, checked.draft.check!.id)).toThrow(/不存在/u);
     expect(() => community.publishDraft(alice, id, { revision: 2, acknowledged: false })).toThrow();
-    community.saveDraft(alice, { ...contribution, id, revision: 2, statement: 'True ∧ True' });
+    community.saveDraft(alice, { ...contribution, id, revision: 2, statement: '∀ n : Nat, n ^ 5 % 30 = n % 30' });
     expect(() => community.publishDraft(alice, id, { ...publishInput, revision: 2 })).toThrow(/版本/u);
     expect(() => community.publishDraft(alice, id, { ...publishInput, revision: 3 })).toThrow(/校验/u);
     community.checkDraft(alice, id, { revision: 3 });
@@ -3598,7 +3603,13 @@ describe('community service', () => {
       JSON.stringify([restarted.practice(), restarted.practice(bob), restarted.overview(), restarted.me(alice)]),
     ).not.toContain('private reference');
     expect(() => restarted.saveDraft(alice, { ...contribution, id, revision: 4 })).toThrow(/不能修改/u);
-    restarted.saveDraft(alice, { ...contribution, id, revision: 4, statement: 'True ∧ True', title: 'Correction' });
+    restarted.saveDraft(alice, {
+      ...contribution,
+      id,
+      revision: 4,
+      statement: '∀ n : Nat, n ^ 5 % 30 = n % 30',
+      title: 'Correction',
+    });
     expect(restarted.practice().problems.at(-1)?.title.zh).toBe('Correction');
     expect(restarted.me(alice).limits.submissionsLeft).toBe(17);
   });
@@ -3673,14 +3684,20 @@ describe('community service', () => {
     const service = new WebCommunity(storage, runner, { concurrency: 2 });
     const lessons = service.practice().problems;
     expect(Object.keys(practiceProofs)).toEqual(lessons.map(problem => problem.id));
-    expect(lessons.map(problem => problem.id)).toEqual(
-      Array.from({ length: 60 }, (_, index) => `P${String(index + 1).padStart(3, '0')}`),
-    );
-    expect(
-      [800, 1000, 1200, 1400, 1600, 1800, 2000].map(
-        level => lessons.filter(problem => problem.difficulty === level).length,
-      ),
-    ).toEqual([6, 12, 11, 10, 9, 6, 6]);
+    expect(lessons.map(problem => problem.id)).toEqual([
+      'P033',
+      'P034',
+      'P035',
+      'P036',
+      'P045',
+      'P046',
+      'P047',
+      'P048',
+      'P057',
+      'P058',
+      'P059',
+      'P060',
+    ]);
     for (const lesson of lessons) {
       for (const field of [lesson.title, lesson.description, lesson.hint, lesson.topic]) {
         expect(field.zh.trim()).not.toBe('');
@@ -3688,14 +3705,14 @@ describe('community service', () => {
       }
       expect(JSON.stringify(lesson)).not.toContain(JSON.stringify(practiceProofs[lesson.id]!).slice(1, -1));
     }
-    const attempt = { taskId: 'P001', digest: lessons[0]!.digest, proof: 'trivial' };
+    const attempt = { taskId: 'P033', digest: lessons[0]!.digest, proof: 'trivial' };
     const first = service.submitPractice(alice, attempt).submission;
     service.submitPractice(bob, attempt);
     await service.settled();
     expect(calls[0]).toMatchObject({
-      candidateTarget: { name: 'solution', expectedType: 'TheoremOSCommunity.P001.Goal' },
+      candidateTarget: { name: 'solution', expectedType: 'TheoremOSCommunity.P033.Goal' },
       dependencySources: [
-        { file: 'TheoremOSCommunity/P001.lean', source: expect.stringContaining(lessons[0]!.statement) },
+        { file: 'TheoremOSCommunity/P033.lean', source: expect.stringContaining(lessons[0]!.statement) },
       ],
     });
     expect(service.practice(alice).problems[0]).toMatchObject({ solved: true, solvers: 2 });
@@ -4040,7 +4057,7 @@ describe('community routes', () => {
       (
         await request('/api/community/tasks', {
           client: admin,
-          body: { title: 'Warm-up', environment: 'standard', statement: 'True' },
+          body: { title: 'Cubes modulo six', environment: 'standard', statement: 'True' },
         })
       ).status,
     ).toBe(201);

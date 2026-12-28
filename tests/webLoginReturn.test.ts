@@ -32,7 +32,7 @@ describe('same-site app login returns', () => {
     expect(workbenchReturn('?entry=statement&template=cantor&environment=standard&lang=en')).toBe(expected);
     expect(workbenchReturn('?entry=statement&template=unknown&lang=en')).toBe('?lang=en');
     expect(workbenchReturn('?entry=statement&template=private&environment=mathlib&lang=en')).toBe('?lang=en');
-    expect(workbenchReturn('?entry=lean&template=polynomial&environment=standard&lang=en')).toBe('?lang=en');
+    expect(workbenchReturn('?entry=lean&template=cauchy-schwarz&environment=standard&lang=en')).toBe('?lang=en');
   });
 
   it.each([

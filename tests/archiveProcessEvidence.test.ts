@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,7 +12,7 @@ import { importMathCampaign } from '../scripts/import-math-campaign';
 const commit = 'a'.repeat(40),
   projected = 'b'.repeat(40),
   integrated = 'c'.repeat(40);
-const source = 'theorem pow_zero (n : Nat) : n ^ 0 = 1 := by simp\n';
+const source = `theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\n`;
 const hash = (value: string | Buffer) => crypto.createHash('sha256').update(value).digest('hex');
 const sourceHash = hash(source);
 function check(receiptId = 'lean-task', targetCommit = projected) {
@@ -246,14 +247,14 @@ describe('process archive enrichment', () => {
     git('init');
     const sources = [
       source,
-      'theorem pow_zero (n : Nat) : n ^ 0 = 1 := by omega\n',
-      'theorem pow_zero (n : Nat) : n ^ 0 = 1 := by exact Nat.pow_zero n\n',
+      'theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by omega\n',
+      `theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by\n  ${cubeTactic}\n`,
     ];
     const revisions = sources.map((code, index) => {
       fs.writeFileSync(path.join(repository, project, 'Submission.lean'), code);
       fs.writeFileSync(
         path.join(repository, project, 'Challenge.lean'),
-        'theorem pow_zero (n : Nat) : n ^ 0 = 1 := by sorry\n',
+        'theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n',
       );
       git('add', '.');
       git(
@@ -275,7 +276,7 @@ describe('process archive enrichment', () => {
       snapshot.solveFinishedAt = at;
       snapshot.model = 'fixture';
       snapshot.workerCount = 1;
-      snapshot.problem.targets = [{ theoremName: 'Demo.pow_zero' }];
+      snapshot.problem.targets = [{ theoremName: 'Demo.cube_mod_six' }];
       snapshot.cooperation.tasks = [];
       snapshot.cooperation.deliveries[0].id = `delivery-${index}`;
       snapshot.cooperation.deliveries[0].commit = revisions[index];

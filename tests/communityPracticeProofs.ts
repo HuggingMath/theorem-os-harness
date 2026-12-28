@@ -1,96 +1,4 @@
 export const practiceProofs: Record<string, string> = {
-  P001: 'intro P Q pair\nexact pair.left',
-  P002: 'intro P Q pair\nexact ⟨pair.right, pair.left⟩',
-  P003: 'intro P Q R pq qr hp\nexact qr (pq hp)',
-  P004: 'intro a b eq\nexact eq.symm',
-  P005: 'intro P Q hp hq\nexact ⟨hp, hq⟩',
-  P006: 'intro P Q hq\nexact Or.inr hq',
-  P007: 'intro n\nexact ⟨n + 1, rfl⟩',
-  P008: 'intro a b c ab cb\nexact ab.trans cb.symm',
-  P009: 'intro f a b eq\nrw [eq]',
-  P010: 'intro P Q pq nq hp\nexact nq (pq hp)',
-  P011: 'intro a b c\nrw [← Nat.add_assoc, Nat.add_comm a b, Nat.add_assoc]',
-  P012: 'intro f undo a b eq\nhave both := congrArg f eq\nrw [undo, undo] at both\nexact both',
-  P013: 'intro P Q R pr qr either\nexact either.elim pr qr',
-  P014: `intro xs ys
-induction xs with
-| nil => simp
-| cons x xs ih => simp only [List.cons_append, List.length_cons, ih, Nat.succ_add]`,
-  P015: 'intro P Q imply witness\nobtain ⟨n, hn⟩ := witness\nexact ⟨n, imply n hn⟩',
-  P016: `intro n
-induction n with
-| zero => rfl
-| succ n ih => rw [steps, ih]; omega`,
-  P017: `intro f xs ys
-induction xs with
-| nil => rfl
-| cons x xs ih => simp only [List.cons_append, List.map_cons, ih]`,
-  P018: `have push : ∀ (ys : List Nat) (x : Nat), flipList (ys ++ [x]) = x :: flipList ys := by
-  intro ys x
-  induction ys with
-  | nil => rfl
-  | cons y ys ih => simp only [List.cons_append, flipList, ih]
-intro xs
-induction xs with
-| nil => rfl
-| cons x xs ih => simp only [flipList, push, ih]`,
-  P019: 'intro a b c ab bc\nobtain ⟨k, hk⟩ := ab\nobtain ⟨m, hm⟩ := bc\nexact ⟨k * m, by rw [hm, hk, Nat.mul_assoc]⟩',
-  P020: `intro A B C x
-constructor
-· rintro ⟨ha, hb | hc⟩
-  · exact .inl ⟨ha, hb⟩
-  · exact .inr ⟨ha, hc⟩
-· rintro (⟨ha, hb⟩ | ⟨ha, hc⟩)
-  · exact ⟨ha, .inl hb⟩
-  · exact ⟨ha, .inr hc⟩`,
-  P021: `intro xs
-induction xs with
-| nil => intro acc; rfl
-| cons x xs ih =>
-  intro acc
-  rw [accumulate, accumulate, Nat.zero_add, ih (acc + x), ih x, Nat.add_assoc]`,
-  P022: `intro n
-induction n with
-| zero => exact ⟨0, rfl⟩
-| succ n ih =>
-  obtain ⟨k, hk⟩ := ih
-  refine ⟨k + (n + 1), ?_⟩
-  rw [Nat.mul_succ, Nat.succ_mul n (n + 1), hk]
-  omega`,
-  P023: `intro f step n k
-induction k with
-| zero => exact Nat.le_refl _
-| succ k ih => exact Nat.le_trans (Nat.succ_le_succ ih) (step (n + k))`,
-  P024: `intro n
-induction n with
-| zero => rfl
-| succ n ih =>
-  rw [triangle, Nat.mul_add, ih, Nat.mul_succ (n + 1), Nat.succ_mul n (n + 1)]
-  omega`,
-  P025: 'intro a b c\nrw [Nat.mul_comm c a, Nat.mul_add]',
-  P026: 'intro x y c eq\nrw [Nat.add_comm y c] at eq\nexact Nat.add_left_cancel eq',
-  P027: 'intro a b c d k pos eq\napply Nat.eq_of_mul_eq_mul_left pos\nrw [Nat.mul_add, Nat.mul_add, eq]',
-  P028: 'intro a b c d x\nrw [Nat.mul_add, Nat.mul_assoc, Nat.add_assoc]',
-  P029: 'intro a b\nrw [Nat.add_mul, Nat.mul_add, Nat.mul_add, Nat.mul_comm b a]\nomega',
-  P030: `intro f add n
-induction n with
-| zero =>
-  have eq := add 0 0
-  rw [Nat.add_zero] at eq
-  rw [Nat.zero_mul]
-  omega
-| succ n ih => rw [add, ih, Nat.succ_mul]`,
-  P031: `intro base m n
-induction n with
-| zero => simp [repeatMul]
-| succ n ih =>
-  have step : ∀ k, repeatMul base (k + 1) = repeatMul base k * base := by intro k; rw [repeatMul]
-  change repeatMul base (m + n + 1) = _
-  rw [step (m + n), step n, ih, Nat.mul_assoc]`,
-  P032: `intro n
-induction n with
-| zero => rfl
-| succ n ih => rw [layers, ih, Nat.succ_mul n (n + 1), Nat.mul_succ n n]; omega`,
   P033: `intro q n
 induction n with
 | zero => simp [geometric]
@@ -135,26 +43,6 @@ have pair : formula n ∧ formula (n + 1) := by
     rw [first, second]
     omega
 exact pair.left`,
-  P037: 'intro d a b left right\nexact Nat.dvd_add left right',
-  P038: 'intro n\nhave bound := Nat.mod_lt n (by decide : 0 < 3)\nomega',
-  P039: 'intro n d\nrw [Nat.mul_comm, Nat.add_comm, Nat.mod_add_div]',
-  P040: 'intro d a b x y left right\nexact Nat.dvd_add (Nat.dvd_mul_left_of_dvd left x) (Nat.dvd_mul_left_of_dvd right y)',
-  P041: 'intro a b\nrefine ⟨a * (2 * b + 1) + b, ?_⟩\nrw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]\nomega',
-  P042: `intro a b
-apply Nat.dvd_antisymm
-· exact Nat.dvd_gcd (Nat.gcd_dvd_right a b) (Nat.gcd_dvd_left a b)
-· exact Nat.dvd_gcd (Nat.gcd_dvd_right b a) (Nat.gcd_dvd_left b a)`,
-  P043: `intro n
-rw [Nat.mul_mod]
-have residues : n % 3 = 0 ∨ n % 3 = 1 ∨ n % 3 = 2 := by omega
-rcases residues with eq | eq | eq <;> rw [eq] <;> decide`,
-  P044: `intro n
-have residue : 4 ^ n % 3 = 1 := by
-  induction n with
-  | zero => rfl
-  | succ n ih => rw [Nat.pow_succ, Nat.mul_mod, ih]
-apply Nat.dvd_of_mod_eq_zero
-omega`,
   P045: `intro n odd
 have residues : n % 8 = 1 ∨ n % 8 = 3 ∨ n % 8 = 5 ∨ n % 8 = 7 := by omega
 rw [Nat.mul_mod]
@@ -184,46 +72,6 @@ have left := Nat.dvd_mul_left_of_dvd (Nat.gcd_dvd_left (2 * n + 1) (3 * n + 2)) 
 have right := Nat.dvd_mul_left_of_dvd (Nat.gcd_dvd_right (2 * n + 1) (3 * n + 2)) 2
 rw [show 2 * (3 * n + 2) = 3 * (2 * n + 1) + 1 by omega] at right
 exact Nat.dvd_one.mp ((Nat.dvd_add_iff_right left).mpr right)`,
-  P049: 'intro xs\nsimp only [List.length_append, List.length_map]\nomega',
-  P050: 'intro n\nrw [Nat.pow_succ, Nat.mul_two]',
-  P051: `intro n
-induction n with
-| zero => rfl
-| succ n ih => rw [choose, choose, ih, Nat.add_comm]`,
-  P052: `intro xs ys
-induction xs with
-| nil => simp
-| cons x xs ih => simp only [List.flatMap_cons, List.length_append, List.length_map, ih, List.length_cons, Nat.succ_mul, Nat.add_comm]`,
-  P053: `intro n
-induction n with
-| zero => intro k lt; cases k with
-  | zero => omega
-  | succ k => rfl
-| succ n ih =>
-  intro k lt
-  cases k with
-  | zero => omega
-  | succ k => rw [choose, ih k (by omega), ih (k + 1) (by omega)]`,
-  P054: `intro xs
-induction xs with
-| nil => rfl
-| cons x xs ih => rw [selections, List.length_append, List.length_map, ih, List.length_cons, Nat.pow_succ, Nat.mul_two]`,
-  P055: `have single : ∀ m, choose m 1 = m := by
-  intro m
-  induction m with
-  | zero => rfl
-  | succ m ih => rw [choose, choose, ih, Nat.add_comm]
-intro n
-induction n with
-| zero => rfl
-| succ n ih =>
-  rw [choose, single, Nat.mul_add, ih, Nat.mul_succ (n + 1), Nat.succ_mul n (n + 1)]
-  omega`,
-  P056: `intro test xs
-induction xs with
-| nil => rfl
-| cons x xs ih =>
-  cases eq : test x <;> simp [List.filter_cons, eq] <;> omega`,
   P057: `intro k n
 induction n with
 | zero => rfl

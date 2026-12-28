@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -35,10 +36,9 @@ afterEach(() => {
   roots.splice(0).forEach(root => fs.rmSync(root, { recursive: true, force: true }));
 });
 const file = 'Submission/Library/Fixture/Arithmetic.lean';
-const reference = { file, name: 'Frozen.pow_zero' };
-const challenge = 'namespace Current\ntheorem target (n : Nat) : n ^ 0 = 1 := by sorry\nend Current\n';
-const source =
-  'namespace Frozen\nprivate theorem hidden : True := trivial\ntheorem pow_zero (n : Nat) : n ^ 0 = 1 := Nat.pow_zero n\nend Frozen\n';
+const reference = { file, name: 'Frozen.cube_mod_six' };
+const challenge = 'namespace Current\ntheorem target (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\nend Current\n';
+const source = `namespace Frozen\nprivate theorem hidden : True := trivial\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\nend Frozen\n`;
 const environmentDigest = 'installed-library-environment';
 const lean = newestLeanBinary();
 function fixture(options: { source?: string; challenge?: string } = {}) {
@@ -46,7 +46,7 @@ function fixture(options: { source?: string; challenge?: string } = {}) {
   roots.push(root);
   const receipt = bootstrapLeanTask(path.join(root, 'workspace'), {
     source: options.challenge ?? challenge,
-    task: 'Prove the power identity.',
+    task: 'Prove the congruence.',
     libraryPack: {
       schema: LIBRARY_PACK_SCHEMA,
       modules: [
@@ -120,14 +120,20 @@ describe('host applications of installed theorems', () => {
         task: CooperativeTask =
           kind === 'goal'
             ? f.task
-            : { ...f.task, id: 'helper', kind, theoremName: 'Current.helper', type: 'forall (n : Nat), n ^ 0 = 1' };
+            : {
+                ...f.task,
+                id: 'helper',
+                kind,
+                theoremName: 'Current.helper',
+                type: 'forall (n : Nat), n ^ 3 % 6 = n % 6',
+              };
       const candidate = await prepareLibraryApplication({ ...f, task });
       expect(candidate).toMatchObject({ status: 'candidate', candidates: [reference], commit: expect.any(String) });
       const saved = read(f, candidate.commit!);
       expect(saved).toContain('import Submission.Library.Fixture.Arithmetic');
-      expect(saved).toContain('exact _root_.Frozen.pow_zero');
-      expect(saved).toContain('apply _root_.Frozen.pow_zero');
-      if (kind === 'lemma') expect(saved).toContain('theorem target (n : Nat) : n ^ 0 = 1 := by sorry');
+      expect(saved).toContain('exact _root_.Frozen.cube_mod_six');
+      expect(saved).toContain('apply _root_.Frozen.cube_mod_six');
+      if (kind === 'lemma') expect(saved).toContain('theorem target (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry');
       expect(saved).not.toContain('Frozen.hidden');
       expect(read(f)).toBe(challenge);
       expect(git(f.worktree, ['rev-parse', 'HEAD'])).toBe(f.seedCommit);
@@ -164,7 +170,7 @@ describe('host applications of installed theorems', () => {
         'namespace Probability\n' +
         Array.from(
           { length: 12 },
-          (_, i) => `theorem sum_biasedWeight_${i} (n : Nat) : n ^ 0 = 1 := Nat.pow_zero n\n`,
+          (_, i) => `theorem sum_biasedWeight_${i} (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\n`,
         ).join('') +
         'end Probability\n',
     });
@@ -253,7 +259,7 @@ describe('host applications of installed theorems', () => {
         'namespace Frozen\n' +
         Array.from(
           { length: 12 },
-          (_, index) => `def Nat_0_predicate_${index + 1} (n : Nat) : Prop := n ^ 0 = 1\n`,
+          (_, index) => `def Nat_0_predicate_${index + 1} (n : Nat) : Prop := n ^ 3 % 6 = n % 6\n`,
         ).join('') +
         'theorem usable (n : Nat) : n = n := rfl\nend Frozen\n',
     });
@@ -268,8 +274,10 @@ describe('host applications of installed theorems', () => {
     const f = fixture({
       source:
         'namespace Frozen\n' +
-        [1, 2, 3].map(index => `theorem needs_false_${index} (n : Nat) (h : False) : n ^ 0 = 1 := h.elim\n`).join('') +
-        'theorem late_identity (n : Nat) : n ^ 0 = 1 := Nat.pow_zero n\nend Frozen\n',
+        [1, 2, 3]
+          .map(index => `theorem needs_false_${index} (n : Nat) (h : False) : n ^ 3 % 6 = n % 6 := h.elim\n`)
+          .join('') +
+        `theorem late_identity (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\nend Frozen\n`,
     });
     const names = ['Frozen.needs_false_1', 'Frozen.needs_false_2', 'Frozen.needs_false_3', 'Frozen.late_identity'];
     searchSections(f, [{ pool: names.map(name => idFor(f, name)) }]);
@@ -284,10 +292,10 @@ describe('host applications of installed theorems', () => {
     const names = Array.from({ length: 13 }, (_, index) => `Frozen.identity_${index + 1}`);
     const f = fixture({
       source:
-        'namespace Frozen\nprivate theorem hidden (n : Nat) : n ^ 0 = 1 := Nat.pow_zero n\n' +
-        'def definition_identity (n : Nat) : n ^ 0 = 1 := Nat.pow_zero n\n' +
+        `namespace Frozen\nprivate theorem hidden (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\n` +
+        `def definition_identity (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\n` +
         names
-          .map(name => `theorem ${name.slice('Frozen.'.length)} (n : Nat) : n ^ 0 = 1 := Nat.pow_zero n\n`)
+          .map(name => `theorem ${name.slice('Frozen.'.length)} (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\n`)
           .join('') +
         'end Frozen\n',
     });
@@ -315,7 +323,7 @@ describe('host applications of installed theorems', () => {
   it('includes the original task text in the installed library retrieval', async () => {
     const f = fixture(),
       retrieval = searchSections(f, [{ pool: [idFor(f, reference.name)] }]);
-    const taskText = 'Use the installed arithmetic library to prove the original power identity.';
+    const taskText = 'Use the installed arithmetic library to prove the original congruence.';
     await prepareLibraryApplication({ ...f, taskText });
     expect(retrieval).toHaveBeenCalledWith(
       expect.objectContaining({ problem: f.problem, library: f.library, taskText }),
@@ -326,9 +334,10 @@ describe('host applications of installed theorems', () => {
     const f = fixture({
       source:
         'namespace Frozen\n' +
-        Array.from({ length: 12 }, (_, i) => `theorem blocked_${i} (n : Nat) (h : False) : n ^ 0 = 1 := h.elim\n`).join(
-          '',
-        ) +
+        Array.from(
+          { length: 12 },
+          (_, i) => `theorem blocked_${i} (n : Nat) (h : False) : n ^ 3 % 6 = n % 6 := h.elim\n`,
+        ).join('') +
         'theorem designated (n : Nat) : n = n := rfl\nend Frozen\n',
     });
     const application = await prepareLibraryApplication({ ...f, taskText: 'Use Frozen.designated.' });
@@ -351,7 +360,7 @@ describe('host applications of installed theorems', () => {
         earlier
           .map(
             index =>
-              `theorem needs_equality_${index} (a b : Nat) (_h : a - 0 = b - 0) : a + b = b + a := Nat.add_comm a b\n`,
+              `theorem needs_equality_${index} (a b : Nat) (_h : a % 6 = b % 6) : a + b = b + a := Nat.add_comm a b\n`,
           )
           .join('') +
         'theorem late_commute (a b : Nat) : a + b = b + a := Nat.add_comm a b\nend Frozen\n',
@@ -852,7 +861,7 @@ describe('host applications of installed theorems', () => {
       emit = vi.fn(),
       onProof = vi.fn(),
       prepare = vi.fn(prepareLibraryApplication);
-    const taskText = 'Use the installed arithmetic library to prove the original power identity.';
+    const taskText = 'Use the installed arithmetic library to prove the original congruence.';
     expect(
       await applyOriginalLibraryTasks({
         ...f,
@@ -868,7 +877,7 @@ describe('host applications of installed theorems', () => {
       }),
     ).toBe(1);
     expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ taskText }));
-    expect(read(f)).toContain('exact _root_.Frozen.pow_zero');
+    expect(read(f)).toContain('exact _root_.Frozen.cube_mod_six');
     expect(read(f)).not.toContain('by sorry');
     expect(onProof).toHaveBeenCalledOnce();
     expect(emit).toHaveBeenCalledWith(

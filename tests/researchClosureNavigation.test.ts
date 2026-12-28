@@ -21,7 +21,7 @@ describe('research closure login navigation', () => {
       task: 'lemma',
       taskVersion: 'v1',
       commit: 'b'.repeat(40),
-      q: 'pow_zero',
+      q: 'cube_mod_six',
       type: 'mathematics',
       area: 'Number theory',
       environment: 'all',

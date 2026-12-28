@@ -38,7 +38,7 @@ function execute(sessionId) {
     const name = task.theoremName.split('.').at(-1);
     const pattern = new RegExp('(theorem ' + name + '[^\\n]*:=)[^\\n]*');
     const before = fs.readFileSync(file, 'utf8');
-    const proof = scenario.invalid && name === 'one_pow' ? 'by rfl' : scenario.proofs[task.theoremName];
+    const proof = scenario.invalid && name === 'fifth_mod_thirty' ? 'by rfl' : scenario.proofs[task.theoremName];
     if (!proof || !pattern.test(before)) throw new Error('fixture_missing_frozen_goal');
     fs.writeFileSync(file, before.replace(pattern, (_match, prefix) => prefix + ' ' + proof));
     fs.writeFileSync(path.join(root, 'RESEARCH.md'), 'Saved only the assigned tutorial goal; host verification remains required.\n');

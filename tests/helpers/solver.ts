@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { LeanTaskReceipt } from '../../src/math/leanTask';
-import { bootstrapPowerTask } from './powerFixture';
+import { bootstrapResidueTask } from './residueFixture';
 import type { SolverRunState } from '../../src/solver/archive';
 import type { ResearchWorker } from '../../src/solver/modules/organization';
 import { git, readSolverProblem, type SolverProblem } from '../../src/solver/problem';
@@ -13,11 +13,11 @@ export type LocalExample = {
   problem: SolverProblem;
 };
 
-/** Bootstraps a two-target power problem into `<fresh temporary directory>/<name>` and reads its solver problem. */
+/** Bootstraps a two-target congruence problem into `<fresh temporary directory>/<name>` and reads its solver problem. */
 export function localExample(prefix: string, name = 'workspace'): LocalExample {
   const directory = temporaryDirectory(prefix);
   const workspace = path.join(directory, name);
-  const receipt = bootstrapPowerTask(workspace);
+  const receipt = bootstrapResidueTask(workspace);
   return { directory, workspace, receipt, problem: readSolverProblem(workspace, receipt.activeProblemPath) };
 }
 

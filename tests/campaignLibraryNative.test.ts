@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -51,7 +52,7 @@ describe('campaign library native continuation', () => {
       const logs = vi.spyOn(console, 'log').mockImplementation(() => {});
       const taskDirectory = path.join(root, 'tasks/Native');
       fs.mkdirSync(taskDirectory, { recursive: true, mode: 0o700 });
-      const source = 'namespace Original\ntheorem goal (n : Nat) : n ^ 0 = 1 := by sorry\nend Original\n';
+      const source = 'namespace Original\ntheorem goal (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\nend Original\n';
       const receipt = bootstrapLeanTask(path.join(taskDirectory, 'workspace'), {
         source,
         task: 'Prove the unchanged target.',
@@ -59,7 +60,7 @@ describe('campaign library native continuation', () => {
       const release = path.join(root, 'release');
       fs.mkdirSync(release);
       const file = 'Submission/Library/Campaign/Identity.lean',
-        moduleSource = 'namespace Campaign\ntheorem identity (n : Nat) : n ^ 0 = 1 := Nat.pow_zero n\nend Campaign\n';
+        moduleSource = `namespace Campaign\ntheorem identity (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\nend Campaign\n`;
       writeMathJsonDurable(path.join(release, 'library.json'), {
         schema: 'theorem-os.library-release.v1',
         repository: 'native-fixture',

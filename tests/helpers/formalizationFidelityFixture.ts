@@ -10,7 +10,7 @@ export function receiptFixture() {
   const bytes = gunzipSync(
     fs.readFileSync(new URL('../fixtures/formalization-fidelity-v1-lean4.37.json.gz', import.meta.url)),
   );
-  expect(mathDigest(bytes)).toBe('f26a1127f76de0548385a4311e708bcf392a9488357bf83d3d800c7a9dd8c28f');
+  expect(mathDigest(bytes)).toBe('7e0c9ca1443ea4e7144e84e335cd25e473e97cf7703d4e221a162408e2787a74');
   return JSON.parse(bytes.toString('utf8')) as {
     input: FormalizationReferenceInput;
     positive: FormalizationReferenceResult;

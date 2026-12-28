@@ -82,10 +82,10 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       const original = fs.readFileSync(source, 'utf8');
       if (mathlib && !/^import Mathlib\s/m.test(original)) throw new Error('web_fixture_mathlib_import_missing');
       const proof = mathlib
-        ? original.replace(/by sorry/g, message.includes('WEB_SMOKE_MATHLIB_INVALID') ? 'by exact True.intro' : 'by ring')
+        ? original.replace(/by sorry/g, message.includes('WEB_SMOKE_MATHLIB_INVALID') ? 'by exact True.intro' : 'by exact Finset.sum_mul_sq_le_sq_mul_sq Finset.univ a b')
         : message.includes('WEB_SMOKE_INVALID_PROOF')
-          ? 'namespace Tutorial\n\ntheorem pow_zero (n : Nat) : n ^ 0 = 1 := by exact True.intro\n\ntheorem one_pow (n : Nat) : 1 ^ n = 1 := by exact True.intro\n\nend Tutorial\n'
-          : 'namespace Tutorial\n\ntheorem pow_zero (n : Nat) : n ^ 0 = 1 := by rfl\n\ntheorem one_pow (n : Nat) : 1 ^ n = 1 := by exact Nat.one_pow n\n\nend Tutorial\n';
+          ? 'namespace Tutorial\n\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by exact True.intro\n\ntheorem fifth_mod_thirty (n : Nat) : n ^ 5 % 30 = n % 30 := by exact True.intro\n\nend Tutorial\n'
+          : 'namespace Tutorial\n\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by rw [Nat.pow_mod]; exact (show ∀ r : Fin 6, r.val ^ 3 % 6 = r.val by decide) ⟨n % 6, Nat.mod_lt _ (by decide)⟩\n\ntheorem fifth_mod_thirty (n : Nat) : n ^ 5 % 30 = n % 30 := by rw [Nat.pow_mod]; exact (show ∀ r : Fin 30, r.val ^ 5 % 30 = r.val by decide) ⟨n % 30, Nat.mod_lt _ (by decide)⟩\n\nend Tutorial\n';
       fs.writeFileSync(source, proof);
       send({ method: 'thread/tokenUsage/updated', params: { threadId,
         tokenUsage: { total: { totalTokens: 0 }, last: { inputTokens: 0 } } } });

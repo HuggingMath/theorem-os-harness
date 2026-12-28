@@ -21,11 +21,16 @@ const goal: CooperativeTask = {
   theoremName: 'Demo.original',
 };
 const record = (task: CooperativeTask): TaskRecord => ({ task, status: 'pending', attempts: 0 });
-const proposal = { id: 'recurrence', kind: 'lemma', type: '∀ n : ℕ, n ^ 0 = 1', theoremName: 'Demo.recurrence' };
+const proposal = {
+  id: 'recurrence',
+  kind: 'lemma',
+  type: '∀ n : ℕ, n ^ 3 % 6 = n % 6',
+  theoremName: 'Demo.recurrence',
+};
 const sourceUse = () => ({
   kind: 'mathlib',
   reference: 'Mathlib/Data/Nat/Basic.lean@pinned',
-  locator: 'Nat.pow_zero',
+  locator: 'Nat.pow_mod',
   assumptions: ['n : ℕ'],
   adaptation: 'Instantiate the frozen consumer at its natural-valued parameter.',
   consumer: { taskId: goal.id, taskDigest: taskVersion(goal) },

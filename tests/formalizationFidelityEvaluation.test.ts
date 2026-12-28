@@ -96,14 +96,14 @@ function fixture() {
   fs.writeFileSync(
     inputFile,
     JSON.stringify({
-      id: 'handwritten-power_id',
-      sourceFamily: 'handwritten-power_id',
+      id: 'handwritten-cube_mod_six',
+      sourceFamily: 'handwritten-cube_mod_six',
       split: 'test',
       kind: 'synthetic',
       label: 'correct',
       original: fixtureStatement,
       header: '',
-      candidate: 'theorem power_id (n : Nat) : n ^ 0 = 1 := by sorry\n',
+      candidate: 'theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n',
       labelProvenance: 'Handwritten synthetic routing label.',
     }) + '\n',
   );
@@ -153,13 +153,13 @@ function fidelity(input: StructuredReviewInput, source: string): FormalizationFi
       targetName: target.name,
       originalFragment: input.original,
       sourceClaim: input.original,
-      candidateClaim: 'Every natural number n satisfies n ^ 0 = 1.',
+      candidateClaim: 'Every natural number n satisfies n ^ 3 % 6 = n % 6.',
       hypothesisScope: 'There are no hypotheses beyond the natural-number domain.',
       quantifierOrder: 'The natural number n is universally quantified.',
       binderIds: target.context.bindings!.binders.map(binder => binder.id),
       conclusionDependencies: target.context.bindings!.conclusionDependencies,
     })),
-    sourceContract: { source, pairs: [{ candidateTarget: 'power_id', referenceTarget: 'power_id' }] },
+    sourceContract: { source, pairs: [{ candidateTarget: 'cube_mod_six', referenceTarget: 'cube_mod_six' }] },
   };
 }
 function sessions(options: { failedCorrespondence?: ReviewRole; forceRecheck?: boolean } = {}) {
@@ -203,7 +203,7 @@ function sessions(options: { failedCorrespondence?: ReviewRole; forceRecheck?: b
           if (role === 'primary' && options.forceRecheck) {
             const conclusion = review.correspondences.find(item => item.aspect === 'conclusions')!;
             conclusion.relation = 'equivalent';
-            conclusion.forwardArgument = 'Both claims state the same natural-number power identity.';
+            conclusion.forwardArgument = 'Both claims state the same natural-number congruence.';
             conclusion.reverseArgument = 'Reading that same identity gives the reverse direction.';
           }
           output = review;

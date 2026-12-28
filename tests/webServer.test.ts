@@ -686,7 +686,7 @@ describe('web HTTP boundary with disposable local servers and no model calls', (
       expect(environment).not.toHaveProperty('files');
       expect(environment).not.toHaveProperty('dependencyDigest');
     }
-    const template = alice.session.templates.find(template => template.id === 'polynomial');
+    const template = alice.session.templates.find(template => template.id === 'cauchy-schwarz');
     expect(template?.environment).toBe('mathlib');
     expect(template?.source).toContain('import Mathlib');
     expect(alice.session.templates.every(template => template.environment === 'mathlib')).toBe(true);

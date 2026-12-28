@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { powerProof } from './helpers/powerFixture';
+import { residueProof } from './helpers/residueFixture';
 import { bootstrapLeanTask } from '../src/math/leanTask';
 import { inspectLeanDeclarationRegions } from '../src/math/leanSource';
 import { mathDigest } from '../src/math/mathRuntimeIo';
@@ -40,9 +40,9 @@ describe('projection dependency hints', () => {
     const file = path.join(example.receipt.projectRoot, 'Submission.lean');
     fs.writeFileSync(
       file,
-      powerProof.replace(
-        'theorem one_pow',
-        'def bridge : Nat := by\n  have h := pow_zero 0\n  exact 0\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem one_pow',
+      residueProof.replace(
+        'theorem fifth_mod_thirty',
+        'def bridge : Nat := by\n  have h := cube_mod_six 0\n  exact 0\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem fifth_mod_thirty',
       ),
     );
     const commit = commitSolverSources(example.problem, example.workspace);
@@ -50,7 +50,7 @@ describe('projection dependency hints', () => {
     const before = projector(helper, []).get('Submission.lean');
     const hints = projector.dependencyHints(helper, []);
     const rootRegion = inspectLeanDeclarationRegions(fs.readFileSync(file, 'utf8')).find(
-      item => item.name === 'pow_zero',
+      item => item.name === 'cube_mod_six',
     )!;
     expect(hints[0]!.root.declarationDigest).toBe(
       mathDigest(fs.readFileSync(file, 'utf8').slice(rootRegion.startOffset, rootRegion.endOffset)),
@@ -60,12 +60,12 @@ describe('projection dependency hints', () => {
       expect.arrayContaining([
         expect.objectContaining({
           consumer: expect.objectContaining({ taskId: 'helper', taskDigest: taskVersion(helper) }),
-          root: expect.objectContaining({ name: 'Tutorial.pow_zero', removedBecause: 'excluded-original-target' }),
+          root: expect.objectContaining({ name: 'Tutorial.cube_mod_six', removedBecause: 'excluded-original-target' }),
           path: expect.arrayContaining([expect.objectContaining({ name: 'Tutorial.bridge' })]),
         }),
       ]),
     );
-    expect(projector.dependencyHints(helper, ['Tutorial.pow_zero'])).toEqual([]);
+    expect(projector.dependencyHints(helper, ['Tutorial.cube_mod_six'])).toEqual([]);
   });
 
   it('preserves exact namespace identities through two frozen definitions', () => {
@@ -143,14 +143,17 @@ describe('projection dependency hints', () => {
     cleanup.push(example.directory);
     fs.writeFileSync(
       path.join(example.receipt.projectRoot, 'Submission.lean'),
-      powerProof.replace('theorem one_pow', 'lemma helper (pow_zero : Nat) : False := by trivial\n\ntheorem one_pow'),
+      residueProof.replace(
+        'theorem fifth_mod_thirty',
+        'lemma helper (cube_mod_six : Nat) : False := by trivial\n\ntheorem fifth_mod_thirty',
+      ),
     );
     const commit = commitSolverSources(example.problem, example.workspace);
     expect(
       createTaskSourceProjector(example.problem, example.workspace, commit).dependencyHints(
         {
           ...helper,
-          type: '∀ pow_zero : Nat, False',
+          type: '∀ cube_mod_six : Nat, False',
         },
         [],
       ),
@@ -162,9 +165,9 @@ describe('projection dependency hints', () => {
     cleanup.push(example.directory);
     fs.writeFileSync(
       path.join(example.receipt.projectRoot, 'Submission.lean'),
-      powerProof.replace(
-        'theorem one_pow',
-        'def bridge : Nat := by\n  let pow_zero := 0\n  exact pow_zero\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem one_pow',
+      residueProof.replace(
+        'theorem fifth_mod_thirty',
+        'def bridge : Nat := by\n  let cube_mod_six := 0\n  exact cube_mod_six\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem fifth_mod_thirty',
       ),
     );
     const commit = commitSolverSources(example.problem, example.workspace);
@@ -178,10 +181,10 @@ describe('projection dependency hints', () => {
     cleanup.push(example.directory);
     fs.writeFileSync(
       path.join(example.receipt.projectRoot, 'Submission.lean'),
-      powerProof.replace(
-        'theorem one_pow',
+      residueProof.replace(
+        'theorem fifth_mod_thirty',
         'lemma draft : True := by sorry\n\ndef bridge : Nat := by\n  have h := draft\n  exact 0\n' +
-          '\nlemma helper : bridge = 0 := by rfl\n\ntheorem one_pow',
+          '\nlemma helper : bridge = 0 := by rfl\n\ntheorem fifth_mod_thirty',
       ),
     );
     const commit = commitSolverSources(example.problem, example.workspace);
@@ -195,9 +198,9 @@ describe('projection dependency hints', () => {
     cleanup.push(example.directory);
     fs.writeFileSync(
       path.join(example.receipt.projectRoot, 'Submission.lean'),
-      powerProof.replace(
-        'theorem one_pow',
-        'def bridge : Nat := by\n  have h := pow_zero 0\n  exact 0\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem one_pow',
+      residueProof.replace(
+        'theorem fifth_mod_thirty',
+        'def bridge : Nat := by\n  have h := cube_mod_six 0\n  exact 0\n\nlemma helper : bridge = 0 := by rfl\n\ntheorem fifth_mod_thirty',
       ),
     );
     const commit = commitSolverSources(example.problem, example.workspace);
@@ -239,7 +242,7 @@ describe('projection dependency hints', () => {
         }),
       ],
     });
-    expect(proof.projectionDependencyHints![0]!.root.name).toBe('Tutorial.pow_zero');
+    expect(proof.projectionDependencyHints![0]!.root.name).toBe('Tutorial.cube_mod_six');
     expect(proof.references).toBeUndefined();
     expect(checker.verify).toHaveBeenCalled();
   });

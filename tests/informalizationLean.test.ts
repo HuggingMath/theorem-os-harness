@@ -25,14 +25,18 @@ describe.skipIf(process.env.THEOREMOS_TEST_REFERENCE_LEAN !== '1')('informalizat
       ['lib_fact', 'theorem', 'Lib'],
       ['double', 'definition', 'Proof'],
       ['double_eq', 'theorem', 'Proof'],
-      ['double_sub_zero', 'theorem', 'Proof'],
+      ['double_division', 'theorem', 'Proof'],
     ]);
     const byName = new Map(outline.units.map(unit => [unit.name, unit]));
-    expect(byName.get('double_sub_zero')!.proofDependencies).toEqual(expect.arrayContaining(['double_eq', 'lib_fact']));
+    expect(byName.get('double_division')!.proofDependencies).toEqual(expect.arrayContaining(['double_eq', 'lib_fact']));
     expect(byName.get('double_eq')!.statementDependencies).toEqual(['double']);
-    expect(byName.get('lib_fact')!.source).toBe('theorem lib_fact (n : Nat) : n - 0 = n := rfl');
+    expect(byName.get('lib_fact')!.source).toBe(
+      'theorem lib_fact (n : Nat) : n % 6 + 6 * (n / 6) = n := Nat.mod_add_div n 6',
+    );
     expect(byName.get('double')!.source).toBe('/-- Twice a number. -/\ndef double (n : Nat) : Nat := n + n');
-    expect(byName.get('double_sub_zero')!.signature).toBe('double_sub_zero (n : Nat) : double (n - 0) = 2 * n');
+    expect(byName.get('double_division')!.signature).toBe(
+      'double_division (n : Nat) : double (n % 6 + 6 * (n / 6)) = 2 * n',
+    );
     expect(outline.axioms).not.toContain('sorryAx');
     // Goals Lean printed around each tactic as written.
     expect(outline.goalStates).toEqual({ protocol: 'lean-tactic-goals-v1', status: 'complete' });
@@ -43,8 +47,8 @@ describe.skipIf(process.env.THEOREMOS_TEST_REFERENCE_LEAN !== '1')('informalizat
       ['unfold double', ['n : Nat\n⊢ double n = 2 * n'], ['n : Nat\n⊢ n + n = 2 * n']],
       ['omega', ['n : Nat\n⊢ n + n = 2 * n'], []],
     ]);
-    expect(tactics('double_sub_zero')).toEqual([
-      ['rw [lib_fact]', ['n : Nat\n⊢ double (n - 0) = 2 * n'], ['n : Nat\n⊢ double n = 2 * n']],
+    expect(tactics('double_division')).toEqual([
+      ['rw [lib_fact]', ['n : Nat\n⊢ double (n % 6 + 6 * (n / 6)) = 2 * n'], ['n : Nat\n⊢ double n = 2 * n']],
       ['exact double_eq n', ['n : Nat\n⊢ double n = 2 * n'], []],
     ]);
   }, 600_000);

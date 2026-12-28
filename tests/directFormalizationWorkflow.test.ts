@@ -172,21 +172,25 @@ function withProviderRequests(
 // Isolated scheduling and evidence tests use synthetic compiler receipts; no model or Lean process runs here.
 describe('direct formalization workflow', () => {
   it.each([
-    ['设 n 是自然数，求证 n^0=1。我的证明：每个自然数都等于零，代入即得。', '每个自然数都等于零', 'incorrect'],
+    ['设 n 是自然数，求证 n^3%6=n%6。我的证明：每个自然数都等于零，代入即得。', '每个自然数都等于零', 'incorrect'],
     [
-      'For a natural number n prove n^0=1. My proof: every natural number is zero, so substitute zero.',
+      'For a natural number n prove n^3%6=n%6. My proof: every natural number is zero, so substitute zero.',
       'every natural number is zero',
       'incorrect',
     ],
-    ['设 n 是自然数，求证 n^0=1。由 n 是自然数得 n=0，所以 n^0=1。', '由 n 是自然数得 n=0', 'incorrect'],
-    ['Prove n^0=1. Since n is natural, n=0. Substituting gives the result.', 'Since n is natural, n=0', 'incorrect'],
+    ['设 n 是自然数，求证 n^3%6=n%6。由 n 是自然数得 n=0，所以 n^3%6=n%6。', '由 n 是自然数得 n=0', 'incorrect'],
     [
-      'Prove n^0=1. By the definition of exponentiation, n^0 reduces to 1, so the equality holds.',
-      'n^0 reduces to 1',
+      'Prove n^3%6=n%6. Since n is natural, n=0. Substituting gives the result.',
+      'Since n is natural, n=0',
+      'incorrect',
+    ],
+    [
+      'Prove n^3%6=n%6. By checking all six residues, we obtain the same remainder after cubing.',
+      'checking all six residues',
       'sound',
     ],
   ] as const)('requests a missing review before compiling %s', async (statement, step, verdict) => {
-    const reason = verdict === 'sound' ? 'Exponentiation recurses on the second argument.' : 'Take n = 1.';
+    const reason = verdict === 'sound' ? 'Cubing preserves each of the six residues.' : 'Take n = 1.';
     const attemptReview = { step, verdict, reason, correction: null };
     const candidate = candidateFixture(statement);
     const f = fixture(
@@ -214,11 +218,11 @@ describe('direct formalization workflow', () => {
   });
 
   it.each([
-    '设 n 是自然数，求证 n^0=1。',
-    '设 n 是自然数，求证 n^0=1。我的思路：可以试试归纳法。',
-    'For any natural number n prove n^0=1. My suggestion is to use induction.',
-    'Prove that if n is a natural number, then n ^ 0 = 1.',
-    'Prove n^0=1. My attempt: use induction.',
+    '设 n 是自然数，求证 n^3%6=n%6。',
+    '设 n 是自然数，求证 n^3%6=n%6。我的思路：可以试试归纳法。',
+    'For any natural number n prove n^3%6=n%6. My suggestion is to use induction.',
+    'Prove that if n is a natural number, then n ^ 3 % 6 = n % 6.',
+    'Prove n^3%6=n%6. My attempt: use induction.',
   ])('accepts null without a repair for a goal or method only: %s', async statement => {
     const f = fixture([], { statement, execution: 'model', outputDelivery: 'file', maxRounds: 1, maxTotalTokens: 3 });
     const result = await runFormalization(f.directory, f.root, {
@@ -232,7 +236,7 @@ describe('direct formalization workflow', () => {
   it.each(['null', 'missing'])(
     'limits repeated %s reviews and reports the omission separately from compiler approval',
     async kind => {
-      const statement = 'Prove n^0=1. My proof: every natural number is zero.';
+      const statement = 'Prove n^3%6=n%6. My proof: every natural number is zero.';
       const candidate = candidateFixture(statement);
       if (kind === 'null') candidate.attemptReview = null;
       const f = fixture([candidate, candidate], {
@@ -263,7 +267,7 @@ describe('direct formalization workflow', () => {
   );
 
   it('keeps the watcher from submitting stale null bytes at the start of the repair turn', async () => {
-    const statement = 'Prove n^0=1. My proof: every natural number is zero.';
+    const statement = 'Prove n^3%6=n%6. My proof: every natural number is zero.';
     const candidate = candidateFixture(statement);
     const attemptReview = {
       step: 'every natural number is zero',
@@ -320,7 +324,7 @@ describe('direct formalization workflow', () => {
   });
 
   it('reads a pre-review replay with a draft and no assessment field', async () => {
-    const statement = 'Prove n^0=1. My proof: every natural number is zero.';
+    const statement = 'Prove n^3%6=n%6. My proof: every natural number is zero.';
     const f = fixture([candidateFixture(statement)], { statement, maxRounds: 1, maxTotalTokens: 2 });
     const result = await runFormalization(f.directory, f.root, {
       openSession: f.openSession,
@@ -366,7 +370,7 @@ describe('direct formalization workflow', () => {
     'keeps the assessment separate from the Lean target for $statement',
     async ({ statement, hypothesis, attemptReview }) => {
       const source =
-        'import Mathlib\ntheorem power_id (x : ℝ)' + hypothesis + ' (h : x ^ 2 = 1) : x ^ 4 = 1 := by sorry\n';
+        'import Mathlib\ntheorem cube_mod_six (x : ℝ)' + hypothesis + ' (h : x ^ 2 = 1) : x ^ 4 = 1 := by sorry\n';
       const candidate = { ...candidateFixture(statement), source, attemptReview };
       const f = fixture([candidate], { statement, environment: 'mathlib', maxRounds: 1 });
       const result = await runFormalization(f.directory, f.root, {
@@ -384,8 +388,13 @@ describe('direct formalization workflow', () => {
   );
 
   it('repairs missing reviews and invented quotations before compiling a new direct submission', async () => {
-    const statement = 'Prove n ^ 0 = 1. My attempt: n ^ 0 = 0 for every natural n.';
-    const attemptReview = { step: 'n ^ 0 = 0', verdict: 'incorrect' as const, reason: 'Take n = 1.', correction: null };
+    const statement = 'Prove n ^ 3 % 6 = n % 6. My attempt: n ^ 3 % 6 = 0 for every natural n.';
+    const attemptReview = {
+      step: 'n ^ 3 % 6 = 0',
+      verdict: 'incorrect' as const,
+      reason: 'Take n = 1.',
+      correction: null,
+    };
     const repaired = { ...candidateFixture(statement), attemptReview };
     const f = fixture(
       [candidateFixture(statement), { ...repaired, attemptReview: { ...attemptReview, step: 'n = 42' } }, repaired],
@@ -631,7 +640,7 @@ describe('direct formalization workflow', () => {
       }),
       elaborate: async (_directory, compiledSource, environment, limits) => {
         compilations++;
-        expect(compiledSource).toContain('theorem power_id');
+        expect(compiledSource).toContain('theorem cube_mod_six');
         return syntheticElaboration(compiledSource, environment, limits);
       },
     });
@@ -710,7 +719,7 @@ describe('direct formalization workflow', () => {
   ])(
     'repairs an inexact coverage quote in the same generator thread before compiling unchanged Lean source (%s)',
     async (_caseName, suffix) => {
-      const statement = 'For every natural number n ({n} ⊆ ℕ), prove n ^ 0 = 1.' + suffix;
+      const statement = 'For every natural number n ({n} ⊆ ℕ), prove n ^ 3 % 6 = n % 6.' + suffix;
       const repaired = candidateFixture(statement),
         invalid = { ...repaired, coverage: [{ ...repaired.coverage[0], originalText: statement.replace('⊆', '⊔') }] };
       const f = fixture([invalid, repaired], { statement, maxRounds: 2 });

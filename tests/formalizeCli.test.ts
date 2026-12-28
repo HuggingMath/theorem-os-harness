@@ -44,7 +44,7 @@ function fixture() {
   roots.push(base);
   const taskFile = path.join(base, 'original.txt'),
     manifest = path.join(base, 'stand-in-build.json');
-  fs.writeFileSync(taskFile, 'For every natural number n, n ^ 0 = 1.\n');
+  fs.writeFileSync(taskFile, 'For every natural number n, n ^ 3 % 6 = n % 6.\n');
   fs.writeFileSync(manifest, '{\n  "testOnly": true\n}\n');
   const directory = path.join(base, 'request');
   const args = [
@@ -53,7 +53,7 @@ function fixture() {
     '--directory',
     directory,
     '--problem',
-    'natural_pow_zero',
+    'natural_cube_mod_six',
     '--task-file',
     taskFile,
     '--build-manifest',
@@ -75,7 +75,7 @@ async function retrievalFixture(f: ReturnType<typeof fixture>) {
   );
   fs.writeFileSync(
     path.join(packageRoot, 'Mathlib/Natural.lean'),
-    'lemma pow_zero (n : Nat) : n ^ 0 = 1 := by sorry\n',
+    'lemma cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n',
   );
   const corpus = JSON.stringify(await createMathRetrievalCorpus(workspace, ['mathlib']));
   fs.writeFileSync(corpusFile, corpus);
@@ -153,7 +153,7 @@ describe('formalize offline CLI', () => {
       modelInvoked: false,
       proofVerified: false,
       request: {
-        problemId: 'natural_pow_zero',
+        problemId: 'natural_cube_mod_six',
         environment: 'mathlib',
         execution: 'model',
         model: 'deepseek-flash',
@@ -569,8 +569,8 @@ describe('formalize offline CLI', () => {
         ],
       }),
     );
-    fs.writeFileSync(referenceFile, 'theorem gold (n : Nat) : n ^ 0 = 1 := by sorry\n');
-    fs.writeFileSync(pairsFile, JSON.stringify([{ candidateTarget: 'power_id', referenceTarget: 'gold' }]));
+    fs.writeFileSync(referenceFile, 'theorem gold (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n');
+    fs.writeFileSync(pairsFile, JSON.stringify([{ candidateTarget: 'cube_mod_six', referenceTarget: 'gold' }]));
     const result = await invoke([
       ...f.args,
       '--review-config',
@@ -607,8 +607,8 @@ describe('formalize offline CLI', () => {
       const f = fixture(),
         referenceFile = path.join(f.base, 'reference.lean'),
         pairsFile = path.join(f.base, 'pairs.json');
-      fs.writeFileSync(referenceFile, 'theorem gold (n : Nat) : n ^ 0 = 1 := by sorry\n');
-      fs.writeFileSync(pairsFile, JSON.stringify([{ candidateTarget: 'power_id', referenceTarget: 'gold' }]));
+      fs.writeFileSync(referenceFile, 'theorem gold (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n');
+      fs.writeFileSync(pairsFile, JSON.stringify([{ candidateTarget: 'cube_mod_six', referenceTarget: 'gold' }]));
       await invoke([
         ...f.args,
         '--reference-file',
@@ -797,7 +797,7 @@ describe('formalize offline CLI', () => {
 
   it('writes the offline comparison page of an approved run without a model', async () => {
     const run = await approvedFormalization(roots),
-      output = path.join(path.dirname(run), 'power_id.html');
+      output = path.join(path.dirname(run), 'cube_mod_six.html');
     const evidence = readFormalizationArtifact(path.join(run, 'artifact'));
     expect(await invoke(['--phase', 'report', '--directory', run, '--output', output])).toMatchObject({
       code: 0,
@@ -809,7 +809,7 @@ describe('formalize offline CLI', () => {
         requestDigest: formalizationDigest(readFormalizationRequest(run)),
         output,
         bytes: fs.statSync(output).size,
-        targets: ['power_id'],
+        targets: ['cube_mod_six'],
         correspondences: 6,
         locatedCorrespondences: 5,
       },

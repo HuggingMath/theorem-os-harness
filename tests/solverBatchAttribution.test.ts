@@ -465,8 +465,8 @@ describe('task proof batch views', () => {
       fs
         .readFileSync(file, 'utf8')
         .replace(
-          'theorem pow_zero',
-          'lemma first : True := by trivial\nlemma second : True := by trivial\n\ntheorem pow_zero',
+          'theorem cube_mod_six',
+          'lemma first : True := by trivial\nlemma second : True := by trivial\n\ntheorem cube_mod_six',
         ),
     );
     commit = commitSolverSources(problem, workspace);

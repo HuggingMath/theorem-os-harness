@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -23,10 +24,10 @@ import { proofOutline, verificationKit, zip } from '../apps/web/verificationKit'
 
 const sample = loadWebSample()!.run;
 const source =
-  'namespace A\n\ntheorem main (n : Nat) : n ^ 0 = 1 := by sorry\n\ntheorem other : True := by sorry\n\nend A\n';
+  'namespace A\n\ntheorem main (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n\ntheorem other : True := by sorry\n\nend A\n';
 const proof =
-  'namespace A\n\nlemma helper (n : Nat) : n ^ 0 = 1 := rfl\n\ndef twice (n : Nat) := n + n\n\n' +
-  'theorem main (n : Nat) : n ^ 0 = 1 := helper n\n\ntheorem other : True := trivial\n\nend A\n';
+  `namespace A\n\nlemma helper (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\n\ndef twice (n : Nat) := n + n\n\n` +
+  'theorem main (n : Nat) : n ^ 3 % 6 = n % 6 := helper n\n\ntheorem other : True := trivial\n\nend A\n';
 const verified = (rows: Record<string, unknown>[]) => ({
   evaluator: { verification: { verification: { results: rows } } },
 });
@@ -59,7 +60,7 @@ describe('proofOutline', () => {
           {
             theoremName: 'A.main',
             axioms: ['propext', 'Bad.axiom'],
-            elaboratedDeclarationType: '∀ (n : ℕ), n ^ 0 = 1',
+            elaboratedDeclarationType: '∀ (n : ℕ), n ^ 3 % 6 = n % 6',
             declarationReferences: references('A.helper', 'A.main', 'Mathlib.foo'),
           },
           { theoremName: 'A.other', axioms: [], declarationReferences: references() },
@@ -75,7 +76,7 @@ describe('proofOutline', () => {
     ]);
     const [main, other, helper, twice] = outline.declarations;
     expect(main).toMatchObject({
-      type: '∀ (n : ℕ), n ^ 0 = 1',
+      type: '∀ (n : ℕ), n ^ 3 % 6 = n % 6',
       uses: ['A.helper'],
       axioms: ['propext', 'Bad.axiom'],
       nonstandardAxioms: ['Bad.axiom'],

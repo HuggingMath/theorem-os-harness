@@ -23,10 +23,10 @@ import {
 } from '../../src/math/formalizationReviewV2';
 
 // Synthetic compiler/session evidence for disposable contract tests only, never real benchmark evidence.
-export const fixtureStatement = 'For every natural number n, prove n ^ 0 = 1.';
+export const fixtureStatement = 'For every natural number n, prove n ^ 3 % 6 = n % 6.';
 export function candidateFixture(
   statement = fixtureStatement,
-  source = 'theorem power_id (n : Nat) : n ^ 0 = 1 := by sorry\n',
+  source = 'theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n',
 ): FormalizationCandidate {
   const targetNames = formalizationTargets(source).map(target => target.name);
   return {
@@ -249,14 +249,14 @@ export function syntheticElaboration(
     targets: targets.map(item => ({
       ...item,
       context: {
-        type: 'forall (n : Nat), n ^ 0 = 1',
+        type: 'forall (n : Nat), n ^ 3 % 6 = n % 6',
         constants: [],
         omitted: [],
         ...(options.detailedContext || options.semanticContext || options.structureContext
           ? {
               bindings: {
                 binders: [{ id: 'b0', name: 'n', type: 'Nat', kind: 'explicit' as const, dependencies: [] }],
-                conclusion: 'n ^ 0 = 1',
+                conclusion: 'n ^ 3 % 6 = n % 6',
                 conclusionDependencies: ['b0'],
               },
             }

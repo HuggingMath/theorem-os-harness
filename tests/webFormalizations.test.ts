@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -165,7 +166,7 @@ describe('online formalization ownership and evidence handoff', () => {
   it('binds an independent review to both verbatim inputs without preparing a proof', async () => {
     const alice = await client(),
       bob = await client();
-    const fixedDraft = 'theorem addition (n : Nat) : n + 1 = 1 + n := by\n  exact Nat.add_comm _ _  \n';
+    const fixedDraft = `theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by\n  ${cubeTactic}  \n`;
     const input = { ...body, fixedDraft, requestId: 'fixed-1' };
     const url = '/api/formalizations';
     expect((await request(alice, url, { ...input, solve: true })).status).toBe(400);
@@ -204,7 +205,7 @@ describe('online formalization ownership and evidence handoff', () => {
         probes: probes.map(probe => ({ ...probe, status: 'not-refuted' })),
       };
     });
-    expect(search).toMatchObject({ status: 'checked', targets: ['addition'], refutations: [] });
+    expect(search).toMatchObject({ status: 'checked', targets: ['cube_mod_six'], refutations: [] });
     const stale = await searchFixedDraft(root, evidence, 0, async () => ({
       schema: 'theorem-os.formalization-refutation-check.v1',
       status: 'checked',
@@ -225,7 +226,7 @@ describe('online formalization ownership and evidence handoff', () => {
     ).toBe('unavailable');
     const payload = { type: 'result', status: 'audited', evidence, result };
     expect(parseFormalizationMessage(JSON.stringify(payload))).toBeDefined();
-    const untrusted = { target: 'addition', proof: 'by sorry', opens: [], witness: '', axioms: ['sorryAx'] };
+    const untrusted = { target: 'cube_mod_six', proof: 'by sorry', opens: [], witness: '', axioms: ['sorryAx'] };
     expect(
       parseFormalizationMessage(JSON.stringify({ ...payload, search: { ...search, refutations: [untrusted] } })),
     ).toBeUndefined();
@@ -255,12 +256,12 @@ describe('online formalization ownership and evidence handoff', () => {
     expect(runner.runs).toHaveLength(0);
 
     const header = fixedDraft.split(' := by')[0]!;
-    expect(record.revisionTargets).toEqual([{ name: 'addition', start: 0, end: header.length }]);
+    expect(record.revisionTargets).toEqual([{ name: 'cube_mod_six', start: 0, end: header.length }]);
     const next = {
       ...input,
       requestId: 'revised-1',
-      revision: { baseId: created.id, targets: ['addition'] },
-      fixedDraft: fixedDraft.replace('1 + n', 'n + 1'),
+      revision: { baseId: created.id, targets: ['cube_mod_six'] },
+      fixedDraft: fixedDraft.replace('n ^ 3', 'n ^ 5'),
     };
     expect((await request(bob, url, next)).status).toBe(404);
     expect((await request(alice, url, { ...next, original: 'Other' })).status).toBe(409);
@@ -309,7 +310,7 @@ describe('online formalization ownership and evidence handoff', () => {
 
   it('rejects a generated replacement for a fixed draft even when the statement compiles', async () => {
     const alice = await client();
-    const fixedDraft = 'theorem addition (n : Nat) : n + 1 = 1 + n := by sorry';
+    const fixedDraft = 'theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry';
     const response = await request(alice, '/api/formalizations', { ...body, fixedDraft });
     expect(response.status).toBe(201);
     await settle();
@@ -401,7 +402,7 @@ describe('online formalization ownership and evidence handoff', () => {
       type: 'result',
       result: {
         status: 'evaluated_passed',
-        proof: 'theorem addition (n : Nat) : n + 1 = 1 + n := by omega\n',
+        proof: `theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\n`,
         report: {},
       },
     });
@@ -413,7 +414,7 @@ describe('online formalization ownership and evidence handoff', () => {
       result: { status: 'evaluated_passed' },
       formalization: { confirmation: 'pending' },
     });
-    expect(run.result?.proof).toContain('by omega');
+    expect(run.result?.proof).toContain(cubeTactic);
     expect(shareSnapshot(run)).toBeUndefined();
     expect(mailsCompletion(run)).toBe(false);
     const generation = await (await request(alice, `/api/runs/${proof.input.id}/explanations`)).json();
@@ -557,7 +558,7 @@ describe('online formalization ownership and evidence handoff', () => {
     expect(runner.proofs[0].signal.aborted).toBe(true);
     const rejected = (await (await request(alice, `/api/runs/${oldId}`)).json()).run as WebRun;
     expect(rejected.formalization?.confirmation).toBe('rejected');
-    const source = first.candidate.source.replace('n + 1 = 1 + n', '1 + n = n + 1');
+    const source = first.candidate.source.replace('n ^ 3 % 6 = n % 6', 'n % 6 = n ^ 3 % 6');
     const elaborated = syntheticElaboration(source, 'standard', {
       detailedContext: true,
       semanticContext: true,
@@ -1842,7 +1843,7 @@ describe('online formalization ownership and evidence handoff', () => {
 
   it.each(['reviewed', 'unreviewed'])('reports a %s draft before and after proof handoff', async status => {
     const alice = await client();
-    const original = 'For natural n prove n + 1 = 1 + n. My proof: n must be zero, so both sides are one.';
+    const original = 'For natural n prove n ^ 3 % 6 = n % 6. My proof: n must be zero, so both remainders are zero.';
     const response = await request(alice, '/api/formalizations', { ...body, original, solve: true });
     expect(response.status).toBe(201);
     await settle();
@@ -1852,7 +1853,7 @@ describe('online formalization ownership and evidence handoff', () => {
       step: 'n must be zero',
       verdict: 'incorrect' as const,
       reason: 'The hypotheses allow n = 1.',
-      correction: 'Use commutativity of addition.',
+      correction: 'Check the six residues after reducing the base.',
     };
     const assessment = status === 'reviewed' ? attemptReview : null;
     evidence.candidate.attemptReview = assessment;
