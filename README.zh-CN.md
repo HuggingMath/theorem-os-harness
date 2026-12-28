@@ -20,10 +20,10 @@
 
 <br>
 
-**从 Lean、TeX 或自然语言发起、检查并续跑形式化证明探索。** 每次运行在独立 Git 工作树中固定原始声明，通过 `S1` 检查点保存候选提交与 Lean 诊断，并仅在宿主 `S3` 对全部原始目标独立复核通过后记为解决。
+**从 Lean、TeX 或自然语言发起、检查并续跑形式化证明探索。** 每次运行在独立 Git 工作树中固定原始声明与研究 Skill，通过检查点保存候选提交与 Lean 诊断，并仅在宿主对全部原始目标独立复核通过后记为解决。
 
 > [!NOTE]
-> 本仓库（`AGPL-3.0-only`）包含 **CLI、M1–M5 求解运行时、独立验收器与工作台后端**。
+> 本仓库（`AGPL-3.0-only`）包含 **CLI、Codex 智能体求解运行时、独立验收器与工作台后端**。
 > 前端客户端、产品官网与 29 条公开证明档案维护于 [`HuggingMath/TheoremOS`](https://github.com/HuggingMath/TheoremOS)（通过 `frontend-revision` 锁定构建版本）。
 
 ---
@@ -49,7 +49,7 @@
 
 ## 快速开始（免 API Key 本地回放）
 
-用两份预设 Lean 4.37.1 证明回放康托尔定理（第 1 份因谓词次序颠倒被 Lean 拒绝 → 第 2 份修正通过 → 宿主 `S3` 复核报告 `evaluated_passed`），**无需模型密钥**。
+用两份预设 Lean 4.37.1 证明回放康托尔定理（第 1 份因谓词次序颠倒被 Lean 拒绝 → 第 2 份修正通过 → 宿主独立复核报告 `evaluated_passed`），**无需模型密钥**。
 
 *需 Linux 环境及 Git、Node.js 22+、Bun、Python 3、`util-linux`、Elan 与开启 `user_namespaces` 的 Bubblewrap；macOS / Windows 用户可在 WSL2 或 Linux 虚拟机中运行，或直接体验 [在线工作台](https://app.huggingmath.com/)。*
 
@@ -63,7 +63,7 @@ bun run math doctor --lean-only
 export THEOREMOS_REPLAY="$PWD/../theorem-os-runs/first-replay"
 DEEPSCIENTIST_MATH_SANDBOX_BACKEND=bwrap bun run math example replay --dir "$THEOREMOS_REPLAY"
 bun run math inspect --run "$THEOREMOS_REPLAY/result.json"
-# proof_checked: passed=false -> passed=true  |  宿主 S3: evaluated_passed
+# proof_checked: passed=false -> passed=true  |  宿主复核: evaluated_passed
 ```
 
 [对照两份证明](./scripts/mathematics/proofReplay.ts) · [查看回放文件](./examples/getting-started/README.md)
@@ -73,19 +73,23 @@ bun run math inspect --run "$THEOREMOS_REPLAY/result.json"
 <a id="runtime"></a>
 <a id="modules"></a>
 
-## 架构与可替换 M1–M5 模块
+## 运行架构与机制
 
-![Lean 将诊断和未解目标反馈给下一轮求解。宿主依据原始声明和固定的 Lean 环境独立复核选中的提交。](./docs/assets/harness-architecture.zh-CN.svg)
+```mermaid
+flowchart LR
+  A["固定题面与 Lean 环境"] --> B["单智能体或 Codex 团队"]
+  B -->|"在独立工作树编辑候选证明"| C["本地 Lean 诊断"]
+  C -->|"错误反馈与未解目标"| B
+  B -->|"写者停止并冻结源码"| D["宿主独立复核"]
+  D --> E["验收证明与可复用产物"]
+```
 
-TheoremOS 将可替换的研究策略（`runSolver(args, root, modules)`）与固定的宿主验收彻底解耦：
+- **固定题面与研究 Skill** — 在独立 Git 工作树中固定原始 Lean 声明、可编辑文件、`Lean 4.37.1` 工具链与 `.agents/skills/theoremos-research`。
+- **单智能体或 Codex 协作团队** — 支持单会话（`--workers 1`）或由 Lead 组织的多智能体团队（`--agent-team 2–8`，单文件单写者），支持人工审批首轮路线（`--plan-approval`）、角色分工及自定义 Agent/Skill 专家卡片（[协作机制](./docs/codex-skill-runtime.md)）。
+- **形式化与草稿反例检查** — 将自然语言或 TeX 转为 Lean 4，提供独立的题意核对与 Lean 草稿反例审查（[形式化流程](./docs/formalization.md) · [题意核对](./docs/formalization-fidelity.md)）。
+- **检查点续跑与独立内核验收** — 持久化候选提交、诊断与用量以支持 `--resume` 断点续跑；写者退出后由宿主对照原题面独立复核全部目标，通过后写入 `evaluated_passed`（[验收实现](./src/solver/evaluation.ts) · [数学库目录](./docs/library-catalog.md) · [定理知识库](./docs/theorem-knowledge.md)）。
 
-- **M1 · 执行（Execution）** — 单智能体（`--workers 1`）或多人协作团队（`--agent-team 4`，共享工作树，单文件单写者）（[协作机制](./docs/codex-skill-runtime.md)）。
-- **M2 · 检查（Verification）** — 候选证明编译检查与逐目标验收凭证。
-- **M3 · 搜索策略（Search Policy）** — 在轮次、时长与 Token 预算约束下决策继续、重试或停止。
-- **M4 · 上下文（Context）** — 组装题面、源码与前序 Lean 诊断（[试改 M4](./examples/components/README.md#调整-m4-的可选上下文)）。
-- **M5 · 组织版本（Organization）** — 记录分工策略版本号，续跑时由宿主核对 `methodDigest`。
-
-固定宿主边界：**`S1`** 保存候选提交、诊断与用量检查点；**`S3`** 合并选中提交并对全部原始目标执行独立复核（[验收实现](./src/solver/evaluation.ts) · [模块接口](./docs/solver-modules.md)）。
+如需了解程序化求解器接口与宿主验收细节，见 [`docs/solver-modules.md`](./docs/solver-modules.md)。
 
 ---
 

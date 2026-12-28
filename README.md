@@ -20,10 +20,10 @@
 
 <br>
 
-**Run, inspect, and resume formal proof searches from Lean, TeX, or natural language.** Every run pins the original declarations in an isolated Git worktree, checkpoints candidate commits and Lean diagnostics (`S1`), and reports a pass only after an independent host recheck (`S3`) verifies every original goal.
+**Run, inspect, and resume formal proof searches from Lean, TeX, or natural language.** Every run pins the original declarations and research Skill in an isolated Git worktree, checkpoints candidate commits and Lean diagnostics, and reports a pass only after an independent host recheck verifies every original goal.
 
 > [!NOTE]
-> This repository (`AGPL-3.0-only`) contains the **CLI, M1–M5 solver runtime, independent verifier, and web backend**.
+> This repository (`AGPL-3.0-only`) contains the **CLI, Codex agent-team solver runtime, independent verifier, and web backend**.
 > The browser client, product website, and 29-record public archive live in [`HuggingMath/TheoremOS`](https://github.com/HuggingMath/TheoremOS) (pinned via `frontend-revision`).
 
 ---
@@ -48,7 +48,7 @@
 
 ## Quick Start (Zero API Key Replay)
 
-Replay a two-attempt Lean 4.37.1 proof of Cantor's theorem (attempt 1 fails with a type mismatch → attempt 2 swaps the predicates → host `S3` accepts both original goals) with **no model key**.
+Replay a two-attempt Lean 4.37.1 proof of Cantor's theorem (attempt 1 fails with a type mismatch → attempt 2 swaps the predicates → host recheck accepts both original goals) with **no model key**.
 
 *Requires Linux with Git, Node.js 22+, Bun, Python 3, `util-linux`, Elan, and Bubblewrap (`user_namespaces`). On macOS or Windows, run inside WSL2 or a Linux VM, or try the [Cloud Workbench](https://app.huggingmath.com/).*
 
@@ -62,7 +62,7 @@ bun run math doctor --lean-only
 export THEOREMOS_REPLAY="$PWD/../theorem-os-runs/first-replay"
 DEEPSCIENTIST_MATH_SANDBOX_BACKEND=bwrap bun run math example replay --dir "$THEOREMOS_REPLAY"
 bun run math inspect --run "$THEOREMOS_REPLAY/result.json"
-# proof_checked: passed=false -> passed=true  |  host S3: evaluated_passed
+# proof_checked: passed=false -> passed=true  |  host recheck: evaluated_passed
 ```
 
 [Compare the candidates](./scripts/mathematics/proofReplay.ts) · [Read the replay files](./examples/getting-started/README.md)
@@ -72,19 +72,23 @@ bun run math inspect --run "$THEOREMOS_REPLAY/result.json"
 <a id="runtime"></a>
 <a id="modules"></a>
 
-## Architecture &amp; Pluggable M1–M5 Modules
+## How It Works
 
-![Lean diagnostics feed the next proof attempt. The host checks the selected commit against the original declarations and pinned environment.](./docs/assets/harness-architecture.svg)
+```mermaid
+flowchart LR
+  A["Frozen Task & Lean Env"] --> B["Solo Agent or Codex Team"]
+  B -->|"candidate edits in Git worktree"| C["Local Lean Diagnostics"]
+  C -->|"errors & open goals"| B
+  B -->|"writer shutdown & freeze"| D["Independent Host Recheck"]
+  D --> E["Verified Proof & Artifacts"]
+```
 
-TheoremOS separates replaceable research policies (`runSolver(args, root, modules)`) from fixed host verification:
+- **Frozen task & research Skill** — Pins original Lean declarations, editable files, toolchain (`Lean 4.37.1`), and `.agents/skills/theoremos-research` inside an isolated Git worktree.
+- **Solo researcher or Codex agent team** — Run one Codex session (`--workers 1`) or an agent-organized team (`--agent-team 2–8`, one writer per file) with optional route approval (`--plan-approval`), specialty roles, and personal Agent/Skill expert cards ([team workflow](./docs/codex-skill-runtime.md)).
+- **Formalization & draft counterexample checks** — Convert natural language or TeX into Lean 4, run independent statement fidelity review, and inspect counterexamples on Lean drafts ([formalization](./docs/formalization.md) · [statement review](./docs/formalization-fidelity.md)).
+- **Checkpointed recovery & independent acceptance** — Save candidate commits, diagnostics, and usage for `--resume` recovery; after writer shutdown, the host independently rechecks every original goal before reporting `evaluated_passed` ([acceptance implementation](./src/solver/evaluation.ts) · [library catalog](./docs/library-catalog.md) · [theorem knowledge](./docs/theorem-knowledge.md)).
 
-- **M1 · Execution** — Solo Codex agent (`--workers 1`) or multi-agent team (`--agent-team 4`, shared worktree, one writer per file) ([team workflow](./docs/codex-skill-runtime.md)).
-- **M2 · Verification** — Candidate Lean builds and per-target proof receipts.
-- **M3 · Search Policy** — Continue, retry, or stop decisions under turn, time, and token budgets.
-- **M4 · Context** — Task, source, and prior Lean diagnostic assembly ([try customizing M4](./examples/components/README.md#调整-m4-的可选上下文)).
-- **M5 · Organization** — Versioned team strategy metadata (`methodDigest` checked on resume).
-
-Fixed host boundary: **`S1`** checkpoints commits, diagnostics, and usage; **`S3`** merges the selected commit and independently rechecks every original goal ([acceptance implementation](./src/solver/evaluation.ts) · [module interfaces](./docs/solver-modules.md)).
+For programmatic solver hooks and host verification contracts, see [`docs/solver-modules.md`](./docs/solver-modules.md).
 
 ---
 
