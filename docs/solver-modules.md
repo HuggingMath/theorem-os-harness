@@ -1,5 +1,8 @@
 # 求解模块与验收
 
+> [!NOTE]
+> 当前生产运行的单智能体与团队证明流程以 [Codex Skill 与协作运行时](codex-skill-runtime.md) 为主；下文的 `M1–M5` 接口仅作为 `runSolver` 内部程序化扩展点与历史兼容边界保留。
+
 [`runSolver(args, root, customModules)`](../src/solver/run.ts) 接收一组带版本号的求解模块。要试验一种策略，从 `directSolverModules` 复制默认配置，替换目标接口并更新模块版本。宿主把配置写入运行身份，在恢复时核对 `methodDigest`。策略变化后应新建运行。[接口定义](../src/solver/modules/runtime.ts) · [版本与摘要](../src/solver/modules/moduleIdentity.ts)
 
 ## 模块边界
