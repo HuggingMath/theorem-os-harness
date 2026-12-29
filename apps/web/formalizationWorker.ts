@@ -1,3 +1,10 @@
+import {
+  draftDiagnosisSchema,
+  draftImpactSchema,
+  type DraftDiagnosis,
+  type DraftImpact,
+} from '../../src/math/formalizationImpactProtocol';
+import { checkFormalizationDiagnosis, checkFormalizationImpact } from '../../src/solver/formalizationImpact';
 import { sanityProbes } from './statementSanity';
 import { checkFormalizationRefutations } from '../../src/solver/formalizationRefutation';
 import { webFixedDraftSchema, type DraftSearch, type WorkerFormalizationAuditInput } from './formalizationAuditTypes';
@@ -20,7 +27,7 @@ import { runFormalizationAudit } from '../../src/solver/formalizationAudit';
 import { defaultFormalizationWorkflow } from '../../src/math/formalizationWorkflow';
 import { LEAN_STATEMENT_CONTEXT_PROTOCOL, leanStatementContextOptions } from '../../src/math/leanStatementSemantic';
 import { readMathBuildManifest } from '../../src/math/mathBuildManifest';
-import { readMathJson } from '../../src/math/mathRuntimeIo';
+import { mathDigest, readMathJson } from '../../src/math/mathRuntimeIo';
 import { createCodexMathSession, type MathAgentOptions } from '../../src/runtime/codexSession';
 import { prepareSub2apiProfile, SUB2API_PROVIDER } from '../../src/runtime/sub2api';
 import { readFormalizationState, runFormalization } from '../../src/solver/formalization';
@@ -74,6 +81,14 @@ const formalizationWorkerInputObject = z
     contextProtocol: z.literal(LEAN_STATEMENT_CONTEXT_PROTOCOL).optional(),
     reviewMode: z.literal('direct').optional(),
     fixedDraft: webFixedDraftSchema.optional(),
+    revisionBase: z
+      .object({
+        baseId: z.string().uuid(),
+        targets: z.array(z.string().min(1)).min(1).max(256),
+        source: webFixedDraftSchema,
+      })
+      .strict()
+      .optional(),
     outputDelivery: z.enum(['native-schema', 'file']).optional(),
   })
   .strict();
@@ -102,7 +117,9 @@ const providerConfiguration = (
   )
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'Unsupported provider configuration' });
 };
-export const formalizationWorkerInputSchema = formalizationWorkerInputObject.superRefine(providerConfiguration);
+export const formalizationWorkerInputSchema = formalizationWorkerInputObject
+  .superRefine(providerConfiguration)
+  .refine(value => !value.revisionBase || !!value.fixedDraft, 'Revision needs a fixed draft');
 export const formalizationAuditWorkerInputSchema = formalizationWorkerInputObject
   .pick({
     id: true,
@@ -209,6 +226,59 @@ export async function compileFixedDraft(
     snapshotDigest: compiled.snapshotDigest,
     compilation: compiled.compilation,
   });
+}
+
+/** Check the first submission in its own Lean process, independent of the blind statement review. */
+export async function diagnoseFixedDraft(
+  directory: string,
+  evidence: FixedDraftEvidence,
+  remainingMs: number,
+  check = checkFormalizationDiagnosis,
+): Promise<DraftDiagnosis> {
+  const binding = { draftSha256: mathDigest(evidence.draft), snapshotDigest: evidence.snapshotDigest };
+  const timeoutMs = remainingMs ? Math.min(300_000, remainingMs - 3000) : 300_000;
+  if (timeoutMs <= 0) return { ...binding, status: 'timed_out', rows: [] };
+  const deadline = Date.now() + timeoutMs;
+  try {
+    const outcome = await check(directory, evidence.draft, evidence.request.environment, {
+      env: process.env,
+      timeoutMs,
+      library: evidence.request.library,
+    });
+    return draftDiagnosisSchema.parse({ ...outcome, ...binding });
+  } catch {
+    return { ...binding, status: Date.now() >= deadline ? 'timed_out' : 'unavailable', rows: [] };
+  }
+}
+
+/** Compare the full proof bodies, independently of the statement-only review. */
+export async function checkRevisionImpact(
+  directory: string,
+  evidence: FixedDraftEvidence,
+  base: NonNullable<WorkerFormalizationInput['revisionBase']>,
+  remainingMs: number,
+  check = checkFormalizationImpact,
+): Promise<DraftImpact> {
+  const binding = {
+    baseId: base.baseId,
+    targets: base.targets,
+    baseSha256: mathDigest(base.source),
+    draftSha256: mathDigest(evidence.draft),
+    snapshotDigest: evidence.snapshotDigest,
+  };
+  const timeoutMs = remainingMs ? Math.min(300_000, remainingMs - 3000) : 300_000;
+  if (timeoutMs <= 0) return { ...binding, status: 'timed_out', rows: [] };
+  const deadline = Date.now() + timeoutMs;
+  try {
+    const outcome = await check(directory, base.source, evidence.draft, evidence.request.environment, {
+      env: process.env,
+      timeoutMs,
+      library: evidence.request.library,
+    });
+    return draftImpactSchema.parse({ ...binding, ...outcome });
+  } catch {
+    return { ...binding, status: Date.now() >= deadline ? 'timed_out' : 'unavailable', rows: [] };
+  }
 }
 
 /** A bounded, independent search. Only a kernel-checked negation can refute a submitted claim. */
@@ -405,11 +475,24 @@ async function main() {
       const evidence = await compileFixedDraft(path.join(directory, 'draft'), input.fixedDraft, request, remainingMs());
       report('reviewing');
       const budget = remainingMs();
-      const [result, search] = await Promise.all([
-        audit(evidence, Math.ceil(budget / 1000)),
-        searchFixedDraft(path.join(directory, 'counterexamples'), evidence, budget),
-      ]);
-      await send({ type: 'result', status: 'audited', evidence, result, search });
+      // Serialize the two Lean jobs so cold Mathlib imports do not compete for memory.
+      const diagnostics = async () => {
+        const proofs = input.revisionBase
+          ? {
+              impact: await checkRevisionImpact(
+                path.join(directory, 'revision-impact'),
+                evidence,
+                input.revisionBase,
+                budget,
+              ),
+            }
+          : { diagnosis: await diagnoseFixedDraft(path.join(directory, 'draft-diagnosis'), evidence, budget) };
+        const left = input.maxRunSeconds ? Math.max(1, startedAt + input.maxRunSeconds * 1000 - Date.now()) : 0;
+        const search = await searchFixedDraft(path.join(directory, 'counterexamples'), evidence, left);
+        return { search, ...proofs };
+      };
+      const [result, checks] = await Promise.all([audit(evidence, Math.ceil(budget / 1000)), diagnostics()]);
+      await send({ type: 'result', status: 'audited', evidence, result, ...checks });
       return;
     }
     poll = setInterval(() => {

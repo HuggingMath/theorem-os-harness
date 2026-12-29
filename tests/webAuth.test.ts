@@ -182,6 +182,7 @@ describe('email login with captcha, allowlist and account-owned records', () => 
         ...note,
         next,
         premiseCount: 1,
+        problemGiven: true,
         responses: [
           {
             kind: 'review',
@@ -191,6 +192,7 @@ describe('email login with captcha, allowlist and account-owned records', () => 
             problem: note.problem,
             wholeReview: true,
             premiseCount: 1,
+            problemGiven: true,
             reviewPrefix: note.text,
             selected: '[1] x^2=4',
             time: 1,
@@ -202,7 +204,28 @@ describe('email login with captcha, allowlist and account-owned records', () => 
     const edits = [update('try a negative number'), update('add a hypothesis')];
     const writes = await Promise.all([notebook(first, edits[0]), notebook(second, edits[1])]);
     expect(writes.map(r => r.status).sort()).toEqual([200, 409]);
-    expect(await (await notebook(first)).json()).toEqual(edits[writes.findIndex(r => r.ok)]);
+    const saved = edits[writes.findIndex(r => r.ok)]!;
+    expect(await (await notebook(first)).json()).toEqual(saved);
+    const appeal = {
+      ...saved.note.responses[0]!,
+      time: 2,
+      question: 'The problem includes this restriction.',
+      selected: note.problem,
+      answer: '@recheck(1,uncertain)\n@source problem\n@basis scope\n@conditions missing\n@next check',
+      appeal: { step: 1, reference: 'problem', reviewTime: 1 },
+    };
+    const revised = {
+      base: saved.revision,
+      revision: crypto.randomUUID(),
+      note: { ...saved.note, responses: [appeal, ...saved.note.responses] },
+    };
+    const invalid = {
+      ...revised,
+      note: { ...revised.note, responses: [{ ...appeal, selected: 'different evidence' }] },
+    };
+    expect((await notebook(first, invalid)).status).toBe(400);
+    expect((await notebook(first, revised)).status).toBe(200);
+    expect(await (await notebook(second)).json()).toEqual(revised);
   });
 
   it('archives a Lean draft after submission migrates its legacy scheduler', async () => {

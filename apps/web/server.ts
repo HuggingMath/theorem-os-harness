@@ -78,6 +78,7 @@ import { shareSnapshot, webShareToken, type WebShareLink } from './share';
 import { productStatus, readProductBuild } from './productStatus';
 import { loadWebSample, webSampleResponse, webSampleRunId, type WebSampleFile } from './sample';
 import { PrecheckSuperseded, WebPrechecker, projectSchema } from './precheck';
+import { draftKitOptions } from './draftVerificationKit';
 import { proofOutline, verificationKit, zip } from './verificationKit';
 import { WebPaperDrafts } from './paperDrafts';
 import { WebPaperPdf, WebPaperPdfError } from './paperPdf';
@@ -303,6 +304,10 @@ const formalizationSchema = z
       .object({
         baseId: z.string().uuid(),
         targets: z.array(z.string().min(1)).min(1).max(256),
+        repairSha256: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/u)
+          .optional(),
       })
       .strict()
       .optional(),
@@ -2147,12 +2152,29 @@ export function createWebService(
           throw new HttpError(405, '请求方法不受支持。');
         }
         const formalizationMatch =
-          /^\/api\/formalizations\/([a-f0-9-]{36})(?:\/(cancel|confirm|activity|research))?$/u.exec(url.pathname);
+          /^\/api\/formalizations\/([a-f0-9-]{36})(?:\/(cancel|confirm|activity|research|verification-kit))?$/u.exec(
+            url.pathname,
+          );
         if (formalizationMatch) {
           const id = formalizationMatch[1],
             action = formalizationMatch[2];
           if (!action && request.method === 'GET') {
             json(response, 200, { formalization: formalizations.read(owner, id) });
+            return;
+          }
+          if (action === 'verification-kit' && (request.method === 'GET' || request.method === 'POST')) {
+            const options = draftKitOptions.safeParse(
+              request.method === 'POST' ? await readBody() : { language: url.searchParams.get('language') ?? 'zh' },
+            );
+            if (!options.success) throw new HttpError(400, '请检查验证包的语言和随包说明。');
+            const kit = formalizations.verificationKit(owner, id, options.data);
+            response.writeHead(200, {
+              'Content-Type': 'application/zip',
+              'Content-Length': kit.content.length,
+              'Content-Disposition': `attachment; filename="${kit.filename}"`,
+              'Cache-Control': 'no-store',
+            });
+            response.end(kit.content);
             return;
           }
           // The owner's process view: role actions, compilations and review feedback. Never part of a share.

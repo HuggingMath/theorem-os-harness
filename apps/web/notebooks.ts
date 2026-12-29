@@ -70,6 +70,7 @@ const proofRoute = z
 const version = z
   .object({
     premiseCount: index.optional(),
+    problemGiven: z.literal(true).optional(),
     projectName: z.string().max(80).trim().min(1).optional(),
     proofRoute: proofRoute.optional(),
     time: index,
@@ -114,11 +115,37 @@ const response = z
     selected: text,
     reviewPrefix: text.optional(),
     wholeReview: z.literal(true).optional(),
+    appeal: z
+      .object({
+        step: index.min(1).max(100_000),
+        reference: z.string().regex(/^(?:problem|step:[1-9]\d{0,5}|S[1-9]\d{0,5}|additional)$/u),
+        reviewTime: index.optional(),
+        local: z.literal(true).optional(),
+      })
+      .strict()
+      .optional(),
     premiseCount: index.optional(),
+    problemGiven: z.literal(true).optional(),
     time: index,
     citations: z.array(citation),
   })
-  .strict();
+  .strict()
+  .refine(r => {
+    if (!r.appeal) return true;
+    if (r.kind !== 'review' || !r.wholeReview || !r.reviewPrefix || !r.question.trim()) return false;
+    const { step, reference, local } = r.appeal;
+    const lines = r.reviewPrefix
+      .split(/\r?\n/u)
+      .map(line => line.trim())
+      .filter(Boolean);
+    if (step > lines.length || (local ? !!r.answer || !!r.model : !r.answer.trim() || !r.model.trim())) return false;
+    if (reference === 'additional') return !local && r.selected === '';
+    if (!r.selected.trim()) return false;
+    if (reference === 'problem') return r.problem === r.selected;
+    if (reference.startsWith('S')) return r.citations[Number(reference.slice(1)) - 1]?.quote === r.selected;
+    const n = Number(reference.slice(5));
+    return n < step && lines[n - 1] === r.selected;
+  });
 const notebook = version
   .extend({
     id,

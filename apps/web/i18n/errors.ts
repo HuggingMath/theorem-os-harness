@@ -18,6 +18,7 @@ export const errors: Record<string, string> = {
   '私信序号无效。': 'Invalid message sequence number.',
   '找不到该请求。': 'Request not found.',
   '请附上手稿。': 'Attach your manuscript.',
+  '请检查复核步骤与依据。': 'Check the step and source for reconsideration.',
   '请提供有效的 arXiv 编号。': 'Enter a valid arXiv ID.',
   'arXiv 未找到该论文，请核对编号。': 'Paper not found on arXiv. Check the ID.',
   'arXiv 暂时无法提供论文，可以直接上传 PDF。':

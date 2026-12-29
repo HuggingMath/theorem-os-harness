@@ -1,10 +1,16 @@
 import { cubeTactic } from './helpers/residueFixture';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { searchFixedDraft } from '../apps/web/formalizationWorker';
+import {
+  diagnoseFixedDraft,
+  checkRevisionImpact,
+  formalizationWorkerInputSchema,
+  searchFixedDraft,
+} from '../apps/web/formalizationWorker';
 import { createWebService } from '../apps/web/server';
 import { readWebConfig, webDefaults, webLimits, type WebConfig } from '../apps/web/config';
 import { WebFormalizations, verifyWebFormalizationEvidence, matchesDraftRevision } from '../apps/web/formalizations';
@@ -163,6 +169,154 @@ describe('online formalization ownership and evidence handoff', () => {
     };
   }
 
+  it('binds the first proof diagnosis to this draft and exports its source locations with no replacement', async () => {
+    const alice = await client();
+    const fixedDraft = [
+      'theorem addition (n : Nat) : n + 1 = 1 + n := by',
+      '  have h : n + 1 = n := Nat.pow_zero n',
+      '  exact Nat.add_comm _ _',
+      'theorem useIt : 0 + 1 = 1 + 0 := addition 0',
+    ].join('\n');
+    const url = '/api/formalizations';
+    async function submit(id: string) {
+      const response = await request(alice, url, { ...body, fixedDraft, requestId: id });
+      expect(response.status).toBe(201);
+      const route = url + '/' + (await response.json()).formalization.id;
+      await settle();
+      const job = runner.pending.at(-1)!;
+      const { request: sourceRequest } = webDirectFormalizationEvidence(job.input);
+      const el = syntheticElaboration(fixedDraft, 'standard', {
+        detailedContext: true,
+        semanticContext: true,
+        structureContext: true,
+        boundedLibraryContext: true,
+      });
+      const evidence = fixedDraftEvidenceSchema.parse({
+        schema: 'theorem-os.fixed-draft.v1',
+        request: sourceRequest,
+        draft: fixedDraft,
+        candidate: { source: el.source },
+        sourceSha256: el.sourceSha256,
+        targets: el.targets,
+        snapshot: el.snapshot,
+        snapshotDigest: el.snapshotDigest,
+        compilation: el.compilation,
+      });
+      return { route, job, evidence };
+    }
+    const { route, job, evidence } = await submit('initial-diagnosis');
+    expect(evidence.candidate.source).not.toContain('Nat.pow_zero');
+    const error = {
+      line: 2,
+      column: 25,
+      endColumn: 39,
+      kind: 'mismatch' as const,
+      types: { actual: 'n ^ 0 = 1', expected: 'n + 1 = n' },
+    };
+    const diagnosis = await diagnoseFixedDraft(root, evidence, 10000, async (_, draft, environment, options) => {
+      expect(draft).toBe(fixedDraft);
+      expect(environment).toBe('standard');
+      expect(options.timeoutMs).toBeLessThan(10000);
+      return {
+        status: 'checked',
+        rows: [
+          { name: 'addition', kind: 'theorem', proof: { line: 1, status: 'failed', error, deps: [] } },
+          { name: 'useIt', kind: 'theorem', proof: { line: 4, status: 'blocked', blockedBy: 0, deps: [0] } },
+        ],
+      };
+    });
+    expect(diagnosis).toMatchObject({
+      status: 'checked',
+      draftSha256: mathDigest(fixedDraft),
+      snapshotDigest: evidence.snapshotDigest,
+    });
+    const skip = vi.fn();
+    expect((await diagnoseFixedDraft(root, evidence, 1000, skip)).status).toBe('timed_out');
+    expect(skip).not.toHaveBeenCalled();
+    expect(
+      (
+        await diagnoseFixedDraft(root, evidence, 0, async () => {
+          throw Error('offline');
+        })
+      ).status,
+    ).toBe('unavailable');
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      const timeout = await diagnoseFixedDraft(root, evidence, 8000, async () => {
+        clock.mockReturnValue(Date.now() + 8000);
+        throw Error('Proof environment preparation deadline exceeded.');
+      });
+      expect(timeout.status).toBe('timed_out');
+    } finally {
+      clock.mockRestore();
+    }
+    const payload = {
+      type: 'result',
+      status: 'audited',
+      evidence,
+      result: formalizationAuditFixture(evidence),
+      diagnosis,
+    };
+    const message = parseFormalizationMessage(JSON.stringify(payload));
+    if (message?.type !== 'result') throw Error('Expected a draft review');
+    job.send(message);
+    job.resolve();
+    await settle();
+    const record = (await (await request(alice, route)).json()).formalization;
+    expect(record).toMatchObject({
+      fixedDraft,
+      status: 'audited',
+      draftDiagnosis: diagnosis,
+      draftReview: { verdict: 'approved' },
+    });
+    expect(record.draftImpact).toBeUndefined();
+    expect(record.evidence).toBeUndefined();
+    const kit = await request(alice, route + '/verification-kit');
+    const archive = path.join(root, 'diagnosis.zip');
+    fs.writeFileSync(archive, Buffer.from(await kit.arrayBuffer()));
+    const read = (file: string) => execFileSync('unzip', ['-p', archive, '*/' + file], { encoding: 'utf8' });
+    expect(read('Submission.lean')).toBe(fixedDraft);
+    const report = JSON.parse(read('report.json'));
+    expect(report.proofCheck).toBe('checked');
+    expect(report.targets[0].proof.error).toEqual(error);
+    expect(report.declarations[0].sourceLine).toBe(fixedDraft.split('\n')[1]);
+    const markdown = read('README.md');
+    for (const fragment of [
+      '2:25',
+      'have h : n + 1 = n := Nat.pow_zero n',
+      '这一步给出',
+      'n ^ 0 = 1',
+      '此处需要',
+      'addition → useIt',
+    ])
+      expect(markdown).toContain(fragment);
+    const first = diagnosis.rows[0]!;
+    const stale = [
+      { ...diagnosis, draftSha256: mathDigest(fixedDraft + ' ') },
+      { ...diagnosis, snapshotDigest: 'e'.repeat(64) },
+      ...[
+        { ...error, line: 4 },
+        { ...error, column: 120, endColumn: 125 },
+      ].map(position => ({
+        ...diagnosis,
+        rows: [{ ...first, proof: { ...first.proof, error: position } }, diagnosis.rows[1]!],
+      })),
+    ];
+    for (const [i, bad] of stale.entries()) {
+      const attempt = await submit('bad-diagnosis-' + i);
+      attempt.job.send({
+        type: 'result',
+        status: 'audited',
+        evidence: attempt.evidence,
+        result: formalizationAuditFixture(attempt.evidence),
+        diagnosis: bad,
+      });
+      attempt.job.resolve();
+      await settle();
+      expect((await (await request(alice, attempt.route)).json()).formalization.status).toBe('error');
+    }
+  });
+
   it('binds an independent review to both verbatim inputs without preparing a proof', async () => {
     const alice = await client(),
       bob = await client();
@@ -180,6 +334,7 @@ describe('online formalization ownership and evidence handoff', () => {
     await settle();
     const pending = runner.pending[0]!;
     expect(pending.input).toMatchObject({ original: input.original, fixedDraft });
+    expect((await request(alice, url + '/' + created.id + '/verification-kit')).status).toBe(409);
     const compiled = webDirectFormalizationEvidence(pending.input);
     const evidence = fixedDraftEvidenceSchema.parse({
       schema: 'theorem-os.fixed-draft.v1',
@@ -247,6 +402,16 @@ describe('online formalization ownership and evidence handoff', () => {
     expect(record.report).toBeUndefined();
     expect(record.compiled).toBeUndefined();
     expect(record.backgroundReview).toBeUndefined();
+    expect(record).not.toHaveProperty('evidence');
+    const initialKit = await request(alice, route + '/verification-kit');
+    expect(initialKit.status).toBe(200);
+    const initialArchive = path.join(root, 'initial.zip');
+    fs.writeFileSync(initialArchive, Buffer.from(await initialKit.arrayBuffer()));
+    const reportPath = 'theoremos-draft-' + created.id.slice(0, 8) + '/report.json';
+    const initialReport = JSON.parse(execFileSync('unzip', ['-p', initialArchive, reportPath], { encoding: 'utf8' }));
+    expect(initialReport.proofCheck).toBe('not_run');
+    expect(initialReport.search).toMatchObject({ status: 'checked', targets: ['cube_mod_six'], refutations: [] });
+    expect(initialReport.targets[0].proof).toBeUndefined();
     expect((await request(bob, route)).status).toBe(404);
     expect((await request(alice, route + '/confirm', { evidenceSha256: result.evidenceSha256 })).status).toBe(409);
     expect((await request(alice, route + '/research', { apiKey: KEY })).status).toBe(409);
@@ -277,7 +442,230 @@ describe('online formalization ownership and evidence handoff', () => {
     await settle();
     expect(runner.inputs).toHaveLength(2);
     expect(runner.pending.at(-1)!.input.fixedDraft).toBe(next.fixedDraft);
+    const revisionJob = runner.pending.at(-1)!;
+    expect(revisionJob.input.revisionBase).toEqual({ ...next.revision, source: fixedDraft });
+    expect(formalizationWorkerInputSchema.safeParse(revisionJob.input).success).toBe(true);
+    const { request: revisionRequest } = webDirectFormalizationEvidence(revisionJob.input);
+    const el = syntheticElaboration(next.fixedDraft, 'standard', {
+      detailedContext: true,
+      semanticContext: true,
+      structureContext: true,
+      boundedLibraryContext: true,
+    });
+    const revisionEvidence = fixedDraftEvidenceSchema.parse({
+      schema: 'theorem-os.fixed-draft.v1',
+      request: revisionRequest,
+      draft: next.fixedDraft,
+      candidate: { source: el.source },
+      sourceSha256: el.sourceSha256,
+      targets: el.targets,
+      snapshot: el.snapshot,
+      snapshotDigest: el.snapshotDigest,
+      compilation: el.compilation,
+    });
+    const base = revisionJob.input.revisionBase!;
+    const impact = await checkRevisionImpact(root, revisionEvidence, base, 20_000, async (_, before, after) => {
+      expect(before).toBe(fixedDraft);
+      expect(after).toBe(next.fixedDraft);
+      return {
+        status: 'checked',
+        rows: [
+          {
+            name: 'cube_mod_six',
+            kind: 'theorem',
+            before: { line: 1, deps: [], status: 'checked' },
+            after: { line: 1, deps: [], status: 'failed', error: { line: 2, column: 3, kind: 'mismatch' } },
+          },
+        ],
+      };
+    });
+    expect(impact).toMatchObject({
+      status: 'checked',
+      baseSha256: mathDigest(fixedDraft),
+      draftSha256: mathDigest(next.fixedDraft),
+    });
+    const skip = vi.fn();
+    expect((await checkRevisionImpact(root, revisionEvidence, base, 1000, skip)).status).toBe('timed_out');
+    expect(skip).not.toHaveBeenCalled();
+    expect(
+      (
+        await checkRevisionImpact(root, revisionEvidence, base, 0, async () => {
+          throw new Error('offline');
+        })
+      ).status,
+    ).toBe('unavailable');
+    const previousProof = `by\n  ${cubeTactic}`;
+    const repaired = next.fixedDraft.replace(previousProof, 'by simp +contextual');
+    const start = next.fixedDraft.indexOf(previousProof);
+    const repair = {
+      name: 'cube_mod_six',
+      start,
+      end: start + previousProof.length,
+      proof: 'by simp +contextual',
+      sha256: mathDigest(repaired),
+      proofs: [{ line: 1, deps: [], status: 'checked' as const }],
+    };
+    impact.repair = repair;
+    const responseBody = {
+      type: 'result',
+      status: 'audited',
+      evidence: revisionEvidence,
+      result: formalizationAuditFixture(revisionEvidence),
+      impact,
+    };
+    const current = parseFormalizationMessage(JSON.stringify(responseBody));
+    if (current?.type !== 'result') throw new Error('Expected a revision receipt');
+    revisionJob.send(current);
+    revisionJob.resolve();
+    await settle();
+    const revisionRoute = url + '/' + revised.id;
+    const detail = async () => (await (await request(alice, revisionRoute)).json()).formalization;
+    expect(await detail()).toMatchObject({ status: 'audited', draftImpact: impact });
+    expect((await request(bob, revisionRoute)).status).toBe(404);
+    expect(await detail()).not.toHaveProperty('revisionBase');
+    const invalidReceipts = [
+      { ...impact, baseSha256: mathDigest(next.fixedDraft) },
+      { ...impact, repair: { ...repair, proof: 'by sorry' } },
+      { ...impact, repair: { ...repair, start: start - 1 } },
+      { ...impact, repair: { ...repair, sha256: mathDigest(next.fixedDraft) } },
+    ];
+    for (const [index, staleImpact] of invalidReceipts.entries()) {
+      const replay = await request(alice, url, { ...next, requestId: 'revised-stale-' + index });
+      const staleRecord = (await replay.json()).formalization;
+      await settle();
+      const staleJob = runner.pending.at(-1)!;
+      const staleEvidence = { ...revisionEvidence, request: webDirectFormalizationEvidence(staleJob.input).request };
+      staleJob.send({
+        ...responseBody,
+        type: 'result',
+        status: 'audited',
+        evidence: staleEvidence,
+        result: formalizationAuditFixture(staleEvidence),
+        impact: staleImpact,
+      });
+      staleJob.resolve();
+      await settle();
+      expect((await (await request(alice, url + '/' + staleRecord.id)).json()).formalization.status).toBe('error');
+    }
+    expect((await detail()).draftImpact).toEqual({
+      ...impact,
+      changes: [{ name: 'cube_mod_six', before: header, after: header.replace('n ^ 3', 'n ^ 5') }],
+    });
+    const repairInput = {
+      ...next,
+      requestId: 'repair-1',
+      revision: { baseId: revised.id, targets: ['cube_mod_six'], repairSha256: repair.sha256 },
+      fixedDraft: repaired,
+    };
+    expect((await request(bob, url, repairInput)).status).toBe(404);
+    for (const revision of [
+      { baseId: revised.id, targets: ['cube_mod_six'] },
+      { ...repairInput.revision, targets: ['other'] },
+      { ...repairInput.revision, repairSha256: mathDigest(next.fixedDraft) },
+      { ...repairInput.revision, baseId: created.id },
+    ])
+      expect((await request(alice, url, { ...repairInput, revision })).status).toBe(409);
+    for (const altered of [
+      repaired.replace('by simp +contextual', 'by sorry'),
+      repaired.replace('n ^ 5', 'n ^ 7'),
+      repaired.trimEnd(),
+    ]) {
+      expect((await request(alice, url, { ...repairInput, fixedDraft: altered })).status).toBe(409);
+    }
+    const accepted = await request(alice, url, repairInput);
+    expect(accepted.status).toBe(201);
+    const child = (await accepted.json()).formalization;
+    expect(child.id).not.toBe(revised.id);
+    expect((await request(alice, url, repairInput)).status).toBe(200);
+    await settle();
+    const repairJob = runner.pending.at(-1)!;
+    expect(formalizationWorkerInputSchema.safeParse(repairJob.input).success).toBe(true);
+    expect(repairJob.input.revisionBase).toEqual({
+      baseId: revised.id,
+      targets: ['cube_mod_six'],
+      source: next.fixedDraft,
+    });
+    const repairEvidence = {
+      ...revisionEvidence,
+      draft: repaired,
+      request: webDirectFormalizationEvidence(repairJob.input).request,
+    };
+    const fixedImpact = await checkRevisionImpact(
+      root,
+      repairEvidence,
+      repairJob.input.revisionBase!,
+      20_000,
+      async () => ({
+        status: 'checked',
+        rows: [{ name: 'cube_mod_six', kind: 'theorem', before: impact.rows[0]!.after, after: repair.proofs[0]! }],
+      }),
+    );
+    repairJob.send({
+      type: 'result',
+      status: 'audited',
+      evidence: repairEvidence,
+      result: formalizationAuditFixture(repairEvidence),
+      impact: fixedImpact,
+    });
+    repairJob.resolve();
+    await settle();
+    const repairedRecord = (await (await request(alice, url + '/' + child.id)).json()).formalization;
+    expect(repairedRecord).toMatchObject({
+      status: 'audited',
+      fixedDraft: repaired,
+      revision: repairInput.revision,
+      draftImpact: {
+        ...fixedImpact,
+        changes: [{ name: 'cube_mod_six', proof: true, before: previousProof, after: repair.proof }],
+      },
+    });
+    expect((await detail()).fixedDraft).toBe(next.fixedDraft);
     expect((await (await request(alice, route)).json()).formalization.fixedDraft).toBe(fixedDraft);
+
+    const kitRoute = url + '/' + child.id + '/verification-kit';
+    expect((await request(bob, kitRoute)).status).toBe(404);
+    expect((await request(alice, kitRoute, { note: 'a'.repeat(4001) })).status).toBe(400);
+    expect((await request(alice, kitRoute, { fixedDraft: 'by sorry' })).status).toBe(400);
+    const note = 'The new goal is reflexive.\n# Reader note';
+    const download = await request(alice, kitRoute, { language: 'en', note });
+    expect(download.status).toBe(200);
+    expect(download.headers.get('content-type')).toBe('application/zip');
+    expect(download.headers.get('cache-control')).toBe('no-store');
+    const archive = path.join(root, 'draft.zip');
+    const prefix = 'theoremos-draft-' + child.id.slice(0, 8) + '/';
+    const read = (name: string) => execFileSync('unzip', ['-p', archive, prefix + name], { encoding: 'utf8' });
+    fs.writeFileSync(archive, Buffer.from(await download.arrayBuffer()));
+    expect(read('Original.txt')).toBe(input.original);
+    expect(read('Submission.lean')).toBe(repaired);
+    expect(read('Check.lean')).toContain('Lean.collectAxioms');
+    expect(read('Check.lean')).toContain('"cube_mod_six"');
+    expect(read('README.md')).toContain('1 / 1 proofs passed');
+    expect(read('README.md')).toContain('    # Reader note');
+    expect(read('SHA256SUMS')).toContain(mathDigest(repaired) + '  Submission.lean');
+    const report = JSON.parse(read('report.json'));
+    expect(report).toMatchObject({
+      historyComplete: true,
+      note,
+      draftSha256: mathDigest(repaired),
+      history: [
+        { beforeSha256: mathDigest(fixedDraft), afterSha256: mathDigest(next.fixedDraft) },
+        {
+          beforeSha256: mathDigest(next.fixedDraft),
+          afterSha256: mathDigest(repaired),
+          changes: repairedRecord.draftImpact.changes,
+        },
+      ],
+    });
+    for (const field of ['threadId', 'provider', 'executable', 'apiKey', 'session', 'owner'])
+      expect(read('report.json')).not.toContain('"' + field + '":');
+    expect(read('report.json')).not.toContain(KEY);
+    expect(read('report.json')).not.toContain(root);
+    expect((await request(alice, route, undefined, 'DELETE')).status).toBe(200);
+    fs.writeFileSync(archive, Buffer.from(await (await request(alice, kitRoute)).arrayBuffer()));
+    expect(JSON.parse(read('report.json')).historyComplete).toBe(false);
+    expect(read('README.md')).toContain('部分历史记录已不可用');
+    expect(read('report.json')).not.toContain('Reader note');
+    expect(read('Submission.lean')).toBe(repaired);
   });
 
   it('binds a selection to exact declaration boundaries, including surrounding proofs and comments', () => {

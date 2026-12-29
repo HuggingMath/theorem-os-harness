@@ -51,6 +51,29 @@ describe('reading without a solver run', () => {
     expect(readingQuestion.safeParse({ ...question, photo: 'https://example.com/photo.png' }).success).toBe(false);
     expect(readingQuestion.safeParse({ ...question, source: 'x'.repeat(100001) }).success).toBe(false);
   });
+  it('binds reconsideration to one step and the selected evidence without previous conversation', () => {
+    const appeal = { step: 3, reference: 'step:1', prior: 'No strict increase assumption.' };
+    const query = {
+      ...question,
+      kind: 'review',
+      question: 'The first line states strict increase.',
+      appeal,
+      history: [{ question: 'later conclusion', answer: 'private' }],
+    };
+    const review = readingPrompt(readingQuestion.parse(query));
+    expect(review.instructions).toContain('@recheck(3,STATUS)\n@source step:1');
+    expect(review.instructions).toContain('A new assumption is not an original premise');
+    expect(review.input).toHaveLength(1);
+    expect(JSON.stringify(review.input)).not.toMatch(/later conclusion|private/u);
+    expect(JSON.stringify(review.input)).toContain(appeal.prior);
+    expect(() =>
+      readingPrompt(readingQuestion.parse({ ...query, appeal: { ...appeal, reference: 'step:3' } })),
+    ).toThrow();
+    expect(() => readingPrompt(readingQuestion.parse({ ...query, kind: 'solve' }))).toThrow();
+    expect(
+      readingQuestion.safeParse({ ...query, appeal: { ...appeal, reference: 'step:1\n@source S2' } }).success,
+    ).toBe(false);
+  });
   it('fetches only an arXiv identifier and rejects non-PDF content', async () => {
     const request = vi
       .spyOn(globalThis, 'fetch')
@@ -178,6 +201,7 @@ describe('reading without a solver run', () => {
       expect(seen.at(-1)).toMatchObject({ instructions: expect.stringContaining('@step(N,verdict)') });
       expect(JSON.stringify(seen.at(-1))).toContain('Do not use a later conclusion as evidence');
       expect(JSON.stringify(seen.at(-1))).not.toContain('@uses');
+      expect(JSON.stringify(seen.at(-1))).not.toContain('[citation]');
       const whole = await post({ kind: 'review', stepReview: true, wholeReview: true, history });
       expect(await whole.json()).toMatchObject({ answer: 'test feedback' });
       expect(seen.at(-1)).toMatchObject({
@@ -185,6 +209,17 @@ describe('reading without a solver run', () => {
         input: [{ role: 'user', content: expect.stringContaining(question.source) }],
       });
       expect(JSON.stringify(seen.at(-1))).toContain('@uses');
+      expect(JSON.stringify(seen.at(-1))).toContain('use sound and begin @next with the literal [citation]');
+      expect(seen.at(-1)).toMatchObject({ instructions: expect.stringContaining('lost equality cases') });
+      expect(seen.at(-1)).toMatchObject({ instructions: expect.stringContaining('independent later arguments') });
+      const recheck = await post({
+        kind: 'review',
+        appeal: { step: 2, reference: 'problem', prior: 'Missing hypothesis' },
+        history,
+      });
+      expect(recheck.status).toBe(200);
+      expect(seen.at(-1)).toMatchObject({ instructions: expect.stringContaining('@recheck(2,STATUS)') });
+      expect(JSON.stringify(seen.at(-1))).not.toContain('old answer');
       expect(run).not.toHaveBeenCalled();
     } finally {
       await service.close();
