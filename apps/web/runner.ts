@@ -1,4 +1,5 @@
 import { retiredWebRunInputError } from './researchMode';
+import { draftDiagnosisSchema, draftImpactSchema } from '../../src/math/formalizationImpactProtocol';
 import { draftSearchSchema, type WorkerFormalizationAuditInput } from './formalizationAuditTypes';
 import { spawn } from 'node:child_process';
 import { execFile } from 'node:child_process';
@@ -422,6 +423,8 @@ const formalizationMessageSchema = z.union([
       evidence: z.record(z.unknown()),
       result: formalizationAuditResultSchema,
       search: draftSearchSchema.optional(),
+      diagnosis: draftDiagnosisSchema.optional(),
+      impact: draftImpactSchema.optional(),
     })
     .strict(),
   z

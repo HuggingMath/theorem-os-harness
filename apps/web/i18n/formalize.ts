@@ -1,3 +1,5 @@
+import type { ImpactProof } from '../../../src/math/formalizationImpactProtocol';
+
 /** Online problem formalization and its explicit handoff to a research draft. */
 export const formalize: Record<string, string> = {
   '原题与 Lean 陈述 · TheoremOS': 'Problem and Lean statement · TheoremOS',
@@ -6,10 +8,21 @@ export const formalize: Record<string, string> = {
   '复核 Lean 草稿': 'Review a Lean draft',
   '已有 Lean 草稿': 'Existing Lean draft',
   开始复核: 'Review draft',
-  '原题和草稿按提交内容保存。系统在副本中移除证明和注释，编译陈述后独立比较两份题意。':
-    'Both inputs are saved as submitted. Lean compiles a copy with proofs and comments removed. An independent reviewer compares the statement with the original problem.',
+  'Lean 检查原稿中的证明。独立复核对照原题与陈述，陈述副本已移除证明和注释。':
+    'Lean checks the submitted proofs. The independent reviewer sees the original problem and the statements with proofs and comments removed.',
   '粘贴含导入、定义和具名定理的 Lean 源码。证明可用 by sorry 占位。':
     'Paste Lean source with imports, definitions and named theorems. Proofs may use by sorry.',
+  下载独立验证包: 'Download a verification package',
+  '包含这份记录的原题、Lean 源码、修订历史、复核意见和本机检查命令。解压后从 README.md 开始。':
+    'Includes the saved problem, Lean source, revision history, review and local verification commands. Extract the ZIP and open README.md.',
+  '随包说明（可选）': 'Note for the reader (optional)',
+  '向合作者说明修改的数学理由或需要复查的假设。仅写入本次下载。':
+    'Explain the mathematical reason for a change or assumptions to review. Included only in this download.',
+  '下载 ZIP': 'Download ZIP',
+  '正在准备验证包…': 'Preparing verification package…',
+  '请检查验证包的语言和随包说明。': 'Check the package language and the note.',
+  '请等待草稿复核完成后再下载验证包。':
+    'Wait for the draft review to finish before downloading a verification package.',
   '查看提交的 Lean 草稿': 'View the submitted Lean draft',
   草稿复核: 'Draft review',
   复核完成: 'Review complete',
@@ -71,6 +84,67 @@ export const formalize: Record<string, string> = {
     'Individual edits could not be restored. Review the saved full draft before submitting.',
   '原题与 Lean 陈述已对照。本次复核未验证命题真伪或证明。':
     'The review compares the original with the Lean statement. It leaves the truth of the claim and the proof unchecked.',
+  '修订范围与原稿不符。请重新载入原稿。': 'The revision does not match the original. Reload the original draft.',
+  '证明修复与已核验的版本不符。请重新载入原稿。':
+    'The proof differs from the checked repair. Reload the original draft.',
+  '修订后新增 {0} 条通过，共 {1} / {2} 条证明通过 Lean 检查。':
+    'The revision adds {0} passing proofs. Lean now checks {1} of {2} proofs.',
+  选择修复方式: 'Choose a repair',
+  恢复上次修订前的陈述: 'Restore the previous statements',
+  '保留当前陈述，单独修复证明': 'Keep the current statements and fix one proof',
+  '沿用原证明。检查结果来自修订前的整份草稿。':
+    'Reuse the original proofs. These results come from checking the complete previous draft.',
+  '利用已知条件化简 {0} 的目标，再检查整份草稿。':
+    'Simplify the goal of {0} using the hypotheses and recheck the full draft.',
+  'Lean 通过 {0} / {1} 条证明': 'Lean checked {0} of {1} proofs',
+  恢复通过: 'Passing again',
+  仍待处理: 'Still unresolved',
+  当前陈述: 'Current statement',
+  恢复后的陈述: 'Restored statement',
+  原证明: 'Original proof',
+  修复后的证明: 'Repaired proof',
+  预览证明修复稿: 'Preview proof repair',
+  预览恢复稿: 'Preview restored draft',
+  '下载整份 Lean 稿': 'Download full Lean draft',
+  返回修复方式: 'Back to repair options',
+  '只替换 {0} 的证明。提交后会重新检查整份草稿，另存为新记录。':
+    'Only the proof of {0} changes. Submit to recheck the full draft and save a new record.',
+  '原稿证明检查超时，证明状态待确认。': 'Checking the submitted proofs timed out. Proof status is unknown.',
+  '原稿证明检查不可用，证明状态待确认。': 'Checking the submitted proofs was unavailable. Proof status is unknown.',
+  这一步给出: 'This step gives',
+  此处需要: 'Required here',
+  首个未完成的目标: 'First open goal',
+  '这里留有占位符，还需要补上证明。': 'Replace this placeholder with a proof.',
+  证明未完成: 'Incomplete proof',
+  首处报错: 'First error',
+  依赖受阻: 'Blocked dependency',
+  原稿证明诊断: 'Submitted proof diagnostics',
+  '{0} / {1} 条证明通过 Lean 检查': '{0} / {1} proofs passed Lean',
+  '查看通过的 {0} 条证明': 'View passing proofs ({0})',
+  'Lean 已编译陈述，题意由独立复核评估。':
+    'Lean compiled the statements. An independent reviewer checked them against the original problem.',
+  'Lean 通过': 'Lean passed',
+  含占位证明: 'Placeholder',
+  依赖未通过: 'Blocked by a dependency',
+  含额外公理: 'Additional axiom',
+  未能核验: 'Unverified',
+  '已有证明复查超时，修订影响待确认。': 'Rechecking existing proofs timed out. Revision impact is unknown.',
+  '已有证明复查不可用，修订影响待确认。': 'Existing proofs could not be rechecked. Revision impact is unknown.',
+  本次修订的陈述: 'Edited statement',
+  修订后引用链: 'Revised dependency path',
+  原稿引用链: 'Original dependency path',
+  '先检查 {0}': 'Check {0} first',
+  首处新增错误: 'First new error',
+  修订对已有证明的影响: 'Impact on existing proofs',
+  '原稿有 {0} 条证明通过 Lean 检查，修订后其中 {1} 条仍通过。':
+    'Of the {0} proofs that passed Lean in the original, {1} still pass.',
+  '原稿的定理全部使用占位证明。': 'Every theorem in the original contains a placeholder.',
+  '原稿中没有通过 Lean 检查的完整证明。': 'The original had no complete proofs that passed Lean.',
+  '修订前 → 修订后 · 仅检查本文件内的声明': 'Before → After · Declarations in this file only',
+  '查看其余 {0} 条定理': 'Show other theorems ({0})',
+  'Lean 已编译陈述。题意由独立复核评估，已有证明由 Lean 另行检查。':
+    'Lean compiled the statements. Independent review assesses correspondence with the original. Lean rechecks existing proofs separately.',
+  '本次有限搜索未发现反例。': 'The limited search found no counterexample.',
   数学反例: 'Counterexample search',
   '反例搜索超时，部分尝试未完成。': 'The counterexample search timed out before all attempts finished.',
   '本次反例搜索不可用，命题仍待验证。': 'Counterexample search was unavailable. The claim is still unverified.',
@@ -370,3 +444,18 @@ export const formalize: Record<string, string> = {
   停止阶段: 'Stopped at',
   保留成果: 'Kept',
 };
+
+// Used by the workbench, the offline author page and the Markdown exporter.
+const proofReasons = {
+  mismatch: { zh: '类型不匹配', en: 'Type mismatch' },
+  goals: { zh: '仍有未解决的目标', en: 'Unsolved goals' },
+  rfl: { zh: 'rfl 需要等式两边按定义相等。', en: 'The two sides must be definitionally equal for rfl to work.' },
+  rewrite: { zh: '未找到可改写的项。', en: 'Lean could not find a matching term to rewrite.' },
+  identifier: { zh: '当前范围内没有这个名称。', en: 'This name is unknown in the current scope.' },
+  tactic: { zh: 'Lean 无法识别这条策略。', en: 'Lean does not recognize this tactic.' },
+  other: { zh: '', en: '' },
+};
+
+export function proofReason(error: NonNullable<ImpactProof['error']>, language: 'zh' | 'en') {
+  return proofReasons[error.kind][language];
+}

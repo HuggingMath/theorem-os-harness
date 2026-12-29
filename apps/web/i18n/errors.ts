@@ -18,6 +18,13 @@ export const errors: Record<string, string> = {
   '私信序号无效。': 'Invalid message sequence number.',
   '找不到该请求。': 'Request not found.',
   '请附上手稿。': 'Attach your manuscript.',
+  '请检查验证包的语言和随包说明。': 'Check the verification kit language and notes.',
+  '请等待草稿复核完成后再下载验证包。': 'Wait for the draft review to finish before downloading the verification kit.',
+  '修订范围与原稿不符。请重新载入原稿。': 'The revision range does not match the original draft. Reload the draft.',
+  '证明修复与已核验的版本不符。请重新载入原稿。':
+    'The proof repair does not match the checked version. Reload the draft.',
+  '草稿复核记录与提交内容不一致，请重新复核。':
+    'The draft review record does not match the submission. Run the review again.',
   '请提供有效的 arXiv 编号。': 'Enter a valid arXiv ID.',
   'arXiv 未找到该论文，请核对编号。': 'Paper not found on arXiv. Check the ID.',
   'arXiv 暂时无法提供论文，可以直接上传 PDF。':
