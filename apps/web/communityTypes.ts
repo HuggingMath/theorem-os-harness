@@ -149,7 +149,43 @@ export type PracticeDraft = PracticeFields & {
   check?: PracticeAttempt;
 };
 export type PracticeRank = { rank: number; name: string; solved: number; mine: boolean; playerId?: string };
-export type PracticeStandings = { all: PracticeRank[]; week: PracticeRank[] };
+export type PracticeContributionCategory = 'solutions' | 'discussions' | 'published';
+export type PracticeContributionFilter = PracticeContributionCategory | 'liked';
+export type PracticeContributionScore = {
+  playerId: string;
+  name: string;
+  mine: boolean;
+  problems: number;
+  supporters?: number;
+} & (
+  | { published: number; solutions: number; discussions: number; latest?: never }
+  | { latest: { taskId: string; postId?: string } }
+);
+export type PracticeContributor = PracticeContributionScore & {
+  rank: number;
+  ahead?: { rank: number; problems: number };
+};
+export type PracticeContributionTarget = { taskId: string } & (
+  { kind: 'solution' | 'challenge' } | { kind: 'reply'; postId: string }
+);
+type ContributionStandings = PracticeStandings<PracticeContributor> & {
+  next?: { week?: PracticeContributionTarget; all?: PracticeContributionTarget };
+};
+export type PracticeContributors = ContributionStandings & Record<PracticeContributionFilter, ContributionStandings>;
+export type PracticeContributionDetail = {
+  taskId: string;
+  createdAt: string;
+  published?: true;
+  solutions?: string;
+  discussions?: string;
+  likes?: { solutions?: number; discussions?: number };
+};
+export type PracticeContributionPage = {
+  items: PracticeContributionDetail[];
+  page: number;
+  pages: number;
+};
+export type PracticeStandings<Row = PracticeRank> = { all: Row[]; week: Row[] };
 export type PracticeAttempt = Pick<CommunitySubmission, 'id' | 'taskId' | 'submittedAt' | 'status' | 'reason'> & {
   line?: number;
   interrupted?: boolean;
@@ -232,6 +268,7 @@ export type PracticeOverview = {
   insights?: PracticeInsights;
   plan?: PracticePlan;
   home?: true;
+  contributors?: true;
   social?: true;
   contributions?: true;
   contests?: true;
@@ -260,7 +297,17 @@ export type PracticePost = {
   reported: boolean;
   reports?: number;
 };
-export type PracticeThread = { posts: PracticePost[]; bookmarked: boolean; canExplain: boolean };
+type WeeklyPlacement = { rank: number; previous?: number; problems: number };
+export type PracticeThread = {
+  posts: PracticePost[];
+  bookmarked: boolean;
+  canExplain: boolean;
+  /** Only a successful public post returns its effect on the rolling seven-day problem count. */
+  weeklyCredit?: 'new' | 'counted';
+  weeklyRank?: WeeklyPlacement;
+  /** A new category can earn a place even when participation on this problem already counted. */
+  weeklyCategoryRank?: WeeklyPlacement & { category: 'solutions' | 'discussions' };
+};
 export type PracticeActivity = {
   taskId: string;
   author: string;
