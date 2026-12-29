@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { bootstrapLocalExample } from '../src/math/localExample';
+import { bootstrapResidueTask } from './helpers/residueFixture';
 import { mathDigest } from '../src/math/mathRuntimeIo';
 import { readMathAgentSkill } from '../src/runtime/codexSkills';
 import type { SolverRunState } from '../src/solver/archive';
@@ -62,7 +62,7 @@ describe('explicit continuation context', () => {
   beforeEach(() => {
     directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'continuation-context-')));
     workspace = path.join(directory, 'workspace');
-    const receipt = bootstrapLocalExample(workspace);
+    const receipt = bootstrapResidueTask(workspace);
     problem = readSolverProblem(workspace, receipt.activeProblemPath);
     const taskDigest = mathDigest(taskText),
       source = path.join(directory, 'old-proof.txt'),

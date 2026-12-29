@@ -46,17 +46,17 @@ it('elaborates one proof-erased declaration prefix and shares its warm root acro
       { name: 'partial', tactics: ['intro n'] },
     ],
   });
-  const remainingGoals = ['n : Nat\n⊢ n + 0 = n'];
+  const remainingGoals = ['n : Nat\n⊢ n ^ 3 % 6 = n % 6'];
   expect(result).toMatchObject({
     advisory: true,
     classification: 'closed',
-    initialGoals: ['⊢ (n : Nat) → n + 0 = n'],
+    initialGoals: ['⊢ (n : Nat) → n ^ 3 % 6 = n % 6'],
     branches: [
       {
         name: 'multi',
         classification: 'closed',
         proofScript: 'by\n  intro n\n  exact?',
-        steps: [{ remainingGoals }, { remainingGoals: [], messages: ['Try this: exact Nat.add_zero n'] }],
+        steps: [{ remainingGoals }, { remainingGoals: [], messages: ['Try this: rw [Nat.pow_mod]'] }],
       },
       { name: 'partial', classification: 'progressed', steps: [{ remainingGoals }] },
     ],
@@ -76,7 +76,7 @@ it('elaborates one proof-erased declaration prefix and shares its warm root acro
   ]);
   const prefix = frontend[0].payload.file;
   expect(prefix).toContain('import Mathlib\nopen Nat\nnamespace Fixture\n');
-  expect(prefix).toContain('def keepDefinition (n : Nat) := n + 0');
+  expect(prefix).toContain('def keepDefinition (n : Nat) := n ^ 3 % 6');
   expect(prefix).toContain('theorem prior : True');
   expect(prefix).toContain('(n : Nat) : keepDefinition n = n');
   expect(prefix).not.toMatch(/brokenPriorProof|brokenTargetProof|badLaterCommand/u);

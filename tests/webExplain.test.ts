@@ -81,7 +81,7 @@ const version: TrajectoryVersionDetail = {
     sourceDigest: 'd'.repeat(64),
     environmentDigest: 'env',
     file: 'Submission.lean',
-    source: 'theorem zero_add (n : Nat) : 0 + n = n := by rfl',
+    source: 'theorem fifth_mod_thirty (n : Nat) : n ^ 5 % 30 = n % 30 := by rfl',
     scope: 'owned-file',
   },
 };
@@ -96,37 +96,40 @@ const call = (baseUrl: string, timeoutMs?: number) => ({
 describe('explaining a failed version', () => {
   it("passes on what Lean said about the failed checks only, without the checker's delimiters", () => {
     const feedback = failedFeedback([
-      check('passed', { passed: true, theoremName: 'Tutorial.add_zero', stdoutPreview: 'all good' }),
+      check('passed', { passed: true, theoremName: 'Tutorial.cube_mod_six', stdoutPreview: 'all good' }),
       check('failed', {
         passed: false,
         status: 'failed',
-        theoremName: 'Tutorial.zero_add',
+        theoremName: 'Tutorial.fifth_mod_thirty',
         stdoutPreview:
           'DEEPSCIENTIST_DECL_BEGIN_0123456789abcdef\nerror: The rfl tactic failed.\nDEEPSCIENTIST_DECL_END_0123456789abcdef',
         error: 'error: The rfl tactic failed.',
       }),
     ]);
-    expect(feedback).toBe('Tutorial.zero_add (failed)\nerror: The rfl tactic failed.');
+    expect(feedback).toBe('Tutorial.fifth_mod_thirty (failed)\nerror: The rfl tactic failed.');
     expect(failedFeedback([check('passed', { passed: true })])).toBeUndefined();
     expect(failedFeedback([check('long', { passed: false, error: 'x'.repeat(20_000) })])!.length).toBeLessThan(12_100);
   });
 
   it("puts the problem, the code and Lean's output ahead of the first question and alternates the roles after it", () => {
-    const run = { source: 'theorem zero_add (n : Nat) : 0 + n = n := by sorry', task: 'Prove ```both``` theorems.' };
+    const run = {
+      source: 'theorem fifth_mod_thirty (n : Nat) : n ^ 5 % 30 = n % 30 := by sorry',
+      task: 'Prove ```both``` theorems.',
+    };
     const input = explainInput(
       run,
       { ...version, source: { ...version.source!, source: 'a ```` b' } },
       'error: The rfl tactic failed.',
       [{ question: 'Why?', answer: 'Because `rfl` needs definitional equality.' }],
       'Which lemma then?',
-      'Prove zero_add',
+      'Prove fifth_mod_thirty',
     );
     expect(input.map(item => item.role)).toEqual(['user', 'assistant', 'user']);
     const first = (input[0]!.content[0] as { text: string }).text;
     for (const part of [
       run.source,
       run.task,
-      'Prove zero_add',
+      'Prove fifth_mod_thirty',
       'Submission.lean',
       'error: The rfl tactic failed.',
       'Question: Why?',

@@ -90,12 +90,12 @@ it('prints compact goals, branch outcomes, suggestions, and the closing script',
     '--brief',
   ]);
   expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toContain('Initial goals:\n⊢ (n : Nat) → n + 0 = n');
+  expect(result.stdout).toContain('Initial goals:\n⊢ (n : Nat) → n ^ 3 % 6 = n % 6');
   expect(result.stdout).toContain('intro n: progressed');
   expect(result.stdout).toContain('Remaining goals:');
-  expect(result.stdout).toContain('⊢ n + 0 = n');
+  expect(result.stdout).toContain('⊢ n ^ 3 % 6 = n % 6');
   expect(result.stdout).toContain('finish: closed');
-  expect(result.stdout).toContain('Try this: exact Nat.add_zero n');
+  expect(result.stdout).toContain('Try this: rw [Nat.pow_mod]');
   expect(result.stdout).toContain('Closed proof:\nby\n  intro n\n  exact?');
 });
 
@@ -108,7 +108,7 @@ it('resolves a nested worktree and reads branch JSON from a file', () => {
     '--file',
     'project/Probe.lean',
     '--goal',
-    '∀ n : Nat, n + 0 = n',
+    '∀ n : Nat, n ^ 3 % 6 = n % 6',
     '--context',
     'Fixture.target',
     '--input',
@@ -120,7 +120,7 @@ it('resolves a nested worktree and reads branch JSON from a file', () => {
     classification: 'progressed',
     branches: [{ classification: 'progressed' }],
   });
-  expect(fixture.requests()).toContainEqual({ cmd: 'goal.start', payload: { expr: '∀ n : Nat, n + 0 = n' } });
+  expect(fixture.requests()).toContainEqual({ cmd: 'goal.start', payload: { expr: '∀ n : Nat, n ^ 3 % 6 = n % 6' } });
 });
 
 it('uses the current worktree and normalizes a prefixed scratch probe', () => {

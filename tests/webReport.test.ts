@@ -45,11 +45,11 @@ const fixture = () => ({
     status: 'kernel_verified',
     results: [
       {
-        theoremName: 'Algebra.square_add',
+        theoremName: 'FiniteCauchySchwarz.inner_product_sq_le',
         status: 'kernel_verified',
         sorryCount: 0,
         admitCount: 0,
-        stdoutPreview: 'Algebra.square_add: verified declaration',
+        stdoutPreview: 'FiniteCauchySchwarz.inner_product_sq_le: verified declaration',
       },
     ],
   },
@@ -66,11 +66,11 @@ const fixture = () => ({
         status: 'kernel_verified',
         results: [
           {
-            theoremName: 'Algebra.square_add',
+            theoremName: 'FiniteCauchySchwarz.inner_product_sq_le',
             status: 'kernel_verified',
             sorryCount: 0,
             admitCount: 0,
-            stdoutPreview: 'Algebra.square_add: independently verified declaration',
+            stdoutPreview: 'FiniteCauchySchwarz.inner_product_sq_le: independently verified declaration',
           },
         ],
       },
@@ -126,11 +126,11 @@ describe('web report summaries from structured worker fields', () => {
       omittedTargets: 0,
       targets: [
         {
-          name: 'Algebra.square_add',
+          name: 'FiniteCauchySchwarz.inner_product_sq_le',
           tone: 'passed',
           sorryCount: 0,
           admitCount: 0,
-          diagnostics: [{ text: 'Algebra.square_add: verified declaration' }],
+          diagnostics: [{ text: 'FiniteCauchySchwarz.inner_product_sq_le: verified declaration' }],
         },
       ],
     });
@@ -142,8 +142,8 @@ describe('web report summaries from structured worker fields', () => {
       omittedTargets: 0,
       targets: [
         {
-          name: 'Algebra.square_add',
-          diagnostics: [{ text: 'Algebra.square_add: independently verified declaration' }],
+          name: 'FiniteCauchySchwarz.inner_product_sq_le',
+          diagnostics: [{ text: 'FiniteCauchySchwarz.inner_product_sq_le: independently verified declaration' }],
         },
       ],
     });
@@ -394,12 +394,12 @@ describe('web report summaries from structured worker fields', () => {
     const preview = [
       'DS_DECL_REFERENCES_' + '6a'.repeat(16) + ':[[],[]]',
       'DEEPSCIENTIST_DECL_BEGIN_b83c3e8a10763bb7',
-      'Tutorial.add_zero (n : Nat) : n + 0 = n',
+      'Tutorial.cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6',
       'DEEPSCIENTIST_DECL_END_b83c3e8a10763bb7',
       'DEEPSCIENTIST_AXIOMS_BEGIN_b83c3e8a10763bb7',
-      "'Tutorial.add_zero' does not depend on any axioms",
+      "'Tutorial.cube_mod_six' does not depend on any axioms",
       'DEEPSCIENTIST_AXIOMS_END_b83c3e8a10763bb7',
-      'DS_PROOF_DEPENDENCIES_' + '0f'.repeat(16) + ':["Nat.add_zero"]',
+      'DS_PROOF_DEPENDENCIES_' + '0f'.repeat(16) + ':["Nat.pow_mod"]',
     ].join('\n');
     const report = fixture();
     report.candidateCheck.results[0].stdoutPreview = preview;
@@ -409,7 +409,7 @@ describe('web report summaries from structured worker fields', () => {
       expect(check.targets[0].diagnostics).toEqual([
         {
           label: '标准输出',
-          text: "Tutorial.add_zero (n : Nat) : n + 0 = n\n'Tutorial.add_zero' does not depend on any axioms",
+          text: "Tutorial.cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6\n'Tutorial.cube_mod_six' does not depend on any axioms",
           truncated: false,
         },
       ]);

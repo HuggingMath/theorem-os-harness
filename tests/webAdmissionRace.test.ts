@@ -44,7 +44,7 @@ const submissions = [
   {
     route: '/api/formalizations',
     body: {
-      original: 'For every natural n, n + 0 = n.',
+      original: 'For every natural n, n ^ 3 % 6 = n % 6.',
       environment: 'standard',
       effort: 'max',
       apiKey: 'sk-local-admission-fixture',

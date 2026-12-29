@@ -72,8 +72,8 @@ function plan(statement: string): FormalizationPlan {
       {
         id: 'identity',
         spanIds: ['source'],
-        mathematics: 'For every natural n, n + 0 = n.',
-        targetNames: ['addition'],
+        mathematics: 'For every natural n, n ^ 3 % 6 = n % 6.',
+        targetNames: ['cube_mod_six'],
         assumptionIds: [],
       },
     ],
@@ -141,12 +141,12 @@ function recoveryAgent(
             : role === 'backtranslate'
               ? {
                   snapshotDigest: input.snapshotDigest,
-                  mathematics: 'The natural zero identity.',
+                  mathematics: 'The cube congruence modulo six.',
                   assumptions: [],
                   definitions: [],
                   targets: input.targets.map((target: { name: string }) => ({
                     name: target.name,
-                    mathematics: 'For every natural n, n + 0 = n.',
+                    mathematics: 'For every natural n, n ^ 3 % 6 = n % 6.',
                   })),
                 }
               : semanticReviewFixture(input as StructuredReviewInput);
@@ -454,14 +454,14 @@ describe('formalization stage recovery', () => {
   });
 
   it('retries a cancelled real reference comparison in a fresh directory while restoring completed roles', async () => {
-    const source = 'theorem gold (n : Nat) : n + 0 = n := by sorry\n';
+    const source = 'theorem gold (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n';
     const f = fixture(0, workflow => {
       workflow.reference = {
         source,
         sourceSha256: mathDigest(source),
         maxSeconds: 0,
         provenance: 'Synthetic recovery test only.',
-        pairs: [{ candidateTarget: 'addition', referenceTarget: 'gold' }],
+        pairs: [{ candidateTarget: 'cube_mod_six', referenceTarget: 'gold' }],
       };
     });
     const agent = recoveryAgent(undefined, upstream),

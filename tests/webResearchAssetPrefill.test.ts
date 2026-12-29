@@ -6,6 +6,7 @@ import { WebResearchApi } from '../apps/web/researchApi';
 import { researchMathematics } from '../apps/web/researchMathematics';
 import { acceptedRunAsset, researchAssetFromRun } from '../apps/web/researchAssetPrefill';
 import { loadWebSample } from '../apps/web/sample';
+import { loadCooperativeSample } from './helpers/cooperativeSample';
 import type { WebRun } from '../apps/web/shared';
 import type { WebObservation } from '../apps/web/collaboration';
 import type { WebRunner } from '../apps/web/runner';
@@ -21,8 +22,8 @@ const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   await Promise.all(closers.splice(0).map(close => close()));
 });
-function recordedRun(): WebRun {
-  const run = structuredClone(loadWebSample()!.run);
+function recordedRun(sample = loadWebSample()!): WebRun {
+  const run = structuredClone(sample.run);
   run.id = 'owned-recorded-run';
   run.observation!.webRunId = run.id;
   return run;
@@ -150,7 +151,7 @@ describe('Library draft source handoff', () => {
       commit: original.result!.report.solution_commit,
       proofDigest: mathDigest(finalProof),
     });
-    expect(prefill.evidence.declarations.map(item => item.name)).toEqual(['Tutorial.add_zero', 'Tutorial.zero_add']);
+    expect(prefill.evidence.declarations.map(item => item.name)).toEqual(['no_surjection', 'no_injection']);
     expect(prefill.evidence.checkRefs).toHaveLength(2);
     expect(api.assets.list(owner)).toEqual([]);
     expect(canonicalMathJson(storage.listObservations(owner, original.id))).toBe(before);
@@ -200,15 +201,15 @@ describe('Library draft source handoff', () => {
     );
   });
 
-  it('accepts unmodified recorded task projection receipts and preserves their distinct runtime environment identity', async () => {
-    const sample = loadWebSample()!,
-      original = recordedRun();
+  it('matches projected task checks to their source while preserving the runtime environment identity', async () => {
+    const sample = loadCooperativeSample(),
+      original = recordedRun(sample);
     const recorded = structuredClone(sample.observations.slice(0, 4));
     recorded.forEach(item => {
       item.webRunId = original.id;
     });
     original.observation = recorded.at(-1);
-    // The saved web ID is the only substituted identity; source/check evidence is the actual checked-in sample.
+    // The synthetic projection and its original source use distinct commits.
     const saved = recorded[3].sources.find(
       item =>
         item.taskId === 'goal_1' &&
@@ -230,7 +231,7 @@ describe('Library draft source handoff', () => {
     });
     expect(prefill.evidence.checkRefs).toContain(receipt.id);
     const material = await mathematics.resolve(owner, prefill.source);
-    expect(material.declarations.map(item => item.name)).toEqual(['Tutorial.add_zero']);
+    expect(material.declarations.map(item => item.name)).toEqual(['Tutorial.cube_mod_six']);
     expect(material.pack.modules[0].origin).toMatchObject({
       commit: saved.commit,
       environmentDigest: saved.environmentDigest,
@@ -240,10 +241,10 @@ describe('Library draft source handoff', () => {
   });
 
   it.each(['projectionCommit', 'sourceCommit', 'environmentDigest', 'root', 'statementVersion', 'missingReferences'])(
-    'rejects a recorded task projection with changed %s identity',
+    'rejects a task projection with changed %s identity',
     async mismatch => {
-      const sample = loadWebSample()!,
-        original = recordedRun(),
+      const sample = loadCooperativeSample(),
+        original = recordedRun(sample),
         recorded = structuredClone(sample.observations.slice(0, 4));
       recorded.forEach(item => {
         item.webRunId = original.id;

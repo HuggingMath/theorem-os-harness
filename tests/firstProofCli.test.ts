@@ -77,8 +77,8 @@ function draftInputs(index = 0) {
   fs.writeFileSync(
     statement,
     'namespace SyntheticCliFixture\n' +
-      'theorem left (n : Nat) : n + 0 = n := by sorry\n' +
-      'theorem right (n : Nat) : 0 + n = n := by sorry\nend SyntheticCliFixture\n',
+      'theorem left (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n' +
+      'theorem right (n : Nat) : n ^ 5 % 30 = n % 30 := by sorry\nend SyntheticCliFixture\n',
   );
   fs.writeFileSync(
     notes,

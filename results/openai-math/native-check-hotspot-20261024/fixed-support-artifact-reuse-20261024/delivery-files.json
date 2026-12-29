@@ -6,8 +6,8 @@
   "files": [
     {
       "path": "README.md",
-      "bytes": 4940,
-      "sha256": "f2a756e5d62a1989541c98d31e11e4b8dde7b34a747e41aaf749045fdb3c7500",
+      "bytes": 4934,
+      "sha256": "a427a5cbf79a1077e897930c8feee1f2fa196900f47679fdd604d83f1cebe0d8",
       "mode": "0o400"
     },
     {
@@ -81,18 +81,6 @@
       "bytes": 1062,
       "sha256": "ae2c2d1f29cda503069d2dcc99bdcb3ee62e033d0f3d621c511491a970c8b01d",
       "mode": "0o400"
-    },
-    {
-      "path": "runtime/out/main/check-lean.js",
-      "bytes": 323024,
-      "sha256": "79ca2a2203c016d231de92a3ed915490017b93ccd4128c6d8e35babb41d1a807",
-      "mode": "0o775"
-    },
-    {
-      "path": "runtime/out/main/math-solver.js",
-      "bytes": 1729188,
-      "sha256": "35d2651ecdec66902d30ff979f936e4cc37b1ac351771d05e9eeefd1ffadbebf",
-      "mode": "0o775"
     },
     {
       "path": "runtime/out/main/search-lean.js",

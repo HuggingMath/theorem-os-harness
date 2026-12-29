@@ -14,7 +14,7 @@ import {
   type FormalizationOutputRole,
 } from '../src/math/formalizationRoleContract';
 
-const statement = 'For every natural number n, prove n + 0 = n.';
+const statement = 'For every natural number n, prove n ^ 3 % 6 = n % 6.';
 const fixtures = {
   plan: {
     schema: 'theorem-os.formalization-plan.v1',
@@ -26,8 +26,8 @@ const fixtures = {
       {
         id: 'goal',
         spanIds: ['whole'],
-        mathematics: 'n + 0 = n.',
-        targetNames: ['addition'],
+        mathematics: 'n ^ 3 % 6 = n % 6.',
+        targetNames: ['cube_mod_six'],
         assumptionIds: ['domain'],
       },
     ],
@@ -45,20 +45,20 @@ const fixtures = {
     unresolved: [],
   },
   generate: {
-    source: 'theorem addition (n : Nat) : n + 0 = n := by sorry\n',
+    source: 'theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n',
     coverage: [
-      { originalText: statement, targetNames: ['addition'], explanation: 'Preserve the complete source claim.' },
+      { originalText: statement, targetNames: ['cube_mod_six'], explanation: 'Preserve the complete source claim.' },
     ],
     assumptions: ['n is a natural number.'],
     assumptionsExplanation: 'Use the source domain.',
-    definitionsExplanation: 'Use standard addition.',
+    definitionsExplanation: 'Use standard modular arithmetic.',
   },
   backtranslate: {
     snapshotDigest: 'a'.repeat(64),
     mathematics: statement,
     assumptions: ['n is a natural number.'],
-    definitions: ['Standard natural-number addition.'],
-    targets: [{ name: 'addition', mathematics: 'For every natural n, n + 0 = n.' }],
+    definitions: ['Standard natural-number modular arithmetic.'],
+    targets: [{ name: 'cube_mod_six', mathematics: 'For every natural n, n ^ 3 % 6 = n % 6.' }],
   },
   compare: {
     inputDigest: 'a'.repeat(64),

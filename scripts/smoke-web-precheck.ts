@@ -1,3 +1,5 @@
+import { replayStatement, repairedCandidate } from './mathematics/proofReplay';
+import { cauchyExample } from '../apps/web/problemExamples';
 import { DockerWebRunner } from '../apps/web/runner';
 import { WebPrechecker } from '../apps/web/precheck';
 
@@ -10,35 +12,30 @@ const runner = new DockerWebRunner({
 });
 const checker = new WebPrechecker(runner.check);
 const cases = [
-  { name: 'standard ready', environment: 'standard', source: 'theorem a : 1 + 1 = 2 := by sorry\n', status: 'ready' },
+  { name: 'standard ready', environment: 'standard', source: replayStatement, status: 'ready' },
   {
     name: 'standard error',
     environment: 'standard',
-    source: 'theorem a : True := by\n  exact foo\n',
+    source: repairedCandidate.replace('inj q p hq', 'missingProof'),
     status: 'errors',
-    line: 2,
+    line: repairedCandidate.split('inj q p hq')[0]!.split('\n').length,
   },
-  { name: 'standard complete', environment: 'standard', source: 'theorem a : True := trivial\n', status: 'complete' },
+  { name: 'standard complete', environment: 'standard', source: repairedCandidate, status: 'complete' },
   {
     name: 'standard without Mathlib',
     environment: 'standard',
-    source: 'import Mathlib\ntheorem a : True := by sorry\n',
+    source: cauchyExample.source,
     status: 'errors',
     line: 1,
   },
   { name: 'structural', environment: 'standard', source: 'def a := 1\n', status: 'invalid' },
-  {
-    name: 'mathlib ready',
-    environment: 'mathlib',
-    source: 'import Mathlib\ntheorem a (x : ℝ) : (x + 1) ^ 2 = x ^ 2 + 2 * x + 1 := by sorry\n',
-    status: 'ready',
-  },
+  { name: 'mathlib ready', environment: 'mathlib', source: cauchyExample.source, status: 'ready' },
   {
     name: 'mathlib error',
     environment: 'mathlib',
-    source: 'import Mathlib\ntheorem a (x : ℝ) : x ≤ |x| := by\n  exact le_abs_self_typo x\n',
+    source: cauchyExample.source.replace('by sorry', 'by exact missingBound'),
     status: 'errors',
-    line: 3,
+    line: cauchyExample.source.split('by sorry')[0]!.split('\n').length,
   },
 ] as const;
 let failed = 0;
@@ -86,11 +83,7 @@ for (const [name, base, expected] of [
   console.log(`${ok ? 'PASS' : 'FAIL'} project ${name}: ${result.status}`, result.diagnostics[0]?.file ?? '');
 }
 const aborted = new AbortController();
-const pending = checker.check(
-  'smoke-abort',
-  { environment: 'mathlib', source: 'import Mathlib\ntheorem b : (2 : ℝ) ≤ 3 := by sorry\n' },
-  aborted.signal,
-);
+const pending = checker.check('smoke-abort', { environment: 'mathlib', source: cauchyExample.source }, aborted.signal);
 setTimeout(() => aborted.abort(new Error('aborted')), 500);
 const abortedOutcome = await pending.then(
   () => 'resolved',

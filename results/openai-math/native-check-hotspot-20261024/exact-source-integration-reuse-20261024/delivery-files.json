@@ -66,18 +66,8 @@
     },
     {
       "path": "runtime.patch",
-      "bytes": 22831,
-      "sha256": "a83c46664039e597ac76eca9e844e8188b57cb36734407d6fbb068775b238eef"
-    },
-    {
-      "path": "runtime/out/main/check-lean.js",
-      "bytes": 313715,
-      "sha256": "8f89e4d14a4aea047a55956f5070757dfd3bc8792ac8a4952c4bbc48a931d136"
-    },
-    {
-      "path": "runtime/out/main/math-solver.js",
-      "bytes": 1714853,
-      "sha256": "b6fb606bb2c2c4f34be905b1ad3fdb60050e23bbbc80fa06adc293821f477a97"
+      "bytes": 11256,
+      "sha256": "6694d943dca93f84150f4e1ec8dafb537c4bced76da2ce54d25be2bf753f837a"
     },
     {
       "path": "runtime/out/main/search-lean.js",
@@ -98,11 +88,6 @@
       "path": "runtime/src/solver/proofReuse.ts",
       "bytes": 4002,
       "sha256": "6623834f05e3cea1794eb003b1d5dea5d9226f8b6d8add39e062980ea39d5ca3"
-    },
-    {
-      "path": "runtime/tests/exactSourceIntegration.test.ts",
-      "bytes": 11333,
-      "sha256": "233955bdc87eb2992c160fc89efe42ac3c0daa5fbdbb784103b2c26d2e06294a"
     },
     {
       "path": "runtime/tests/snakyExactSourceReproduction.test.ts",
@@ -145,9 +130,9 @@
       "sha256": "8157c0572f08890da9aa60d9daec1738bfec042d274a6be1121519e3567e6da7"
     }
   ],
-  "changedSourceAndTestFiles": 5,
+  "changedSourceAndTestFiles": 4,
   "productFiles": 3,
-  "bundles": 3,
+  "bundles": 1,
   "buildManifest": "build-state/builds/1537a457-5694-4896-99fe-f2e9248cb6fc/manifest.json",
   "completeRuntimeAndDependenciesExcludedFromArchive": true,
   "snakyCloneAndOriginalRunStateExcludedFromArchive": true,

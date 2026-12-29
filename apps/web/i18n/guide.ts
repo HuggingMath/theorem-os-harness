@@ -32,27 +32,27 @@ export const guide: Record<string, string> = {
   快捷键: 'Keyboard shortcuts',
   数据与费用: 'Data and cost',
   载入示例或导入代码: 'Load an example or import your code',
-  '在「读证明」里点击「载入示例」，试读「前 n 个正奇数的和等于 n²」的证明。用自己的证明时，直接粘贴代码，或点击「上传文件」选择 .lean 文件。':
-    'Open Read proofs and click “Load example” to try the proof that the first n positive odd numbers sum to n². For your own proof, paste the code or click “Upload file” and choose a .lean file.',
+  '在「读证明」里点击「载入示例」，试读「康托尔定理」的证明。用自己的证明时，直接粘贴代码，或点击「上传文件」选择 .lean 文件。':
+    'Open Read proofs and click “Load example” to try the proof of Cantor’s theorem. For your own proof, paste the code or click “Upload file” and choose a .lean file.',
   选中要读的定理: 'Choose the theorem',
-  '在「要讲解的定理」里选一条定理或引理。示例已选中 Counting.sum_odds。列表较长时，可以按名称、命名空间或行号（如 L120）搜索。点「定位源码」核对所选证明。':
-    'Choose a theorem or lemma under “Theorem to explain”. The example selects Counting.sum_odds for you. In long lists, search by name, namespace or line number such as L120. Click “Show source” to check your selection.',
+  '在「要讲解的定理」里选一条定理或引理。示例已选中 no_injection。列表较长时，可以按名称、命名空间或行号（如 L120）搜索。点「定位源码」核对所选证明。':
+    'Choose a theorem or lemma under “Theorem to explain”. The example selects no_injection for you. In long lists, search by name, namespace or line number such as L120. Click “Show source” to check your selection.',
   '选择语言，点击「生成讲解」': 'Choose a language and click “Explain proof”',
   '确认 Lean 环境和讲解语言，按提示填写 API Key。载入示例只会填入代码。提交后，Lean 先检查证明，通过后模型才会撰写并复核讲解。':
     'Check the Lean environment and explanation language. Enter your API key if prompted. Loading the example only fills in the code. When you submit, Lean checks the proof first. If it passes, the model writes and reviews the explanation.',
   对照源码读讲解: 'Read the explanation alongside the code',
   '在结果页先读证明思路，再打开「Lean 对照」查看关键推导对应的代码。你可以下载 Markdown，或从「我的证明」重新打开讲解。':
     'Start with the proof idea on the result page. Open “Compare with Lean” to see the code behind each key step. Download the Markdown or return to the explanation later under “My proofs”.',
-  奇数求和的归纳步骤: 'The induction step for the sum of odd numbers',
-  '假设前 n 个正奇数的和是 n²。再加上下一个奇数 2n + 1，就得到 n² + 2n + 1 = (n + 1)²。代码里的 rw 用归纳假设替换前 n 项的和，ring 验证最后的等式。':
-    'Suppose the first n positive odd numbers sum to n². Adding the next odd number, 2n + 1, gives n² + 2n + 1 = (n + 1)². In Lean, rw uses the induction hypothesis to replace the sum of the first n terms, and ring checks the final identity.',
+  康托尔定理的两步证明: 'The two steps of Cantor’s theorem',
+  '先读 no_surjection，检查对角线法如何找出一个不在值域中的集合。再读 no_injection，看第二条定理如何使用第一条定理。':
+    'Read no_surjection to see how the diagonal argument finds a subset outside the range. Then read no_injection to see how the second theorem uses the first.',
   导入多个文件: 'Import several files',
   '点「导入项目」选择文件夹，或上传 ZIP。选择包含目标定理的文件，在预览里选中定理，点「导入源码」。Lean 源码合计最多 2 MiB。':
     'Click “Import project” to select a folder, or upload a ZIP. Choose the file that declares your theorem, select the theorem in the preview and click “Import source”. Lean source files can total up to 2 MiB.',
   '从 GitHub 导入': 'Import from GitHub',
   '在公开仓库打开 .lean 文件，按 Y，复制地址栏中的永久链接。回到「读证明」，点击「GitHub」，粘贴链接后点「预览」。确认定理，再点「导入源码」。':
     'Open a .lean file in a public repository, press Y and copy the permalink from the address bar. In Read proofs, click “GitHub”, paste the link and click “Preview”. Check the theorem, then click “Import source”.',
-  '练习证明「自然数加零」': 'Try the exercise on adding zero',
+  练习证明康托尔定理: 'Practise proving Cantor’s theorem',
   证明还没写完: 'Incomplete proofs',
   '含有 sorry 或 admit 的证明需要先补全，或改选其他定理。要让 TheoremOS 尝试补全，打开「解题」，点输入框下方的「研究配置」，选择「已有 Lean 代码？打开编辑器」。粘贴代码，用 sorry 标出待证部分。':
     'If the proof contains sorry or admit, complete it or choose another theorem. To ask TheoremOS to finish it, open Solve, click “Research settings” below the input and choose “Have Lean code? Open the editor”. Paste your code and mark the missing proof with sorry.',

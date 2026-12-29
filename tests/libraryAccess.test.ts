@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +40,7 @@ const sources: Record<string, string> = {
   [foundation]: 'namespace Access.Foundation\ndef seed : Nat := 0\nend Access.Foundation\n',
   [installed]:
     'import Submission.Library.Access.Foundation\nnamespace Access\n' +
-    'theorem existing (n : Nat) : n + 0 = n := Nat.add_zero n\nend Access\n',
+    `theorem existing (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\nend Access\n`,
   [support]:
     'import Submission.Library.Access.Foundation\nnamespace Access.Support\n' +
     'def value (n : Nat) : Nat := Access.Foundation.seed + n\nend Access.Support\n',
@@ -54,7 +55,7 @@ const sources: Record<string, string> = {
   [unrelated]:
     'namespace Access\ntheorem reverse_twice (xs : List Nat) : xs.reverse.reverse = xs := List.reverse_reverse xs\nend Access\n',
 };
-const challenge = 'namespace Current\ntheorem target (n : Nat) : n + 0 = n := by sorry\nend Current\n';
+const challenge = 'namespace Current\ntheorem target (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\nend Current\n';
 const environmentDigest = getLeanTaskEnvironment('standard').dependencyDigest;
 
 function sourcePack(files: Record<string, string>): LibraryPack {
@@ -143,9 +144,9 @@ describe('agent access to the complete pinned library', () => {
     expect(library.search('Access.Box').namedReferences).toEqual([
       expect.objectContaining({ name: 'Access.Box', file: types, installation: 'not-installed' }),
     ]);
-    expect(library.search('', 'forall (x : Nat), x + 0 = x').hits.some(hit => hit.name === 'Access.existing')).toBe(
-      true,
-    );
+    expect(
+      library.search('', 'forall (x : Nat), x ^ 3 % 6 = x % 6').hits.some(hit => hit.name === 'Access.existing'),
+    ).toBe(true);
     expect(library.search('Access.hidden').hits.some(hit => hit.name === 'Access.hidden')).toBe(false);
   });
 

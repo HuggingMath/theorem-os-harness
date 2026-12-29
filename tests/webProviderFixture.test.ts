@@ -1,3 +1,4 @@
+import { cubeTactic, fifthTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +26,7 @@ describe('web BYOK provider configuration and offline app-server fixture', () =>
         model: 'offline-fixture',
         effort: 'xhigh',
         source:
-          'namespace Tutorial\n\ntheorem add_zero (n : Nat) : n + 0 = n := by sorry\n\ntheorem zero_add (n : Nat) : 0 + n = n := by sorry\n\nend Tutorial\n',
+          'namespace Tutorial\n\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n\ntheorem fifth_mod_thirty (n : Nat) : n ^ 5 % 30 = n % 30 := by sorry\n\nend Tutorial\n',
         task: 'Offline fixture',
         maxTurns: 1,
         maxRunSeconds: 30,
@@ -84,7 +85,7 @@ describe('web BYOK provider configuration and offline app-server fixture', () =>
     });
   });
 
-  it('completes a real stdio adapter turn after checking BYOK and writes a valid addition candidate', async () => {
+  it('completes a real stdio adapter turn after checking BYOK and writes a valid congruence candidate', async () => {
     const activity = vi.fn();
     session = await createCodexMathSession({
       ...options(),
@@ -95,8 +96,8 @@ describe('web BYOK provider configuration and offline app-server fixture', () =>
       'completed',
     );
     const source = fs.readFileSync(path.join(root, 'workspace/generated/problem/Submission.lean'), 'utf8');
-    expect(source).toContain('by rfl');
-    expect(source).toContain('by exact Nat.zero_add n');
+    expect(source).toContain(`by ${cubeTactic}`);
+    expect(source).toContain(`by ${fifthTactic}`);
     expect(source).not.toContain('sorry');
     const checks = JSON.parse(fs.readFileSync(path.join(root, 'profile/runtime/web-fixture-checks.json'), 'utf8'));
     expect(checks).toEqual({
@@ -159,7 +160,7 @@ describe('web BYOK provider configuration and offline app-server fixture', () =>
   it.each(['valid', 'invalid'] as const)(
     'preserves the published Mathlib problem and emits a %s candidate',
     async kind => {
-      const template = webTemplates.find(template => template.id === 'polynomial')!;
+      const template = webTemplates.find(template => template.id === 'cauchy-schwarz')!;
       const file = path.join(root, 'workspace/generated/problem/Submission.lean');
       fs.writeFileSync(file, template.source);
       request.input.environment = 'mathlib';
@@ -173,7 +174,12 @@ describe('web BYOK provider configuration and offline app-server fixture', () =>
         ),
       ).toBe('completed');
       const proof = fs.readFileSync(file, 'utf8');
-      expect(proof).toBe(template.source.replace(/by sorry/g, kind === 'valid' ? 'by ring' : 'by exact True.intro'));
+      expect(proof).toBe(
+        template.source.replace(
+          /by sorry/g,
+          kind === 'valid' ? 'by exact Finset.sum_mul_sq_le_sq_mul_sq Finset.univ a b' : 'by exact True.intro',
+        ),
+      );
       expect(proof).toContain('import Mathlib');
       expect(proof).not.toContain('sorry');
     },
@@ -185,7 +191,7 @@ describe('web BYOK provider configuration and offline app-server fixture', () =>
       const marker = environment === 'mathlib' ? 'WEB_SMOKE_MATHLIB_WAIT_FOR_CANCEL' : 'WEB_SMOKE_WAIT_FOR_CANCEL';
       const source =
         environment === 'mathlib'
-          ? webTemplates.find(template => template.id === 'polynomial')!.source
+          ? webTemplates.find(template => template.id === 'cauchy-schwarz')!.source
           : request.input.source;
       request.input.environment = environment;
       fs.writeFileSync(path.join(root, 'workspace/generated/problem/Submission.lean'), source);

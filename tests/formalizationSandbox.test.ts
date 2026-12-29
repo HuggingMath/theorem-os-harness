@@ -302,7 +302,7 @@ print('independent snapshots passed')`,
           '--query',
           'fIN.CAST',
           '--query',
-          'NAT.ADD_ZERO',
+          'NAT.POW_MOD',
           '--query',
           missing,
           ...literalQueries.flatMap(query => ['--query', query]),
@@ -354,14 +354,14 @@ print('independent snapshots passed')`,
         }
       }
       for (const name of upper.names) expect(name.toLowerCase()).toContain('fin.cast');
-      expect(exact.names[0]).toBe('Nat.add_zero');
-      expect(exact.matches[0]).toMatchObject({ name: 'Nat.add_zero', kind: 'theorem', class: false, structure: false });
+      expect(exact.names[0]).toBe('Nat.pow_mod');
+      expect(exact.matches[0]).toMatchObject({ name: 'Nat.pow_mod', kind: 'theorem', class: false, structure: false });
       expect(absent).toEqual({ query: missing, totalMatches: 0, truncated: false, names: [], matches: [] });
       expect(discovered.queries.slice(4)).toEqual(
         literalQueries.map(query => ({ query, totalMatches: 0, truncated: false, names: [], matches: [] })),
       );
 
-      const names = ['Nat.add_zero', 'Nat', 'Inhabited', missing, 'nat.add_zero', upper.names[0], 'Nat.add_zero'];
+      const names = ['Nat.pow_mod', 'Nat', 'Inhabited', missing, 'nat.pow_mod', upper.names[0], 'Nat.pow_mod'];
       const result = await runCommand(
         sandbox,
         [...command, ...names.flatMap(name => ['--name', name]), '--query', 'Fin.cast', '--limit', '2'],
@@ -383,11 +383,11 @@ print('independent snapshots passed')`,
         fields: expect.any(Array),
       });
       expect(inspected.type.trim()).not.toBe('');
-      const addition = packet.symbols.find((item: any) => item.name === 'Nat.add_zero');
-      expect(addition).toMatchObject({ exists: true, kind: 'theorem', class: false, structure: false, fields: [] });
-      expect(addition.module).toMatch(/^Init(?:\.|$)/u);
-      expect(addition.type).toContain('Nat');
-      expect(addition.type).toContain('Eq');
+      const power = packet.symbols.find((item: any) => item.name === 'Nat.pow_mod');
+      expect(power).toMatchObject({ exists: true, kind: 'theorem', class: false, structure: false, fields: [] });
+      expect(power.module).toMatch(/^Init(?:\.|$)/u);
+      expect(power.type).toContain('Nat');
+      expect(power.type).toContain('Eq');
       expect(packet.symbols.find((item: any) => item.name === 'Nat')).toMatchObject({
         exists: true,
         kind: 'inductive',
@@ -401,9 +401,9 @@ print('independent snapshots passed')`,
         fields: [expect.objectContaining({ name: 'Inhabited.default' })],
       });
       expect(inhabited.fields[0].type).toContain('Inhabited');
-      for (const name of [missing, 'nat.add_zero'])
+      for (const name of [missing, 'nat.pow_mod'])
         expect(packet.symbols.find((item: any) => item.name === name)).toEqual({ name, exists: false });
-      expect(packet.symbols.filter((item: any) => item.name === 'Nat.add_zero')).toHaveLength(1);
+      expect(packet.symbols.filter((item: any) => item.name === 'Nat.pow_mod')).toHaveLength(1);
       for (const symbol of packet.symbols) {
         expect(symbol).not.toHaveProperty('value');
         expect(symbol).not.toHaveProperty('proof');
@@ -421,11 +421,11 @@ print('independent snapshots passed')`,
         '-I',
         '/opt/formalization/library-api.py',
         '--name',
-        'Nat.add_zero',
+        'Nat.pow_mod',
         '--name',
         'Inhabited',
         '--query',
-        'NAT.ADD_ZERO',
+        'NAT.POW_MOD',
         '--query',
         'Inhabited',
         '--limit',
@@ -461,7 +461,7 @@ print('independent snapshots passed')`,
           for (const match of query.matches) expect(match.module).toBe(module);
         }
       }
-      expect(scoped[0].queries[0].names).toEqual(['Nat.add_zero']);
+      expect(scoped[0].queries[0].names).toEqual(['Nat.pow_mod']);
       expect(scoped[1].queries[1].names).toEqual(['Inhabited']);
       expect(scoped[1].queries[1].totalMatches).toBeGreaterThan(1);
       expect(scoped[1].queries[1].truncated).toBe(true);
@@ -471,7 +471,7 @@ print('independent snapshots passed')`,
       const { packet: union } = await lookup([...modules, ...Array<string>(6).fill(modules[0])]);
       expect(union.queryModulePrefixes).toEqual(modules);
       expect(union.symbols).toEqual(baseline.packet.symbols);
-      expect(union.queries.map((query: any) => query.names[0])).toEqual(['Nat.add_zero', 'Inhabited']);
+      expect(union.queries.map((query: any) => query.names[0])).toEqual(['Nat.pow_mod', 'Inhabited']);
       for (let index = 0; index < union.queries.length; index++) {
         const query = union.queries[index];
         expect(query.totalMatches).toBe(scoped[0].queries[index].totalMatches + scoped[1].queries[index].totalMatches);
@@ -479,7 +479,7 @@ print('independent snapshots passed')`,
         for (const match of query.matches) expect(modules).toContain(match.module);
       }
       const { packet: subtree } = await lookup(['Init']);
-      expect(subtree.queries.map((query: any) => query.names[0])).toEqual(['Nat.add_zero', 'Inhabited']);
+      expect(subtree.queries.map((query: any) => query.names[0])).toEqual(['Nat.pow_mod', 'Inhabited']);
       for (const query of subtree.queries)
         for (const match of query.matches) expect(match.module).toMatch(/^Init(?:\.|$)/u);
       for (const prefix of ['Ini', 'init', 'TheoremOS.不存在_🔍', '🔍'.repeat(128)]) {
@@ -487,7 +487,7 @@ print('independent snapshots passed')`,
         expect(packet.queryModulePrefixes).toEqual([prefix]);
         expect(packet.symbols).toEqual(baseline.packet.symbols);
         expect(packet.queries).toEqual(
-          ['NAT.ADD_ZERO', 'Inhabited'].map(query => ({
+          ['NAT.POW_MOD', 'Inhabited'].map(query => ({
             query,
             totalMatches: 0,
             truncated: false,
@@ -509,7 +509,7 @@ print('independent snapshots passed')`,
         '-I',
         '-c',
         `import json, pathlib, subprocess
-command = ['/usr/bin/python3', '-I', '/opt/formalization/library-api.py', '--query', 'Nat.add_zero']
+command = ['/usr/bin/python3', '-I', '/opt/formalization/library-api.py', '--query', 'Nat.pow_mod']
 before = sorted(str(p) for p in pathlib.Path('/tmp').glob('library-api-*'))
 invalid = [['--module-prefix', ' '], ['--module-prefix', '界' * 171], ['--module-prefix', 'Init'] * 9]
 for arguments in invalid:
@@ -557,7 +557,7 @@ for file in [source, root + '/.lake/build/lib/lean/Submission/Library/TheoremOS/
     except OSError: pass
 lookup = subprocess.run(['/usr/bin/python3', '-I', '/opt/formalization/library-api.py',
     '--name', 'TheoremOS.Environment.successor_zero', '--name', 'TheoremOS.Environment.Witness',
-    '--name', 'Nat.add_zero', '--query', 'successor', '--module-prefix', 'Submission.Library.TheoremOS', '--limit', '4'],
+    '--name', 'Nat.pow_mod', '--query', 'successor', '--module-prefix', 'Submission.Library.TheoremOS', '--limit', '4'],
     capture_output=True, text=True, timeout=90)
 assert lookup.returncode == 0, lookup.stdout + lookup.stderr
 packet = json.loads(lookup.stdout)
@@ -585,7 +585,7 @@ print(json.dumps(packet))`,
           structure: true,
           fields: [{ name: 'TheoremOS.Environment.Witness.value', type: expect.stringContaining('Nat') }],
         });
-        expect(packet.symbols[2]).toMatchObject({ name: 'Nat.add_zero', exists: true });
+        expect(packet.symbols[2]).toMatchObject({ name: 'Nat.pow_mod', exists: true });
         expect(packet.queries[0].names).toContain('TheoremOS.Environment.successor');
         expect(
           packet.queries[0].matches.every((match: { module: string }) =>
@@ -639,8 +639,8 @@ print('legacy environment preserved')`,
         },
       });
       const names = [
-        'Nat.add_zero"\nrun_cmd Lean.Core.liftIOCore <| IO.FS.writeFile "/workspace/LEAN_INJECTION" "executed"\n--',
-        'Nat.add_zero; touch /workspace/SHELL_INJECTION',
+        'Nat.pow_mod"\nrun_cmd Lean.Core.liftIOCore <| IO.FS.writeFile "/workspace/LEAN_INJECTION" "executed"\n--',
+        'Nat.pow_mod; touch /workspace/SHELL_INJECTION',
       ];
       const hidden = [
         f.directory,
@@ -678,14 +678,14 @@ arguments = ['/usr/bin/python3', '-I', '/opt/formalization/library-api.py']
 for name in names:
     arguments.extend(['--name', name])
     arguments.extend(['--module-prefix', name])
-arguments.extend(['--query', 'Nat.add_zero'])
+arguments.extend(['--query', 'Nat.pow_mod'])
 lookup = subprocess.run(arguments, capture_output=True, text=True, timeout=90)
 assert lookup.returncode == 0, lookup.stderr + lookup.stdout
 assert not lookup.stderr, lookup.stderr
 packet = json.loads(lookup.stdout)
 assert packet['symbols'] == [{'name': name, 'exists': False} for name in names]
 assert packet['queryModulePrefixes'] == names
-assert packet['queries'] == [{'query': 'Nat.add_zero', 'totalMatches': 0, 'truncated': False, 'names': [], 'matches': []}]
+assert packet['queries'] == [{'query': 'Nat.pow_mod', 'totalMatches': 0, 'truncated': False, 'names': [], 'matches': []}]
 assert not pathlib.Path('/workspace/LEAN_INJECTION').exists()
 assert not pathlib.Path('/workspace/SHELL_INJECTION').exists()
 assert sorted(os.listdir('/workspace')) == before_workspace

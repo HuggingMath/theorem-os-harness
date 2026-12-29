@@ -21,7 +21,7 @@ import { prepareWebProviderProfile } from '../apps/web/worker';
 
 const input = (): WorkerFormalizationInput => ({
   id: crypto.randomUUID(),
-  original: '对每个自然数 n，证明 n + 0 = n。',
+  original: '对每个自然数 n，证明 n ^ 3 % 6 = n % 6。',
   environment: 'standard',
   model: 'deepseek-flash',
   effort: 'max',

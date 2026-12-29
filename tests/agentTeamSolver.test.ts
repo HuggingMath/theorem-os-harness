@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -86,7 +87,7 @@ describe.skipIf(process.platform !== 'linux')('CLI native team startup and histo
       buildFile = freezeRuntime(root);
     const receipt = bootstrapLeanTask(path.join(directory, 'primary'), {
       task,
-      source: 'namespace Team\ntheorem original (n : Nat) : n + 0 = 0 + n := by sorry\nend Team\n',
+      source: 'namespace Team\ntheorem original (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\nend Team\n',
     });
     const taskFile = path.join(directory, 'task.md'),
       output = path.join(directory, 'result.json');
@@ -197,7 +198,7 @@ describe.skipIf(process.platform !== 'linux')('CLI native team startup and histo
       const buildFile = freezeRuntime(root);
       const receipt = bootstrapLeanTask(path.join(directory, 'primary'), {
         task,
-        source: 'namespace Team\ntheorem original (n : Nat) : n + 0 = 0 + n := by sorry\nend Team\n',
+        source: 'namespace Team\ntheorem original (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\nend Team\n',
       });
       const output = path.join(directory, 'result.json');
       const taskFile = path.join(directory, 'task.md');
@@ -274,7 +275,11 @@ describe.skipIf(process.platform !== 'linux')('CLI native team startup and histo
             item =
               ++memberRequests === 1
                 ? call('exec_command', {
-                    cmd: "sed -i 's/by sorry/by simp/' " + JSON.stringify(path.relative(worktree, proofFile)),
+                    cmd:
+                      "sed -i 's/by sorry/by " +
+                      cubeTactic +
+                      "/' " +
+                      JSON.stringify(path.relative(worktree, proofFile)),
                     login: false,
                   })
                 : modelMessage('Member saved its proof.');
@@ -283,7 +288,7 @@ describe.skipIf(process.platform !== 'linux')('CLI native team startup and histo
           } else {
             for (let i = 0; i < 250 && memberRequests < 2; i++) await delay(20);
             expect(memberRequests).toBe(2);
-            expect(fs.readFileSync(proofFile, 'utf8')).toContain('by simp');
+            expect(fs.readFileSync(proofFile, 'utf8')).toContain(cubeTactic);
             item = modelMessage('Team proof is ready.');
           }
           const base = { id: 'resp_' + id, object: 'response', created_at: 1, model: body.model, output: [] };

@@ -26,12 +26,13 @@ describe('same-site app login returns', () => {
     expect(workbenchReturn('?mode=read&notebook=invalid&paper=bessel&section=2')).toBe('');
   });
 
-  it('retains new mathematics entry links and upgrades published legacy addition links through login', () => {
-    const expected = '?entry=statement&template=add-zero&environment=mathlib&lang=en';
-    expect(workbenchReturn('?entry=statement&template=add-zero&environment=mathlib&lang=en')).toBe(expected);
-    expect(workbenchReturn('?entry=statement&template=add-zero&environment=standard&lang=en')).toBe(expected);
+  it('retains the current statement template across login and rejects retired templates', () => {
+    const expected = '?entry=statement&template=cantor&environment=mathlib&lang=en';
+    expect(workbenchReturn('?entry=statement&template=cantor&environment=mathlib&lang=en')).toBe(expected);
+    expect(workbenchReturn('?entry=statement&template=cantor&environment=standard&lang=en')).toBe(expected);
+    expect(workbenchReturn('?entry=statement&template=unknown&lang=en')).toBe('?lang=en');
     expect(workbenchReturn('?entry=statement&template=private&environment=mathlib&lang=en')).toBe('?lang=en');
-    expect(workbenchReturn('?entry=lean&template=polynomial&environment=standard&lang=en')).toBe('?lang=en');
+    expect(workbenchReturn('?entry=lean&template=cauchy-schwarz&environment=standard&lang=en')).toBe('?lang=en');
   });
 
   it.each([

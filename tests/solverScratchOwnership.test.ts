@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mathDigest } from '../src/math/mathRuntimeIo';
-import { LOCAL_EXAMPLE_PROOF } from '../src/math/localExample';
+import { residueProof } from './helpers/residueFixture';
 import {
   assertSolverSources,
   commitSolverSources,
@@ -124,12 +124,12 @@ describe('advisory scratch source ownership', () => {
         'ProbeCandidate.lean',
       ];
       for (const relative of files) write(scoped(scope, relative), `advisory-only ${relative}\n`);
-      fs.writeFileSync(path.join(project, 'Submission.lean'), LOCAL_EXAMPLE_PROOF);
+      fs.writeFileSync(path.join(project, 'Submission.lean'), residueProof);
       fs.writeFileSync(path.join(workspace, 'RESEARCH.md'), 'The original targets have saved proof bodies.\n');
       const commit = commitSolverSources(problem, workspace);
       expect(commit).not.toBe(problem.baseCommit);
       expect(committedSource(workspace, commit, path.join(problem.projectRelative, 'Submission.lean'))).toBe(
-        LOCAL_EXAMPLE_PROOF,
+        residueProof,
       );
       expect(committedSource(workspace, commit, 'RESEARCH.md')).toContain('original targets');
       expect(
@@ -238,8 +238,8 @@ describe('advisory scratch source ownership', () => {
     'notes/scratch/experiment.py',
     'generated/.probe/typecheck.lean',
     'generated/scratch_old/data.txt',
-    'generated/addition/Nested/.scratch/findings.md',
-    'generated/addition/Nested/scratch_branch/experiment.c',
+    'generated/problem/Nested/.scratch/findings.md',
+    'generated/problem/Nested/scratch_branch/experiment.c',
   ])('rejects scratch disguised under an unauthorized parent: %s', relative => {
     const file = write(relative, 'not at an authorized scratch root\n');
     unchangedFailure();
@@ -248,7 +248,7 @@ describe('advisory scratch source ownership', () => {
 
   it.each([
     'ordinary.lean',
-    'generated/addition/Unowned.lean',
+    'generated/problem/Unowned.lean',
     '.scratchy/findings.txt',
     'scratchy/data.py',
     '.probe_extra/Trial.lean',
@@ -298,9 +298,9 @@ describe('advisory scratch source ownership', () => {
         sourceStructure: { ...problem.sourceStructure, [relative]: problem.sourceStructure['Submission.lean'] },
         sourceImports: { ...problem.sourceImports, [relative]: problem.sourceImports!['Submission.lean'] },
       };
-      fs.writeFileSync(file, source.replace('n + 0 = n', 'n + 0 = n + 1'));
+      fs.writeFileSync(file, source.replace('n ^ 3 % 6 = n % 6', 'n ^ 3 % 6 = n % 6 + 1'));
       unchangedFailure('math_original_declaration_changed');
-      expect(fs.readFileSync(file, 'utf8')).toContain('n + 0 = n + 1');
+      expect(fs.readFileSync(file, 'utf8')).toContain('n ^ 3 % 6 = n % 6 + 1');
     },
   );
 
@@ -324,7 +324,7 @@ describe('advisory scratch source ownership', () => {
     const stray = [
       'outside.txt',
       'generated/.scratch_x.err',
-      'generated/addition/AccessProbe.lean',
+      'generated/problem/AccessProbe.lean',
       'notes/scratch/experiment.py',
     ];
     for (const relative of stray) write(relative, `stray ${relative}\n`);
@@ -385,7 +385,7 @@ describe('advisory scratch source ownership', () => {
   });
 
   it('reports exact untracked, staged and linked paths without changing bytes or the index', () => {
-    const untracked = 'generated/addition/draft\nname.new',
+    const untracked = 'generated/problem/draft\nname.new',
       staged = '.scratch/staged-probe.lean',
       linked = 'scratch_link';
     write(untracked, 'untracked draft\n');

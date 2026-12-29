@@ -110,7 +110,7 @@ describe('soft research milestones', () => {
         access: { environment: {}, retrievalRoot: directory, researchSkill: skill },
         root: directory,
         buildFile: path.join(directory, 'unused-build.json'),
-        taskText: 'Prove both original addition targets.',
+        taskText: 'Prove both original power targets.',
         executable: 'offline-fixture',
         profile: 'offline-fixture',
         signal: controller.signal,

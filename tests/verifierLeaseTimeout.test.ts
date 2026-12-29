@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { localExample } from './helpers/solver';
 import { commitSolverSources } from '../src/solver/problem';
-import { LOCAL_EXAMPLE_PROOF } from '../src/math/localExample';
+import { residueProof } from './helpers/residueFixture';
 import { MathProofEnvironmentLeaseTimeoutError } from '../src/math/mathProofEnvironment';
 import { checkManyFormalVerifications } from '../src/math/verifier';
 import { limitMathOutput, MATH_PROCESS_OUTPUT_LIMIT } from '../src/math/mathProcess';
@@ -34,7 +34,7 @@ beforeEach(() => {
   example = localExample('verifier-lease-timeout-');
   const environmentFile = path.join(example.directory, 'empty.env');
   fs.writeFileSync(environmentFile, '');
-  fs.writeFileSync(path.join(example.receipt.projectRoot, 'Submission.lean'), LOCAL_EXAMPLE_PROOF);
+  fs.writeFileSync(path.join(example.receipt.projectRoot, 'Submission.lean'), residueProof);
   const request = {
     projectRoot: example.receipt.projectRoot,
     targetCommit: commitSolverSources(example.problem, example.workspace),

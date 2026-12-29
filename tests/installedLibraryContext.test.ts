@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -40,7 +41,7 @@ function fixture(options: { source?: string; sources?: Record<string, string> } 
   roots.push(root);
   const receipt = bootstrapLeanTask(path.join(root, 'workspace'), {
     source: options.source ?? `namespace Original\ntheorem target : ${type} := by sorry\nend Original\n`,
-    task: 'Prove the addition identity.',
+    task: 'Prove the congruence.',
     libraryPack: {
       schema: LIBRARY_PACK_SCHEMA,
       modules: Object.entries(options.sources ?? sources).map(([file, source]) => ({
@@ -82,7 +83,7 @@ function fixture(options: { source?: string; sources?: Record<string, string> } 
     worktree: receipt.workspaceRoot,
     retrievalRoot: receipt.projectRoot,
     environment: {},
-    taskText: 'Prove the addition identity.',
+    taskText: 'Prove the congruence.',
     installedLibrary: library,
   };
   const state = { problem, cooperation, environmentDigest } as SolverRunState;
@@ -338,11 +339,13 @@ describe('installed library retrieval in actual task context', () => {
     named => {
       const definitions = Array.from({ length: 12 }, (_, i) => `Frozen.Nat_0_predicate_${i}`);
       const f = fixture({
-        source: 'theorem target (n : Nat) : n + 0 = n := by sorry\n',
+        source: 'theorem target (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n',
         sources: {
           [file]:
             'namespace Frozen\n' +
-            definitions.map(name => `def ${name.slice('Frozen.'.length)} (n : Nat) : Prop := n + 0 = n\n`).join('') +
+            definitions
+              .map(name => `def ${name.slice('Frozen.'.length)} (n : Nat) : Prop := n ^ 3 % 6 = n % 6\n`)
+              .join('') +
             'theorem usable (n : Nat) : n = n := rfl\nend Frozen\n',
         },
       });
@@ -529,7 +532,7 @@ describe('installed library retrieval in actual task context', () => {
             ).join('') +
             (premise
               ? 'theorem direct (n : Nat) (h : n = 0) : n + 1 = 1 := congrArg (fun k : Nat => k + 1) h\n'
-              : 'theorem direct (n : Nat) : n + 0 = n := Nat.add_zero n\n') +
+              : `theorem direct (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\n`) +
             Array.from(
               { length: 3 },
               (_, index) => `theorem makeBad_${index} (n : Nat) (h : False) : Bad n := ⟨h⟩\n`,

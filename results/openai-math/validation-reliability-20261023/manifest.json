@@ -34,8 +34,8 @@
     },
     {
       "path": "lean-smoke.json",
-      "bytes": 928,
-      "sha256": "d3c6b58cbbac3dcb73e2b2b7afef26c926365c6dce0fbcea3ae05685ad75f635"
+      "bytes": 713,
+      "sha256": "4b049ddd90cb19a88104543a51b6bf862a0185fa348ac11c88012aafe23c2e25"
     },
     {
       "path": "build-manifest.json",

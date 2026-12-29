@@ -22,7 +22,7 @@ import { assertFormalizationReferenceResult } from '../../src/math/formalization
 import type { WorkerFormalizationInput } from '../../apps/web/formalizationTypes';
 import { candidateFixture, semanticReviewFixture, syntheticElaboration } from './formalizationFixture';
 
-export const webFormalizationStatement = 'For every natural number n, prove n + 1 = 1 + n.';
+export const webFormalizationStatement = 'For every natural number n, prove n ^ 3 % 6 = n % 6.';
 // Compilation and model receipts below are synthetic contract data. The saved guarded correspondence
 // receipts come from the local Lean comparator. Replay each with its recorded environment.
 /** `environment` may be a recorded older environment, for saved evidence generated before a Lean upgrade. */
@@ -58,30 +58,35 @@ export function webReviewedFormalizationEvidence(
     fidelityPolicy: 'task-preserving-v2',
     contextProtocol: input.contextProtocol ?? LEAN_STATEMENT_CONTEXT_PROTOCOL,
   });
-  const rawCandidate = {
-    ...candidateFixture(input.original),
-    source: 'theorem addition (n : Nat) : n + 1 = 1 + n := by sorry\n',
-  };
+  const fixture =
+    environment.toolchain === 'leanprover/lean4:v4.33.0'
+      ? 'web-formalization-fidelity-v2.json.gz'
+      : environment.toolchain === 'leanprover/lean4:v4.36.0'
+        ? 'web-formalization-fidelity-v2-lean4.36.json.gz'
+        : 'web-formalization-fidelity-v2-lean4.37.json.gz';
+  const saved = JSON.parse(gunzipSync(fs.readFileSync(new URL('../fixtures/' + fixture, import.meta.url))).toString());
+  // Older toolchains replay the declaration bound to their original comparator receipts.
+  const historical = environment.dependencyDigest !== getLeanTaskEnvironment(input.environment).dependencyDigest;
+  const rawCandidate = candidateFixture(input.original, historical ? saved.input.candidateSource : undefined);
   // The web formalization schemas accept only the standard and mathlib environments that this fixture uses.
   const elaborated = syntheticElaboration(rawCandidate.source, 'standard', {
     detailedContext: true,
     semanticContext: true,
     structureContext: true,
     ...(r.contextProtocol === 'kernel-v3' ? { boundedLibraryContext: true } : {}),
-    ...(environment.dependencyDigest !== getLeanTaskEnvironment(input.environment).dependencyDigest
-      ? { recorded: environment }
-      : {}),
+    ...(historical ? { recorded: environment } : {}),
   });
   const candidate = { ...rawCandidate, source: elaborated.source };
   const snapshot = elaborated.snapshot as Parameters<typeof formalizationReviewInput>[2];
   const inputDigest = formalizationInputDigest(r, candidate),
     snapshotDigest = elaborated.snapshotDigest;
+  const targetName = snapshot.targets[0]!.name;
   const translation = {
     snapshotDigest,
     mathematics: input.original,
     assumptions: [],
     definitions: [],
-    targets: [{ name: 'addition', mathematics: input.original }],
+    targets: [{ name: targetName, mathematics: input.original }],
   };
   const translationDigest = formalizationDigest(translation);
   const plan: FormalizationPlan = {
@@ -97,7 +102,7 @@ export function webReviewedFormalizationEvidence(
         id: 'identity',
         spanIds: ['source'],
         mathematics: input.original,
-        targetNames: ['addition'],
+        targetNames: [targetName],
         assumptionIds: [],
       },
     ],
@@ -120,13 +125,6 @@ export function webReviewedFormalizationEvidence(
     plan,
     planDigest,
   };
-  const fixture =
-    environment.toolchain === 'leanprover/lean4:v4.33.0'
-      ? 'web-formalization-fidelity-v2.json.gz'
-      : environment.toolchain === 'leanprover/lean4:v4.36.0'
-        ? 'web-formalization-fidelity-v2-lean4.36.json.gz'
-        : 'web-formalization-fidelity-v2-lean4.37.json.gz';
-  const saved = JSON.parse(gunzipSync(fs.readFileSync(new URL('../fixtures/' + fixture, import.meta.url))).toString());
   const reviews = workflow.reviewers.map(({ id }) => {
     const reviewInput = formalizationReviewInput(r, candidate, snapshot, translation, { reviewerId: id, planDigest });
     const review = semanticReviewFixture(reviewInput);
@@ -144,7 +142,7 @@ export function webReviewedFormalizationEvidence(
       })),
       sourceContract: {
         source: candidate.source,
-        pairs: [{ candidateTarget: 'addition', referenceTarget: 'addition' }],
+        pairs: [{ candidateTarget: targetName, referenceTarget: targetName }],
       },
     };
     const expected = fidelityReferenceInput(elaborated.snapshot, review.fidelity);

@@ -112,7 +112,9 @@ describe('theorem knowledge retrieval', () => {
   it('falls back to the complete type when a general conclusion has no matching searchable terms', () => {
     const general = entry('Saved.reflexivity', 'forall (n : Nat), n = n');
     expect(
-      searchTheoremKnowledge(base(general), '', { goal: 'forall (n : Nat), n + 0 = n' }).hits.map(hit => hit.id),
+      searchTheoremKnowledge(base(general), '', { goal: 'forall (n : Nat), n ^ 3 % 6 = n % 6' }).hits.map(
+        hit => hit.id,
+      ),
     ).toEqual([general.id]);
   });
 

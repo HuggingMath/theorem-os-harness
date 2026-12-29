@@ -369,29 +369,10 @@ export function getWebEnvironments(): WebEnvironmentOption[] {
     };
   });
 }
-export const webTemplates: WebTemplate[] = [
-  ...researchExamples.map(({ id, name, environment, source, task }) => ({ id, name, environment, source, task })),
-  {
-    id: 'addition',
-    name: '自然数加法',
-    environment: webTaskEnvironment,
-    source:
-      'namespace Tutorial\n\ntheorem add_zero (n : Nat) : n + 0 = n := by sorry\n\ntheorem zero_add (n : Nat) : 0 + n = n := by sorry\n\nend Tutorial\n',
-    task: '证明两个自然数加法定理，保持原题声明不变。根据 Lean 反馈修复候选，并验收完整原题。',
-  },
-  {
-    id: 'logic',
-    name: '命题逻辑',
-    environment: webTaskEnvironment,
-    source: 'namespace Logic\n\ntheorem and_comm (P Q : Prop) : P ∧ Q → Q ∧ P := by sorry\n\nend Logic\n',
-    task: '构造这个命题逻辑定理的 Lean 证明，保留全部参数与命题。',
-  },
-  {
-    id: 'polynomial',
-    name: '实数多项式',
-    environment: 'mathlib',
-    source:
-      'import Mathlib\n\nnamespace Algebra\n\ntheorem square_add (x y : ℝ) : (x + y) ^ 2 = x ^ 2 + 2 * x * y + y ^ 2 := by sorry\n\nend Algebra\n',
-    task: '使用 Mathlib 证明实数平方展开，可使用 ring 策略。保留原题的全部变量、类型与声明。',
-  },
-];
+export const webTemplates: WebTemplate[] = researchExamples.map(({ id, name, environment, source, task }) => ({
+  id,
+  name,
+  environment,
+  source,
+  task,
+}));

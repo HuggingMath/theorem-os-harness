@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_EXAMPLE_PROOF, LOCAL_EXAMPLE_STATEMENT } from '../src/math/localExample';
+import { residueProof, residueStatement } from './helpers/residueFixture';
 import { LEAN_MEMORY_LIMIT_ERROR } from '../src/math/verifier';
 import { mathDigest } from '../src/math/mathRuntimeIo';
 import { readMathAgentSkill } from '../src/runtime/codexSkills';
@@ -226,7 +226,7 @@ describe('skill research runtime', () => {
             modules,
             root: directory,
             buildFile: path.join(directory, 'unused-build.json'),
-            taskText: 'Prove both original addition targets.',
+            taskText: 'Prove both original congruences.',
             executable: 'offline-no-model',
             profile: 'offline-no-credentials',
             signal,
@@ -309,7 +309,7 @@ describe('skill research runtime', () => {
           expect(fs.readFileSync(run.source, 'utf8')).toContain('-- saved draft');
           expect(git(run.workspace, ['rev-parse', 'HEAD'])).toBe(run.problem.baseCommit);
           expect(run.stops).not.toHaveBeenCalled();
-          fs.writeFileSync(run.source, LOCAL_EXAMPLE_PROOF);
+          fs.writeFileSync(run.source, residueProof);
           const saves = run.savedStates.length;
           options.onActivity?.({ event: 'item_completed', itemType: 'fileChange' });
           expect(run.savedStates).toHaveLength(saves);
@@ -324,7 +324,7 @@ describe('skill research runtime', () => {
       true,
     );
     current.stops.mockImplementationOnce(() => stopped.promise);
-    const finalBytes = LOCAL_EXAMPLE_PROOF + '\n-- final in-flight source write\n';
+    const finalBytes = residueProof + '\n-- final in-flight source write\n';
     try {
       await expect.poll(() => current.stops.mock.calls.length).toBe(1);
       expect(host.verify).not.toHaveBeenCalled();
@@ -390,8 +390,8 @@ describe('skill research runtime', () => {
     const current = fixture(
       [
         f => {
-          expect(fs.readFileSync(f.source, 'utf8')).toBe(LOCAL_EXAMPLE_STATEMENT);
-          fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+          expect(fs.readFileSync(f.source, 'utf8')).toBe(residueStatement);
+          fs.writeFileSync(f.source, residueProof);
         },
       ],
       'confirmed',
@@ -413,7 +413,7 @@ describe('skill research runtime', () => {
         async (f, options) => {
           const settled = deferred<void>();
           if (legacy) f.interrupt.mockImplementationOnce(async () => settled.resolve());
-          fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+          fs.writeFileSync(f.source, residueProof);
           options.onActivity?.({ event: 'item_completed', itemType: 'fileChange' });
           if (legacy) await settled.promise;
           else {
@@ -465,7 +465,7 @@ describe('skill research runtime', () => {
       'full',
       'continuation',
     ]);
-    expect(current.messages[1]).not.toContain('Prove both original addition targets.');
+    expect(current.messages[1]).not.toContain('Prove both original congruences.');
     expect(current.stops).toHaveBeenCalledTimes(2);
     expect(current.state.cooperation).toBeUndefined();
   });
@@ -512,8 +512,8 @@ describe('skill research runtime', () => {
       'full',
       'continuation',
     ]);
-    expect(current.messages[0]).toContain('Prove both original addition targets.');
-    expect(current.messages[1]).not.toContain('Prove both original addition targets.');
+    expect(current.messages[0]).toContain('Prove both original congruences.');
+    expect(current.messages[1]).not.toContain('Prove both original congruences.');
     expect(current.messages[1]).toContain(current.problem.receiptDigest);
     expect(current.messages[1]).toContain('RESEARCH.md');
   });
@@ -537,9 +537,9 @@ describe('skill research runtime', () => {
       'full',
       'continuation',
     ]);
-    expect(current.messages[1]).toContain('Prove both original addition targets.');
+    expect(current.messages[1]).toContain('Prove both original congruences.');
     expect(current.messages[1]).toContain(current.problem.receiptDigest);
-    expect(current.messages[2]).not.toContain('Prove both original addition targets.');
+    expect(current.messages[2]).not.toContain('Prove both original congruences.');
     expect(current.opened.slice(1).map(options => options.threadId)).toEqual([
       'persistent-native-research-thread',
       'persistent-native-research-thread',
@@ -559,7 +559,7 @@ describe('skill research runtime', () => {
     expect(await current.run({ maxTurns: 2, maxTotalTokens: 0 })).toBeUndefined();
     expect(current.opened[1].threadId).toBe(current.opened[0].threadId ?? 'persistent-native-research-thread');
     expect(current.messages).toHaveLength(2);
-    for (const message of current.messages) expect(message).toContain('Prove both original addition targets.');
+    for (const message of current.messages) expect(message).toContain('Prove both original congruences.');
     expect(current.events.filter(item => item.event === 'context_dispatched').map(item => item.details?.mode)).toEqual([
       'full',
       'full',
@@ -612,7 +612,7 @@ describe('skill research runtime', () => {
       f => {
         fs.writeFileSync(
           f.source,
-          LOCAL_EXAMPLE_STATEMENT.replace('end Tutorial', 'theorem helper : True := by trivial\n\nend Tutorial'),
+          residueStatement.replace('end Tutorial', 'theorem helper : True := by trivial\n\nend Tutorial'),
         );
         requestHelper(f);
       },
@@ -703,7 +703,7 @@ describe('skill research runtime', () => {
         f => {
           fs.writeFileSync(
             f.source,
-            LOCAL_EXAMPLE_STATEMENT.replace('end Tutorial', 'theorem helper : True := by trivial\n\nend Tutorial'),
+            residueStatement.replace('end Tutorial', 'theorem helper : True := by trivial\n\nend Tutorial'),
           );
           requestHelper(f);
         },
@@ -739,7 +739,7 @@ describe('skill research runtime', () => {
           expect(help).toContain('check-lean');
           expect(help).toMatch(/host[^.\n]*independent/iu);
           expect(help).not.toContain('plan-apply');
-          fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+          fs.writeFileSync(f.source, residueProof);
         },
       ],
       'confirmed',
@@ -1238,7 +1238,7 @@ describe('skill research runtime', () => {
     checkpointHelper();
     const current = fixture([
       f => {
-        fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+        fs.writeFileSync(f.source, residueProof);
         requestHelper(f);
       },
     ]);
@@ -1277,7 +1277,7 @@ describe('skill research runtime', () => {
           })),
         };
       });
-      const current = fixture([f => fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF)], 'confirmed', undefined, true);
+      const current = fixture([f => fs.writeFileSync(f.source, residueProof)], 'confirmed', undefined, true);
       await expect(current.completion).rejects.toThrow('math_verification_checkpoint');
       expect(current.applyLibrary).toHaveBeenCalledTimes(current.problem.targets.length);
       expect(current.state.pendingProofCheck).toMatchObject({
@@ -1315,7 +1315,7 @@ describe('skill research runtime', () => {
     host.verify.mockRejectedValueOnce(Object.assign(new Error('fixture host receipt storage EIO'), { code: 'EIO' }));
     const current = fixture([
       f => {
-        fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+        fs.writeFileSync(f.source, residueProof);
       },
     ]);
     await expect(current.completion).rejects.toThrow('fixture host receipt storage EIO');
@@ -1335,7 +1335,7 @@ describe('skill research runtime', () => {
       host.verify.mockRejectedValueOnce(new Error('fixture host receipt storage EIO'));
       const current = fixture([
         f => {
-          fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+          fs.writeFileSync(f.source, residueProof);
         },
       ]);
       await expect(current.completion).rejects.toThrow('fixture host receipt storage EIO');
@@ -1370,7 +1370,7 @@ describe('skill research runtime', () => {
     async changed => {
       const current = fixture([
         f => {
-          fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+          fs.writeFileSync(f.source, residueProof);
         },
       ]);
       expect((await current.completion)?.check.passed).toBe(true);
@@ -1411,7 +1411,7 @@ describe('skill research runtime', () => {
   it('finishes persisted whole-proof acceptance cleanup without repeating verification or opening a writer', async () => {
     const current = fixture([
       f => {
-        fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+        fs.writeFileSync(f.source, residueProof);
       },
     ]);
     expect((await current.completion)?.check.passed).toBe(true);
@@ -1432,7 +1432,7 @@ describe('skill research runtime', () => {
       const current = fixture(
         [
           f => {
-            fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+            fs.writeFileSync(f.source, residueProof);
             requestHelper(f);
           },
         ],
@@ -1459,7 +1459,7 @@ describe('skill research runtime', () => {
         );
       const current = fixture([
         f => {
-          fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+          fs.writeFileSync(f.source, residueProof);
         },
         () => {
           throw new Error('must-not-dispatch-after-whole-proof-acceptance');
@@ -1497,7 +1497,7 @@ describe('skill research runtime', () => {
     );
     const current = fixture([
       f => {
-        fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+        fs.writeFileSync(f.source, residueProof);
       },
       (f, _options, message) => {
         expect(f.state.check?.passed).toBe(false);
@@ -1521,7 +1521,7 @@ describe('skill research runtime', () => {
     host.verify.mockImplementationOnce(async request => verified({ ...request, items: request.items.slice(0, 1) }));
     const current = fixture([
       f => {
-        fs.writeFileSync(f.source, LOCAL_EXAMPLE_PROOF);
+        fs.writeFileSync(f.source, residueProof);
       },
     ]);
     expect(await current.completion).toBeUndefined();

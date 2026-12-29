@@ -232,14 +232,14 @@ bun scripts/web-operations.ts capacity --research-concurrency 1 \
 
 ```bash
 bun scripts/smoke-web-first-use.ts --allow-model \
-  --base-url http://127.0.0.1:8797 --problem add-zero \
+  --base-url http://127.0.0.1:8797 --problem cantor \
   --credential-profile /absolute/path/to/existing-sub2api-profile \
-  --output /private/theoremos-first-use-add-zero
+  --output /private/theoremos-first-use-cantor
 ```
 
 脚本从浏览器提交自然语言原题，核对直接编译的题面与自动启动的证明一致，检查宿主的 Lean 终验回执、页面上的审核结果和下载的复核包。后台审核独立记录。报告保存阶段用时、用量、截图和复核包，无法归属到本次调用的费用记为 `unknown`。
 
-可将 `--problem add-zero` 换成 `--problem even-sum`、`--problem add-comm` 或 `--problem-file FILE --environment mathlib`。分别用 `--formalization-minutes`、`--formalization-tokens` 和 `--proof-minutes`、`--proof-tokens`、`--proof-turns` 设置预算。
+可将 `--problem cantor` 换成 `--problem-file FILE --environment mathlib`。分别用 `--formalization-minutes`、`--formalization-tokens` 和 `--proof-minutes`、`--proof-tokens`、`--proof-turns` 设置预算。
 
 ## 切换版本与回滚
 

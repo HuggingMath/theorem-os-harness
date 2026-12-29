@@ -8,7 +8,7 @@ import type { WebFormalizationRequest } from '../apps/web/formalizationTypes';
 
 const provider = { id: 'fixture', name: 'Fixture', baseUrl: 'https://fixture.invalid/v1' };
 const input: WebFormalizationRequest = {
-  original: 'For every natural number n, n + 0 = n.',
+  original: 'For every natural number n, n ^ 3 % 6 = n % 6.',
   environment: 'standard',
   effort: 'max',
   apiKey: 'sk-synthetic-private-key',

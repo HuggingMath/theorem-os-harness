@@ -157,7 +157,7 @@ describe('automatic mathematical relevance boundaries', () => {
 
   it('retains the ordinary arithmetic reflexivity utility when the target has no specific predicate', () => {
     const utility = entry('Saved.reflexivity', 'forall (n : Nat), n = n');
-    const f = consumer('forall (n : Nat), n + 0 = n'),
+    const f = consumer('forall (n : Nat), n ^ 3 % 6 = n % 6'),
       knowledge = snapshot([utility]);
     expect(searchTheoremKnowledge(knowledge.base, '', { goal: f.task.type }).hits).toEqual([
       expect.objectContaining({ id: utility.id, lowInformationMatch: false }),

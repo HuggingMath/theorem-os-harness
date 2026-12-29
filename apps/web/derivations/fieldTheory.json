@@ -1,0 +1,3653 @@
+[
+  {
+    "module": "FieldTheory.AbelRuffini",
+    "credit": "Copyright (c) 2020 Thomas Browning and Patrick Lutz. All rights reserved. Authors: Thomas Browning, Patrick Lutz",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905299",
+        "line": 65,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Group.IsSolvable q.Gal",
+          "en": "Field extensions and Galois theory · Group.IsSolvable q.Gal"
+        },
+        "binders": "{F : Type} [Field F] (p q : F[X])",
+        "assumptions": [
+          "(Polynomial.map (algebraMap F q.SplittingField) p).Splits",
+          "Group.IsSolvable p.Gal",
+          "Group.IsSolvable (Polynomial.map (algebraMap F p.SplittingField) q).Gal"
+        ],
+        "conclusion": "Group.IsSolvable q.Gal",
+        "hint": {
+          "zh": "先整理目标中的定义和假设，再应用相关引理。可参考 Group.isSolvable_of_isSolvable_injective、isSolvable_of_isScalarTower。",
+          "en": "Unpack the definitions in the goal and match the hypotheses to the relevant lemmas. See Group.isSolvable_of_isSolvable_injective and isSolvable_of_isScalarTower."
+        }
+      },
+      {
+        "id": "P905300",
+        "line": 82,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Group.IsSolvable (Gal (X ^ n − (1 : F[X])))",
+          "en": "Field extensions and Galois theory · Group.IsSolvable (Gal (X ^ n − (1 : F[X])))"
+        },
+        "binders": "{F : Type} [Field F] (n : ℕ)",
+        "assumptions": [],
+        "conclusion": "Group.IsSolvable (Gal (X ^ n - (1 : F[X])))",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 gal_zero_isSolvable、map_rootsOfUnity_eq_pow_self。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See gal_zero_isSolvable and map_rootsOfUnity_eq_pow_self."
+        }
+      },
+      {
+        "id": "P905301",
+        "line": 139,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · (Polynomial.map i (X ^ n − 1)).Splits",
+          "en": "Field extensions and Galois theory · (Polynomial.map i (X ^ n − 1)).Splits"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] (i : F →+* E) (n : ℕ) {a : F}",
+        "assumptions": ["a ≠ 0", "(Polynomial.map i (X ^ n - C a)).Splits"],
+        "conclusion": "(Polynomial.map i (X ^ n - 1)).Splits",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 injective_iff_map_eq_zero、pos_iff_ne_zero。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See injective_iff_map_eq_zero and pos_iff_ne_zero."
+        }
+      },
+      {
+        "id": "P905302",
+        "line": 178,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Group.IsSolvable (X ^ n − C x).Gal",
+          "en": "Field extensions and Galois theory · Group.IsSolvable (X ^ n − C x).Gal"
+        },
+        "binders": "{F : Type} [Field F] (n : ℕ) (x : F)",
+        "assumptions": [],
+        "conclusion": "Group.IsSolvable (X ^ n - C x).Gal",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 splits_X_pow_sub_one_of_X_pow_sub_C、gal_X_pow_sub_one_isSolvable。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See splits_X_pow_sub_one_of_X_pow_sub_C and gal_X_pow_sub_one_isSolvable."
+        }
+      },
+      {
+        "id": "P905303",
+        "line": 209,
+        "difficulty": 1800,
+        "title": {
+          "zh": "估计 · solvableByRad F E ≤ algebraicClosure F E",
+          "en": "Bounds · solvableByRad F E ≤ algebraicClosure F E"
+        },
+        "binders": "(F : Type) (E : Type) [Field F] [Field E] [Algebra F E]",
+        "assumptions": [],
+        "conclusion": "solvableByRad F E ≤ algebraicClosure F E",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 solvableByRad_le、mem_algebraicClosure_iff。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See solvableByRad_le and mem_algebraicClosure_iff."
+        }
+      },
+      {
+        "id": "P905304",
+        "line": 304,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Group.IsSolvable (minpoly F x).Gal",
+          "en": "Field extensions and Galois theory · Group.IsSolvable (minpoly F x).Gal"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] {x : E}",
+        "assumptions": ["x ∈ solvableByRad F E"],
+        "conclusion": "Group.IsSolvable (minpoly F x).Gal",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 solvableByRad.induction、solvableByRad.rad_mem。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See solvableByRad.induction and solvableByRad.rad_mem."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.AlgebraicClosure",
+    "credit": "Copyright (c) 2024 Jiedong Jiang. All rights reserved. Authors: Junyan Xu, Jiedong Jiang",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905305",
+        "line": 165,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · algebraicClosure F E = ⊥ ↔ IsAlgClosed F",
+          "en": "Equivalence · algebraicClosure F E = ⊥ ↔ IsAlgClosed F"
+        },
+        "binders": "(F : Type) (E : Type) [Field F] [Field E] [Algebra F E] [IsAlgClosed E]",
+        "assumptions": [],
+        "conclusion": "algebraicClosure F E = ⊥ ↔ IsAlgClosed F",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 IsAlgClosed.of_exists_root、IsAlgClosed.exists_aeval_eq_zero。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See IsAlgClosed.of_exists_root and IsAlgClosed.exists_aeval_eq_zero."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.AxGrothendieck",
+    "credit": "Copyright (c) 2023 Chris Hughes. All rights reserved. Authors: Chris Hughes",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905306",
+        "line": 47,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · MapsTo (fun v i ↦ (MvPolynomial.eval … ↦ (MvPolynomial.eval v) (ps i)) S S",
+          "en": "Field extensions and Galois theory · MapsTo (fun v i ↦ (MvPolynomial.eval … ↦ (MvPolynomial.eval v) (ps i)) S S"
+        },
+        "binders": "{ι : Type} {K : Type} {R : Type} [Field K] [Finite K] [CommRing R] [Finite ι] [Algebra K R] [alg : Algebra.IsAlgebraic K R] (ps : ι → MvPolynomial ι R) (S : Set (ι → R))",
+        "assumptions": [],
+        "conclusion": "MapsTo (fun v i ↦ (MvPolynomial.eval v) (ps i)) S S → InjOn (fun v i ↦ (MvPolynomial.eval v) (ps i)) S → SurjOn (fun v i ↦ (MvPolynomial.eval v) (ps i)) S S",
+        "hint": {
+          "zh": "先整理目标中的定义和假设，再应用相关引理。可参考 isAlgebraic_iff_isIntegral、Finite.injective_iff_surjective。",
+          "en": "Unpack the definitions in the goal and match the hypotheses to the relevant lemmas. See isAlgebraic_iff_isIntegral and Finite.injective_iff_surjective."
+        }
+      },
+      {
+        "id": "P905307",
+        "line": 201,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · ∀ (ps : ι → MvPolynomial ι K), … ↦ (MvPolynomial.eval v) (ps i)) S S",
+          "en": "Field extensions and Galois theory · ∀ (ps : ι → MvPolynomial ι K), … ↦ (MvPolynomial.eval v) (ps i)) S S"
+        },
+        "binders": "{K : Type} {ι : Type} [Field K] [IsAlgClosed K] [Finite ι] [FirstOrder.Ring.CompatibleRing K] {c : Set K} (S : Set (ι → K))",
+        "assumptions": ["c.Definable FirstOrder.Language.ring S"],
+        "conclusion": "∀ (ps : ι → MvPolynomial ι K), MapsTo (fun v i ↦ (MvPolynomial.eval v) (ps i)) S S → InjOn (fun v i ↦ (MvPolynomial.eval v) (ps i)) S → SurjOn (fun v i ↦ (MvPolynomial.eval v) (ps i)) S S",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Set.definable_iff_finitely_definable、Set.definable_iff_exists_formula_sum。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Set.definable_iff_finitely_definable and Set.definable_iff_exists_formula_sum."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.CardinalEmb",
+    "credit": "Copyright (c) 2024 Junyan Xu. All rights reserved. Authors: Junyan Xu",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905308",
+        "line": 259,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · ⨆ (j : ((Set.Iio i) : Type)), … F E))) → IntermediateField F E) i",
+          "en": "Field extensions and Galois theory · ⨆ (j : ((Set.Iio i) : Type)), … F E))) → IntermediateField F E) i"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] [rank_inf : Fact (Cardinal.aleph0 ≤ Module.rank F E)] [Algebra.IsAlgebraic F E] {i : WithTop (Ordinal.ToType (Cardinal.ord (Module.rank F E)))}",
+        "assumptions": ["Order.IsSuccPrelimit i"],
+        "conclusion": "⨆ (j : (↑(Set.Iio i) : Type)), (Field.Emb.Cardinal.filtration : WithTop (Ordinal.ToType (Cardinal.ord (Module.rank F E))) → IntermediateField F E) (↑j : WithTop (Ordinal.ToType (Cardinal.ord (Module.rank F E)))) = (Field.Emb.Cardinal.filtration : WithTop (Ordinal.ToType (Cardinal.ord (Module.rank F E))) → IntermediateField F E) i",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 iSup_range'、Field.Emb.Cardinal.iSup_adjoin_eq_top。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See iSup_range' and Field.Emb.Cardinal.iSup_adjoin_eq_top."
+        }
+      },
+      {
+        "id": "P905309",
+        "line": 322,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Cardinal.mk (Field.Emb F E) = 2 ^ Module.rank F E",
+          "en": "Field extensions and Galois theory · Cardinal.mk (Field.Emb F E) = 2 ^ Module.rank F E"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] [Algebra.IsSeparable F E]",
+        "assumptions": ["Cardinal.aleph0 ≤ Module.rank F E"],
+        "conclusion": "Cardinal.mk (Field.Emb F E) = 2 ^ Module.rank F E",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Cardinal.power_eq_two_power、Field.Emb.Cardinal.deg_lt_aleph0。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Cardinal.power_eq_two_power and Field.Emb.Cardinal.deg_lt_aleph0."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.ChevalleyWarning",
+    "credit": "Copyright (c) 2019 Johan Commelin. All rights reserved. Authors: Johan Commelin",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905310",
+        "line": 111,
+        "difficulty": 2000,
+        "title": {
+          "zh": "求和与乘积 · ∑ i ∈ s, (f i).totalDegree < … (MvPolynomial.eval x) (f i) = 0 }",
+          "en": "Sums and products · ∑ i ∈ s, (f i).totalDegree < … (MvPolynomial.eval x) (f i) = 0 }"
+        },
+        "binders": "{K : Type} {σ : Type} {ι : Type} [Fintype K] [Field K] [Fintype σ] [DecidableEq σ] [DecidableEq K] (p : ℕ) [CharP K p] {s : Finset ι} {f : ι → MvPolynomial σ K}",
+        "assumptions": [],
+        "conclusion": "∑ i ∈ s, (f i).totalDegree < Fintype.card σ → p ∣ Fintype.card { x // ∀ i ∈ s, (MvPolynomial.eval x) (f i) = 0 }",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Fintype.card_units、Fintype.card_pos_iff。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Fintype.card_units and Fintype.card_pos_iff."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Differential.Basic",
+    "credit": "Copyright (c) 2024 Daniel Weber. All rights reserved. Authors: Daniel Weber",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905311",
+        "line": 65,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Differential.logDeriv (Multiset.map … Differential.logDeriv (f x)) s).sum",
+          "en": "Field extensions and Galois theory · Differential.logDeriv (Multiset.map … Differential.logDeriv (f x)) s).sum"
+        },
+        "binders": "{R : Type} [Field R] [Differential R] {ι : Type} (s : Multiset ι) {f : ι → R}",
+        "assumptions": ["(∀ x ∈ s, f x ≠ 0)"],
+        "conclusion": "Differential.logDeriv (Multiset.map f s).prod = (Multiset.map (fun x ↦ Differential.logDeriv (f x)) s).sum",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 Multiset.induction_on、Multiset.map_cons。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See Multiset.induction_on and Multiset.map_cons."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Differential.Liouville",
+    "credit": "Copyright (c) 2024 Daniel Weber. All rights reserved. Authors: Daniel Weber",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905312",
+        "line": 60,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsLiouville F A",
+          "en": "Field extensions and Galois theory · IsLiouville F A"
+        },
+        "binders": "(F : Type) (K : Type) [Field F] [Field K] [Differential F] [Differential K] [Algebra F K] [DifferentialAlgebra F K] {A : Type} [Field A] [Algebra K A] [Algebra F A] [Differential A] [IsScalarTower F K A] [Differential.ContainConstants F K]",
+        "assumptions": ["IsLiouville F K", "IsLiouville K A"],
+        "conclusion": "IsLiouville F A",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 mem_range_of_deriv_eq_zero、FaithfulSMul.algebraMap_injective。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See mem_range_of_deriv_eq_zero and FaithfulSMul.algebraMap_injective."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Extension",
+    "credit": "Copyright (c) 2020 Thomas Browning. All rights reserved. Authors: Thomas Browning, Junyan Xu",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905313",
+        "line": 141,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · (IntermediateField.Lifts.union c hc).IsExtendible",
+          "en": "Field extensions and Galois theory · (IntermediateField.Lifts.union c hc).IsExtendible"
+        },
+        "binders": "{F : Type} {E : Type} {K : Type} [Field F] [Field E] [Field K] [Algebra F E] [Algebra F K] (c : Set (IntermediateField.Lifts F E K)) (hc : IsChain (fun x1 x2 ↦ x1 ≤ x2) c) [alg : Algebra.IsAlgebraic F E] [Nonempty ↑c]",
+        "assumptions": ["(∀ σ ∈ c, σ.IsExtendible)"],
+        "conclusion": "(IntermediateField.Lifts.union c hc).IsExtendible",
+        "hint": {
+          "zh": "否定目标，找出它和已知条件之间的矛盾。可参考 IntermediateField.finiteDimensional_adjoin、Set.union_subset_union_left。",
+          "en": "Negate the goal and derive a contradiction with the hypotheses. See IntermediateField.finiteDimensional_adjoin and Set.union_subset_union_left."
+        }
+      },
+      {
+        "id": "P905314",
+        "line": 179,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Nonempty (E →ₐ[F] K)",
+          "en": "Field extensions and Galois theory · Nonempty (E →ₐ[F] K)"
+        },
+        "binders": "{F : Type} {E : Type} {K : Type} [Field F] [Field E] [Field K] [Algebra F E] [Algebra F K] [alg : Algebra.IsAlgebraic F E]",
+        "assumptions": [
+          "(∀ (S : Finset E), ∃ (σ : IntermediateField.Lifts F E K), (↑S : Set E) ⊆ (↑(IntermediateField.Lifts.carrier σ) : Set E))"
+        ],
+        "conclusion": "Nonempty (E →ₐ[F] K)",
+        "hint": {
+          "zh": "先写出能直接推出结论的中间命题，再集中证明它。可参考 exists_mem_notMem_of_lt、IntermediateField.restrictScalars_adjoin_eq_sup。",
+          "en": "Identify a sufficient intermediate statement and prove it first. See exists_mem_notMem_of_lt and IntermediateField.restrictScalars_adjoin_eq_sup."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.FinTrdeg",
+    "credit": "Copyright (c) 2026 Aaron Liu. All rights reserved. Authors: Aaron Liu",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905315",
+        "line": 42,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · FinTrdeg K L ↔ Algebra.trdeg K L < Cardinal.aleph0",
+          "en": "Equivalence · FinTrdeg K L ↔ Algebra.trdeg K L < Cardinal.aleph0"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] [Algebra K L]",
+        "assumptions": [],
+        "conclusion": "FinTrdeg K L ↔ Algebra.trdeg K L < Cardinal.aleph0",
+        "hint": {
+          "zh": "查看结论的构造子，逐个处理产生的子目标。可参考 Algebra.essFiniteType_iff_exists_subalgebra、trdeg_lt_aleph0_of_finiteType。",
+          "en": "Use the constructor for the conclusion and prove its components separately. See Algebra.essFiniteType_iff_exists_subalgebra and trdeg_lt_aleph0_of_finiteType."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Finite.Extension",
+    "credit": "Copyright (c) 2025 Kenny Lau. All rights reserved. Authors: Kenny Lau, Kevin Buzzard",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905316",
+        "line": 165,
+        "difficulty": 2000,
+        "title": {
+          "zh": "整除关系 · ∀ {n : ℕ}, f ∣ X ^ Nat.card k ^ n − X → f.natDegree ∣ n",
+          "en": "Divisibility · ∀ {n : ℕ}, f ∣ X ^ Nat.card k ^ n − X → f.natDegree ∣ n"
+        },
+        "binders": "{k : Type} [Field k] {f : k[X]}",
+        "assumptions": ["Irreducible f"],
+        "conclusion": "∀ {n : ℕ}, f ∣ X ^ Nat.card k ^ n - X → f.natDegree ∣ n",
+        "hint": {
+          "zh": "拆开复合条件，为每个分支保留相应的假设。可参考 Nat.card_eq_zero_of_infinite、Polynomial.Splits.natDegree_eq_one_of_irreducible。",
+          "en": "Destructure the hypotheses and retain the relevant facts in each case. See Nat.card_eq_zero_of_infinite and Polynomial.Splits.natDegree_eq_one_of_irreducible."
+        }
+      },
+      {
+        "id": "P905317",
+        "line": 205,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · Irreducible f ↔ 0 < f.natDegree ∧ f … f (X ^ Nat.card k ^ m − X)",
+          "en": "Equivalence · Irreducible f ↔ 0 < f.natDegree ∧ f … f (X ^ Nat.card k ^ m − X)"
+        },
+        "binders": "{k : Type} [Field k] [Finite k] {f : k[X]}",
+        "assumptions": [],
+        "conclusion": "Irreducible f ↔ 0 < f.natDegree ∧ f ∣ X ^ Nat.card k ^ f.natDegree - X ∧ ∀ (m : ℕ), m ∣ f.natDegree → m ≠ f.natDegree → IsCoprime f (X ^ Nat.card k ^ m - X)",
+        "hint": {
+          "zh": "查看结论的构造子，逐个处理产生的子目标。可参考 Polynomial.exists_irreducible_of_natDegree_pos、Polynomial.associated_of_dvd_of_natDegree_le。",
+          "en": "Use the constructor for the conclusion and prove its components separately. See Polynomial.exists_irreducible_of_natDegree_pos and Polynomial.associated_of_dvd_of_natDegree_le."
+        }
+      },
+      {
+        "id": "P905318",
+        "line": 223,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · Irreducible f ↔ 0 < f.natDegree ∧ f … Nat.card k ^ (f.natDegree / p) − X)",
+          "en": "Equivalence · Irreducible f ↔ 0 < f.natDegree ∧ f … Nat.card k ^ (f.natDegree / p) − X)"
+        },
+        "binders": "{k : Type} [Field k] [Finite k] {f : k[X]}",
+        "assumptions": [],
+        "conclusion": "Irreducible f ↔ 0 < f.natDegree ∧ f ∣ X ^ Nat.card k ^ f.natDegree - X ∧ ∀ (p : ℕ), Nat.Prime p → p ∣ f.natDegree → IsCoprime f (X ^ Nat.card k ^ (f.natDegree / p) - X)",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Polynomial.irreducible_iff_dvd_X_pow_card_pow_sub_X_and_isCoprime、Nat.exists_prime_and_dvd_and_dvd_div。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Polynomial.irreducible_iff_dvd_X_pow_card_pow_sub_X_and_isCoprime and Nat.exists_prime_and_dvd_and_dvd_div."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Finite.Polynomial",
+    "credit": "Copyright (c) 2020 Johan Commelin. All rights reserved. Authors: Johan Commelin",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905319",
+        "line": 77,
+        "difficulty": 1800,
+        "title": {
+          "zh": "求和与乘积 · (MvPolynomial.indicator c).degrees ≤ ∑ s, (Fintype.card K − 1) • {s}",
+          "en": "Sums and products · (MvPolynomial.indicator c).degrees ≤ ∑ s, (Fintype.card K − 1) • {s}"
+        },
+        "binders": "{K : Type} {σ : Type} [Fintype K] [Fintype σ] [CommRing K] (c : σ → K)",
+        "assumptions": [],
+        "conclusion": "(MvPolynomial.indicator c).degrees ≤ ∑ s, (Fintype.card K - 1) • {s}",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 MvPolynomial.degrees_prod_le、nsmul_le_nsmul_right。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See MvPolynomial.degrees_prod_le and nsmul_le_nsmul_right."
+        }
+      },
+      {
+        "id": "P905320",
+        "line": 88,
+        "difficulty": 2000,
+        "title": {
+          "zh": "归属条件 · MvPolynomial.indicator c ∈ MvPolynomial.restrictDegree σ K (Fintype.card K − 1)",
+          "en": "Membership · MvPolynomial.indicator c ∈ MvPolynomial.restrictDegree σ K (Fintype.card K − 1)"
+        },
+        "binders": "{K : Type} {σ : Type} [Fintype K] [Fintype σ] [CommRing K] (c : σ → K)",
+        "assumptions": [],
+        "conclusion": "MvPolynomial.indicator c ∈ MvPolynomial.restrictDegree σ K (Fintype.card K - 1)",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 MvPolynomial.mem_restrictDegree_iff_sup、Multiset.count_le_of_le。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See MvPolynomial.mem_restrictDegree_iff_sup and Multiset.count_le_of_le."
+        }
+      },
+      {
+        "id": "P905321",
+        "line": 130,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Submodule.map (MvPolynomial.evalₗ K … σ K (Fintype.card K − 1)) = ⊤",
+          "en": "Field extensions and Galois theory · Submodule.map (MvPolynomial.evalₗ K … σ K (Fintype.card K − 1)) = ⊤"
+        },
+        "binders": "(K : Type) (σ : Type) [Field K] [Fintype K] [Finite σ]",
+        "assumptions": [],
+        "conclusion": "Submodule.map (MvPolynomial.evalₗ K σ) (MvPolynomial.restrictDegree σ K (Fintype.card K - 1)) = ⊤",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 MvPolynomial.eval_indicator_apply_eq_zero、MvPolynomial.eval_indicator_apply_eq_one。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See MvPolynomial.eval_indicator_apply_eq_zero and MvPolynomial.eval_indicator_apply_eq_one."
+        }
+      },
+      {
+        "id": "P905322",
+        "line": 184,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Module.rank K (MvPolynomial.R σ K) = (Fintype.card (σ → K))",
+          "en": "Field extensions and Galois theory · Module.rank K (MvPolynomial.R σ K) = (Fintype.card (σ → K))"
+        },
+        "binders": "(σ K : Type) [Fintype K] [Field K] [Fintype σ]",
+        "assumptions": [],
+        "conclusion": "Module.rank K (MvPolynomial.R σ K) = ↑(Fintype.card (σ → K))",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 rank_finsupp_self'、le_tsub_iff_right。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See rank_finsupp_self' and le_tsub_iff_right."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Finiteness",
+    "credit": "Copyright (c) 2019 Chris Hughes. All rights reserved. Authors: Chris Hughes",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905323",
+        "line": 29,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · IsNoetherian K V ↔ Module.rank K V < Cardinal.aleph0",
+          "en": "Equivalence · IsNoetherian K V ↔ Module.rank K V < Cardinal.aleph0"
+        },
+        "binders": "{K : Type} {V : Type} [DivisionRing K] [AddCommGroup V] [_root_.Module K V]",
+        "assumptions": [],
+        "conclusion": "IsNoetherian K V ↔ Module.rank K V < Cardinal.aleph0",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 isNoetherian_of_linearEquiv、isNoetherian_of_fg_of_noetherian。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See isNoetherian_of_linearEquiv and isNoetherian_of_fg_of_noetherian."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Fixed",
+    "credit": "Copyright (c) 2020 Kenny Lau. All rights reserved. Authors: Kenny Lau",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905324",
+        "line": 135,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · LinearIndepOn F ((MulAction.toFun G F) : F → G → F) (s : Set F)",
+          "en": "Field extensions and Galois theory · LinearIndepOn F ((MulAction.toFun G F) : F → G → F) (s : Set F)"
+        },
+        "binders": "(G : Type) [Group G] (F : Type) [Field F] [MulSemiringAction G F] {s : Finset F}",
+        "assumptions": ["LinearIndepOn (↥(FixedPoints.subfield G F)) id (↑s : Set F)"],
+        "conclusion": "LinearIndepOn F (⇑(MulAction.toFun G F) : F → G → F) (↑s : Set F)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Finsupp.mem_span_image_iff_linearCombination、Finsupp.linearCombination_apply_of_mem_supported。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Finsupp.mem_span_image_iff_linearCombination and Finsupp.linearCombination_apply_of_mem_supported."
+        }
+      },
+      {
+        "id": "P905325",
+        "line": 209,
+        "difficulty": 2000,
+        "title": {
+          "zh": "整除关系 · FixedPoints.minpoly G F x ∣ f",
+          "en": "Divisibility · FixedPoints.minpoly G F x ∣ f"
+        },
+        "binders": "(G : Type) [Group G] (F : Type) [Field F] [MulSemiringAction G F] [Fintype G] (x : F) (f : (↥(FixedPoints.subfield G F))[X])",
+        "assumptions": ["eval₂ (FixedPoints.subfield G F).subtype x f = 0"],
+        "conclusion": "FixedPoints.minpoly G F x ∣ f",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Subfield.toSubring_subtype_eq_subtype、Polynomial.pairwise_coprime_X_sub_C。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Subfield.toSubring_subtype_eq_subtype and Polynomial.pairwise_coprime_X_sub_C."
+        }
+      },
+      {
+        "id": "P905326",
+        "line": 381,
+        "difficulty": 2000,
+        "title": {
+          "zh": "满射 · Function.Surjective (MulSemiringAction.toAlgAut G ((FixedPoints.subfield G F)) F)",
+          "en": "Surjectivity · Function.Surjective (MulSemiringAction.toAlgAut G ((FixedPoints.subfield G F)) F)"
+        },
+        "binders": "(G : Type) (F : Type) [Group G] [Field F] [MulSemiringAction G F] [Finite G]",
+        "assumptions": [],
+        "conclusion": "Function.Surjective ⇑(MulSemiringAction.toAlgAut G (↥(FixedPoints.subfield G F)) F)",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 inv_mul_eq_one、FixedPoints.toAlgAut_bijective。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See inv_mul_eq_one and FixedPoints.toAlgAut_bijective."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Galois.Basic",
+    "credit": "Copyright (c) 2020 Thomas Browning, Patrick Lutz. All rights reserved. Authors: Thomas Browning, Patrick Lutz, Yongle Hu, Jingting Wang",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905327",
+        "line": 281,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · (IntermediateField.fixedField H).fixingSubgroup = H",
+          "en": "Field extensions and Galois theory · (IntermediateField.fixedField H).fixingSubgroup = H"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] [Algebra F E] (H : Subgroup Gal(E/F)) [FiniteDimensional F E]",
+        "assumptions": [],
+        "conclusion": "(IntermediateField.fixedField H).fixingSubgroup = H",
+        "hint": {
+          "zh": "先写出能直接推出结论的中间命题，再集中证明它。可参考 IntermediateField.le_fixedField_iff_le_fixingSubgroup、Nat.bijective_iff_injective_and_card。",
+          "en": "Identify a sufficient intermediate statement and prove it first. See IntermediateField.le_fixedField_iff_le_fixingSubgroup and Nat.bijective_iff_injective_and_card."
+        }
+      },
+      {
+        "id": "P905328",
+        "line": 334,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IntermediateField.fixedField K.fixingSubgroup = K",
+          "en": "Field extensions and Galois theory · IntermediateField.fixedField K.fixingSubgroup = K"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] [Algebra F E] (K : IntermediateField F E) [FiniteDimensional F E] [h : IsGalois F E]",
+        "assumptions": [],
+        "conclusion": "IntermediateField.fixedField K.fixingSubgroup = K",
+        "hint": {
+          "zh": "先写出能直接推出结论的中间命题，再集中证明它。可参考 IntermediateField.le_fixedField_iff_le_fixingSubgroup、IntermediateField.finrank_fixedField_eq_card。",
+          "en": "Identify a sufficient intermediate statement and prove it first. See IntermediateField.le_fixedField_iff_le_fixingSubgroup and IntermediateField.finrank_fixedField_eq_card."
+        }
+      },
+      {
+        "id": "P905329",
+        "line": 497,
+        "difficulty": 1800,
+        "title": {
+          "zh": "存在性 · ∃ p, p.Separable ∧ IsSplittingField F E p",
+          "en": "Existence · ∃ p, p.Separable ∧ IsSplittingField F E p"
+        },
+        "binders": "(F : Type) [Field F] (E : Type) [Field E] [Algebra F E] [FiniteDimensional F E] [IsGalois F E]",
+        "assumptions": [],
+        "conclusion": "∃ p, p.Separable ∧ IsSplittingField F E p",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 Field.exists_primitive_element、IntermediateField.adjoin_simple_toSubalgebra_of_isAlgebraic。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See Field.exists_primitive_element and IntermediateField.adjoin_simple_toSubalgebra_of_isAlgebraic."
+        }
+      },
+      {
+        "id": "P905330",
+        "line": 515,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsGalois F E",
+          "en": "Field extensions and Galois theory · IsGalois F E"
+        },
+        "binders": "(F : Type) [Field F] (E : Type) [Field E] [Algebra F E] [FiniteDimensional F E]",
+        "assumptions": ["Nat.card Gal(E/F) = Module.finrank F E"],
+        "conclusion": "IsGalois F E",
+        "hint": {
+          "zh": "从结论反推，逐项核对引理的前提。可参考 IsGalois.of_fixedField_eq_bot、IntermediateField.finrank_fixedField_eq_card。",
+          "en": "Work backward from the conclusion and check the premises of the lemma. See IsGalois.of_fixedField_eq_bot and IntermediateField.finrank_fixedField_eq_card."
+        }
+      },
+      {
+        "id": "P905331",
+        "line": 582,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsGalois (L) E",
+          "en": "Field extensions and Galois theory · IsGalois (L) E"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] [Algebra F E] (K L : IntermediateField F E) [IsGalois F ↥K] [FiniteDimensional F ↥K]",
+        "assumptions": ["K ⊔ L = ⊤"],
+        "conclusion": "IsGalois (↥L) E",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 IsGalois.is_separable_splitting_field、IsGalois.of_separable_splitting_field。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See IsGalois.is_separable_splitting_field and IsGalois.of_separable_splitting_field."
+        }
+      },
+      {
+        "id": "P905332",
+        "line": 654,
+        "difficulty": 1800,
+        "title": {
+          "zh": "单射 · Function.Injective (IntermediateField.restrictRestrictAlgEquivMapHom F (K) (L) E)",
+          "en": "Injectivity · Function.Injective (IntermediateField.restrictRestrictAlgEquivMapHom F (K) (L) E)"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] (K L : IntermediateField F E) [Normal F ↥K]",
+        "assumptions": ["K ⊔ L = ⊤"],
+        "conclusion": "Function.Injective ⇑(IntermediateField.restrictRestrictAlgEquivMapHom F (↥K) (↥L) E)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 injective_iff_map_eq_one、IntermediateField.restrictRestrictAlgEquivMapHom_apply。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See injective_iff_map_eq_one and IntermediateField.restrictRestrictAlgEquivMapHom_apply."
+        }
+      },
+      {
+        "id": "P905333",
+        "line": 663,
+        "difficulty": 2000,
+        "title": {
+          "zh": "满射 · Function.Surjective (IntermediateField.restrictRestrictAlgEquivMapHom F (K) (L) E)",
+          "en": "Surjectivity · Function.Surjective (IntermediateField.restrictRestrictAlgEquivMapHom F (K) (L) E)"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] (K L : IntermediateField F E) [Normal F ↥K] [FiniteDimensional F ↥K] [FiniteDimensional (↥L) E] [IsGalois (↥L) E]",
+        "assumptions": ["K ⊓ L = ⊥"],
+        "conclusion": "Function.Surjective ⇑(IntermediateField.restrictRestrictAlgEquivMapHom F (↥K) (↥L) E)",
+        "hint": {
+          "zh": "先写出能直接推出结论的中间命题，再集中证明它。可参考 IntermediateField.fixingSubgroup_fixedField、IntermediateField.restrictRestrictAlgEquivMapHom_apply。",
+          "en": "Identify a sufficient intermediate statement and prove it first. See IntermediateField.fixingSubgroup_fixedField and IntermediateField.restrictRestrictAlgEquivMapHom_apply."
+        }
+      },
+      {
+        "id": "P905334",
+        "line": 711,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Module.finrank F L = L.fixingSubgroup.index",
+          "en": "Field extensions and Galois theory · Module.finrank F L = L.fixingSubgroup.index"
+        },
+        "binders": "{F : Type} (E' : Type) [Field F] [Field E'] [Algebra F E'] (L : IntermediateField F E') [IsGalois F E']",
+        "assumptions": [],
+        "conclusion": "Module.finrank F ↥L = L.fixingSubgroup.index",
+        "hint": {
+          "zh": "找出可以交换的对象，先证明一个有序情形。可参考 Module.finrank_of_infinite_dimensional、IntermediateField.exists_lt_finrank_of_infinite_dimensional。",
+          "en": "Find a symmetry of the statement and reduce to one ordering. See Module.finrank_of_infinite_dimensional and IntermediateField.exists_lt_finrank_of_infinite_dimensional."
+        }
+      },
+      {
+        "id": "P905335",
+        "line": 745,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · (AlgEquiv.restrictNormalHom E).ker = … F E K₁).fieldRange.fixingSubgroup",
+          "en": "Field extensions and Galois theory · (AlgEquiv.restrictNormalHom E).ker = … F E K₁).fieldRange.fixingSubgroup"
+        },
+        "binders": "{F : Type} [Field F] {K₁ : Type} [Field K₁] [Algebra F K₁] (E : Type) [Field E] [Algebra F E] [Algebra E K₁] [IsScalarTower F E K₁] [Normal F E]",
+        "assumptions": [],
+        "conclusion": "(AlgEquiv.restrictNormalHom E).ker = (IsScalarTower.toAlgHom F E K₁).fieldRange.fixingSubgroup",
+        "hint": {
+          "zh": "选取任意元素，通过外延性把目标化为局部条件。可参考 RingHom.injective、AlgEquiv.restrictNormal_commutes。",
+          "en": "Apply extensionality to reduce the goal to componentwise conditions. See RingHom.injective and AlgEquiv.restrictNormal_commutes."
+        }
+      },
+      {
+        "id": "P905336",
+        "line": 775,
+        "difficulty": 2000,
+        "title": {
+          "zh": "单射 · Function.Injective (K.restrictNormalHomSupProd L)",
+          "en": "Injectivity · Function.Injective (K.restrictNormalHomSupProd L)"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] [Algebra F E] (K L : IntermediateField F E) [Normal F ↥K] [Normal F ↥L]",
+        "assumptions": [],
+        "conclusion": "Function.Injective ⇑(K.restrictNormalHomSupProd L)",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 MonoidHom.ker_eq_bot_iff、AlgEquiv.ker_restrictNormalHom。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See MonoidHom.ker_eq_bot_iff and AlgEquiv.ker_restrictNormalHom."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Galois.Infinite",
+    "credit": "Copyright (c) 2024 Nailin Guan. All rights reserved. Authors: Nailin Guan",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905337",
+        "line": 63,
+        "difficulty": 2000,
+        "title": {
+          "zh": "闭集 · IsClosed ((IntermediateField.fixingSubgroup L) : Set Gal(K/k))",
+          "en": "Closed sets · IsClosed ((IntermediateField.fixingSubgroup L) : Set Gal(K/k))"
+        },
+        "binders": "{k : Type} {K : Type} [Field k] [Field K] [Algebra k K] (L : IntermediateField k K) [IsGalois k K]",
+        "assumptions": [],
+        "conclusion": "IsClosed (↑(IntermediateField.fixingSubgroup L) : Set Gal(K/k))",
+        "hint": {
+          "zh": "比较目标和已知结果，化简两者之间多余的运算。可参考 mem_fixingSubgroup_iff、Set.mem_smul_set_iff_inv_smul_mem。",
+          "en": "Compare the goal with a known result and simplify the terms that differ. See mem_fixingSubgroup_iff and Set.mem_smul_set_iff_inv_smul_mem."
+        }
+      },
+      {
+        "id": "P905338",
+        "line": 82,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IntermediateField.fixedField L.fixingSubgroup = L",
+          "en": "Field extensions and Galois theory · IntermediateField.fixedField L.fixingSubgroup = L"
+        },
+        "binders": "{k : Type} {K : Type} [Field k] [Field K] [Algebra k K] (L : IntermediateField k K) [IsGalois k K]",
+        "assumptions": [],
+        "conclusion": "IntermediateField.fixedField L.fixingSubgroup = L",
+        "hint": {
+          "zh": "从结论反推，逐项核对引理的前提。可参考 IntermediateField.mem_fixedField_iff、IntermediateField.le_fixedField_iff_le_fixingSubgroup。",
+          "en": "Work backward from the conclusion and check the premises of the lemma. See IntermediateField.mem_fixedField_iff and IntermediateField.le_fixedField_iff_le_fixingSubgroup."
+        }
+      },
+      {
+        "id": "P905339",
+        "line": 118,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IntermediateField.fixedField H ⊓ L = … (AlgEquiv.restrictNormalHom L) H))",
+          "en": "Field extensions and Galois theory · IntermediateField.fixedField H ⊓ L = … (AlgEquiv.restrictNormalHom L) H))"
+        },
+        "binders": "{k : Type} {K : Type} [Field k] [Field K] [Algebra k K] (H : Subgroup Gal(K/k)) (L : IntermediateField k K) [Normal k ↥L]",
+        "assumptions": [],
+        "conclusion": "IntermediateField.fixedField H ⊓ L = IntermediateField.lift (IntermediateField.fixedField (Subgroup.map (AlgEquiv.restrictNormalHom ↥L) H))",
+        "hint": {
+          "zh": "从结论反推，逐项核对引理的前提。可参考 IntermediateField.mem_lift、AlgEquiv.restrictNormal_commutes。",
+          "en": "Work backward from the conclusion and check the premises of the lemma. See IntermediateField.mem_lift and AlgEquiv.restrictNormal_commutes."
+        }
+      },
+      {
+        "id": "P905340",
+        "line": 143,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IntermediateField.fixingSubgroup … = (H : Subgroup Gal(K/k))",
+          "en": "Field extensions and Galois theory · IntermediateField.fixingSubgroup … = (H : Subgroup Gal(K/k))"
+        },
+        "binders": "{k : Type} {K : Type} [Field k] [Field K] [Algebra k K] (H : ClosedSubgroup Gal(K/k)) [IsGalois k K]",
+        "assumptions": [],
+        "conclusion": "IntermediateField.fixingSubgroup (IntermediateField.fixedField (↑H : Subgroup Gal(K/k))) = (↑H : Subgroup Gal(K/k))",
+        "hint": {
+          "zh": "从结论反推，逐项核对引理的前提。可参考 IntermediateField.le_fixedField_iff_le_fixingSubgroup、Set.smul_set_subset_iff。",
+          "en": "Work backward from the conclusion and check the premises of the lemma. See IntermediateField.le_fixedField_iff_le_fixingSubgroup and Set.smul_set_subset_iff."
+        }
+      },
+      {
+        "id": "P905341",
+        "line": 242,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · IsOpen L.fixingSubgroup.carrier ↔ FiniteDimensional k L",
+          "en": "Equivalence · IsOpen L.fixingSubgroup.carrier ↔ FiniteDimensional k L"
+        },
+        "binders": "{k : Type} {K : Type} [Field k] [Field K] [Algebra k K] (L : IntermediateField k K) [IsGalois k K]",
+        "assumptions": [],
+        "conclusion": "IsOpen L.fixingSubgroup.carrier ↔ FiniteDimensional k ↥L",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 IntermediateField.fixingSubgroup_isOpen、IntermediateField.le_fixedField_iff_le_fixingSubgroup。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See IntermediateField.fixingSubgroup_isOpen and IntermediateField.le_fixedField_iff_le_fixingSubgroup."
+        }
+      },
+      {
+        "id": "P905342",
+        "line": 262,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · L.fixingSubgroup.Normal ↔ IsGalois k L",
+          "en": "Equivalence · L.fixingSubgroup.Normal ↔ IsGalois k L"
+        },
+        "binders": "{k : Type} {K : Type} [Field k] [Field K] [Algebra k K] (L : IntermediateField k K) [IsGalois k K]",
+        "assumptions": [],
+        "conclusion": "L.fixingSubgroup.Normal ↔ IsGalois k ↥L",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 AlgEquiv.restrictNormalHom_surjective、InfiniteGalois.fixedField_fixingSubgroup。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See AlgEquiv.restrictNormalHom_surjective and InfiniteGalois.fixedField_fixingSubgroup."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Galois.IsGaloisGroup",
+    "credit": "Copyright (c) 2025 Thomas Browning. All rights reserved. Authors: Thomas Browning",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905343",
+        "line": 89,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Nat.card G = Module.finrank K L",
+          "en": "Field extensions and Galois theory · Nat.card G = Module.finrank K L"
+        },
+        "binders": "(G : Type) (K : Type) (L : Type) [Group G] [Field K] [Field L] [Algebra K L] [MulSemiringAction G L] [IsGaloisGroup G K L]",
+        "assumptions": [],
+        "conclusion": "Nat.card G = Module.finrank K L",
+        "hint": {
+          "zh": "拆开复合条件，为每个分支保留相应的假设。可参考 Nat.card_eq_fintype_card、Nat.card_eq_zero_of_infinite。",
+          "en": "Destructure the hypotheses and retain the relevant facts in each case. See Nat.card_eq_fintype_card and Nat.card_eq_zero_of_infinite."
+        }
+      },
+      {
+        "id": "P905344",
+        "line": 103,
+        "difficulty": 2000,
+        "title": {
+          "zh": "有限性 · Finite G",
+          "en": "Finiteness · Finite G"
+        },
+        "binders": "(G : Type) [Group G] (R : Type) (B : Type) [CommRing R] [CommRing B] [Algebra R B] [Module.Finite R B] [IsDomain B] [MulSemiringAction G B] [IsGaloisGroup G R B]",
+        "assumptions": [],
+        "conclusion": "Finite G",
+        "hint": {
+          "zh": "先整理目标中的定义和假设，再应用相关引理。可参考 Module.Finite.of_restrictScalars_finite、IsGaloisGroup.to_isFractionRing_of_isIntegral。",
+          "en": "Unpack the definitions in the goal and match the hypotheses to the relevant lemmas. See Module.Finite.of_restrictScalars_finite and IsGaloisGroup.to_isFractionRing_of_isIntegral."
+        }
+      },
+      {
+        "id": "P905345",
+        "line": 169,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · FixedPoints.intermediateField H = F",
+          "en": "Field extensions and Galois theory · FixedPoints.intermediateField H = F"
+        },
+        "binders": "(G : Type) (K : Type) (L : Type) [Group G] [Field K] [Field L] [Algebra K L] [MulSemiringAction G L] (H : Subgroup G) (F : IntermediateField K L) [hGKL : IsGaloisGroup G K L] [hHFL : IsGaloisGroup (↥H) (↥F) L]",
+        "assumptions": [],
+        "conclusion": "FixedPoints.intermediateField ↥H = F",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 IntermediateField.ext_iff、IsGaloisGroup.fixedPoints_eq_bot。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See IntermediateField.ext_iff and IsGaloisGroup.fixedPoints_eq_bot."
+        }
+      },
+      {
+        "id": "P905346",
+        "line": 222,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsGaloisGroup ((fixingSubgroup G (Set.range (algebraMap A B)))) A B",
+          "en": "Field extensions and Galois theory · IsGaloisGroup ((fixingSubgroup G (Set.range (algebraMap A B)))) A B"
+        },
+        "binders": "(G : Type) [Group G] [Finite G] (R : Type) (B : Type) (A : Type) [CommRing R] [CommRing B] [CommRing A] [IsDomain B] [Algebra R A] [Algebra A B] [Algebra R B] [IsScalarTower R A B] [FaithfulSMul A B] [MulSemiringAction G B] [IsGaloisGroup G R B] [IsIntegrallyClosed A]",
+        "assumptions": [],
+        "conclusion": "IsGaloisGroup (↥(fixingSubgroup G (Set.range ⇑(algebraMap A B)))) A B",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 IsFractionRing.fixingSubgroup_range_algebraMap、IsGaloisGroup.of_isFractionRing。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See IsFractionRing.fixingSubgroup_range_algebraMap and IsGaloisGroup.of_isFractionRing."
+        }
+      },
+      {
+        "id": "P905347",
+        "line": 352,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · fixingSubgroup G (Set.range (algebraMap B C)) = H",
+          "en": "Field extensions and Galois theory · fixingSubgroup G (Set.range (algebraMap B C)) = H"
+        },
+        "binders": "(G : Type) [Group G] [Finite G] (A : Type) (B : Type) (C : Type) (H : Subgroup G) [CommRing A] [CommRing B] [CommRing C] [IsDomain C] [Algebra A C] [MulSemiringAction G C] [hGAC : IsGaloisGroup G A C] [Algebra B C] [hH : IsGaloisGroup (↥H) B C]",
+        "assumptions": [],
+        "conclusion": "fixingSubgroup G (Set.range ⇑(algebraMap B C)) = H",
+        "hint": {
+          "zh": "先写出能直接推出结论的中间命题，再集中证明它。可参考 Algebra.coe_algebraMap_ofSubsemiring、IsGaloisGroup.fixingSubgroup_range_algebraMap'。",
+          "en": "Identify a sufficient intermediate statement and prove it first. See Algebra.coe_algebraMap_ofSubsemiring and IsGaloisGroup.fixingSubgroup_range_algebraMap'."
+        }
+      },
+      {
+        "id": "P905348",
+        "line": 370,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · H.Normal",
+          "en": "Field extensions and Galois theory · H.Normal"
+        },
+        "binders": "(G : Type) (K : Type) (L : Type) [Group G] [Field K] [Field L] [Algebra K L] [MulSemiringAction G L] (H : Subgroup G) [hGKL : IsGaloisGroup G K L] (E : Type) [Field E] [Algebra K E] [Algebra E L] [IsScalarTower K E L] [Finite G] [IsGaloisGroup (↥H) E L] [IsGalois K E]",
+        "assumptions": [],
+        "conclusion": "H.Normal",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 IsGaloisGroup.mulEquivCongr_mapSubgroup_fixingSubgroup、IsGalois.fixingSubgroup_normal_of_isGalois。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See IsGaloisGroup.mulEquivCongr_mapSubgroup_fixingSubgroup and IsGalois.fixingSubgroup_normal_of_isGalois."
+        }
+      },
+      {
+        "id": "P905349",
+        "line": 394,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsGaloisGroup (G ⧸ N) A B",
+          "en": "Field extensions and Galois theory · IsGaloisGroup (G ⧸ N) A B"
+        },
+        "binders": "(G : Type) [Group G] (A : Type) (B : Type) (C : Type) [CommRing A] [CommRing B] [CommRing C] [IsDomain C] [Algebra A B] [Algebra A C] [Algebra B C] [FaithfulSMul B C] [IsScalarTower A B C] [Finite G] (N : Subgroup G) [N.Normal] [MulSemiringAction G C] [hG : IsGaloisGroup G A C] [MulSemiringAction G B] [MulSemiringAction (G ⧸ N) B] [SMulCommClass (G ⧸ N) A B] [SMulDistribClass G B C] [IsScalarTower G (G ⧸ N) B] [IsGaloisGroup (↥N) B C]",
+        "assumptions": [],
+        "conclusion": "IsGaloisGroup (G ⧸ N) A B",
+        "hint": {
+          "zh": "留意绑定变量下的等式，逐次改写到相同的表达形式。可参考 IsGaloisGroup.fixingSubgroup_range_algebraMap、FaithfulSMul.algebraMap_injective。",
+          "en": "Rewrite under binders to bring the expressions to the same form. See IsGaloisGroup.fixingSubgroup_range_algebraMap and FaithfulSMul.algebraMap_injective."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Galois.Profinite",
+    "credit": "Copyright (c) 2024 Nailin Guan. All rights reserved. Authors: Nailin Guan, Yuyang Zhao, Jujian Zhang",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905350",
+        "line": 140,
+        "difficulty": 2000,
+        "title": {
+          "zh": "连续性 · Continuous ((AlgEquiv.restrictNormalHom L) : Gal(K/k) → Gal(L/k))",
+          "en": "Continuity · Continuous ((AlgEquiv.restrictNormalHom L) : Gal(K/k) → Gal(L/k))"
+        },
+        "binders": "{k : Type} {K : Type} [Field k] [Field K] [Algebra k K] (L : IntermediateField k K) [Normal k ↥L]",
+        "assumptions": [],
+        "conclusion": "Continuous (⇑(AlgEquiv.restrictNormalHom ↥L) : Gal(K/k) → Gal(↥L/k))",
+        "hint": {
+          "zh": "从结论反推，逐项核对引理的前提。可参考 continuous_of_continuousAt_one、krullTopology_mem_nhds_one_iff。",
+          "en": "Work backward from the conclusion and check the premises of the lemma. See continuous_of_continuousAt_one and krullTopology_mem_nhds_one_iff."
+        }
+      },
+      {
+        "id": "P905351",
+        "line": 298,
+        "difficulty": 1800,
+        "title": {
+          "zh": "开集 · IsOpen ((InfiniteGalois.mulEquivToLimit k K) '' L.fixingSubgroup)",
+          "en": "Open sets · IsOpen ((InfiniteGalois.mulEquivToLimit k K) '' L.fixingSubgroup)"
+        },
+        "binders": "{k : Type} {K : Type} [Field k] [Field K] [Algebra k K] [IsGalois k K] (L : FiniteGaloisIntermediateField k K)",
+        "assumptions": [],
+        "conclusion": "IsOpen (⇑(InfiniteGalois.mulEquivToLimit k K) '' ↑L.fixingSubgroup)",
+        "hint": {
+          "zh": "先写出能直接推出结论的中间命题，再集中证明它。可参考 continuous_apply、FiniteGaloisIntermediateField.mem_fixingSubgroup_iff。",
+          "en": "Identify a sufficient intermediate statement and prove it first. See continuous_apply and FiniteGaloisIntermediateField.mem_fixingSubgroup_iff."
+        }
+      },
+      {
+        "id": "P905352",
+        "line": 309,
+        "difficulty": 2000,
+        "title": {
+          "zh": "连续性 · Continuous (InfiniteGalois.mulEquivToLimit k K).symm",
+          "en": "Continuity · Continuous (InfiniteGalois.mulEquivToLimit k K).symm"
+        },
+        "binders": "{k : Type} {K : Type} [Field k] [Field K] [Algebra k K] [IsGalois k K]",
+        "assumptions": [],
+        "conclusion": "Continuous ⇑(InfiniteGalois.mulEquivToLimit k K).symm",
+        "hint": {
+          "zh": "从结论反推，逐项核对引理的前提。可参考 continuous_of_continuousAt_one、InfiniteGalois.isOpen_mulEquivToLimit_image_fixingSubgroup。",
+          "en": "Work backward from the conclusion and check the premises of the lemma. See continuous_of_continuousAt_one and InfiniteGalois.isOpen_mulEquivToLimit_image_fixingSubgroup."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.IntermediateField.Adjoin.Algebra",
+    "credit": "Copyright (c) 2020 Thomas Browning, Patrick Lutz. All rights reserved. Authors: Thomas Browning, Patrick Lutz",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905353",
+        "line": 122,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · Algebra.EssFiniteType F K ↔ K.FG",
+          "en": "Equivalence · Algebra.EssFiniteType F K ↔ K.FG"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] [Algebra F E] {K : IntermediateField F E}",
+        "assumptions": [],
+        "conclusion": "Algebra.EssFiniteType F ↥K ↔ K.FG",
+        "hint": {
+          "zh": "先写出能直接推出结论的中间命题，再集中证明它。可参考 IntermediateField.map_injective、IntermediateField.subset_adjoin。",
+          "en": "Identify a sufficient intermediate statement and prove it first. See IntermediateField.map_injective and IntermediateField.subset_adjoin."
+        }
+      },
+      {
+        "id": "P905354",
+        "line": 223,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · (E1 ⊔ E2).toSubalgebra = E1.toSubalgebra ⊔ E2.toSubalgebra",
+          "en": "Field extensions and Galois theory · (E1 ⊔ E2).toSubalgebra = E1.toSubalgebra ⊔ E2.toSubalgebra"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] [Algebra K L] (E1 E2 : IntermediateField K L) [Algebra.IsAlgebraic K ↥E2]",
+        "assumptions": [],
+        "conclusion": "(E1 ⊔ E2).toSubalgebra = E1.toSubalgebra ⊔ E2.toSubalgebra",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 IntermediateField.adjoin_toSubalgebra_of_isAlgebraic、IntermediateField.restrictScalars_toSubalgebra。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See IntermediateField.adjoin_toSubalgebra_of_isAlgebraic and IntermediateField.restrictScalars_toSubalgebra."
+        }
+      },
+      {
+        "id": "P905355",
+        "line": 265,
+        "difficulty": 2000,
+        "title": {
+          "zh": "分类讨论 · Algebra.IsAlgebraic F E ∨ … K)) = Algebra.adjoin E (L : Set K)",
+          "en": "Alternatives · Algebra.IsAlgebraic F E ∨ … K)) = Algebra.adjoin E (L : Set K)"
+        },
+        "binders": "{F : Type} [Field F] (E : Type) [Field E] [Algebra F E] {K : Type} [Field K] [Algebra F K] [Algebra E K] [IsScalarTower F E K] (L : IntermediateField F K)",
+        "assumptions": [],
+        "conclusion": "Algebra.IsAlgebraic F E ∨ Algebra.IsAlgebraic F ↥L → IntermediateField.toSubalgebra (IntermediateField.adjoin E (↑L : Set K)) = Algebra.adjoin E (↑L : Set K)",
+        "hint": {
+          "zh": "选取任意元素，通过外延性把目标化为局部条件。可参考 IntermediateField.restrictScalars_adjoin_of_algEquiv、Algebra.restrictScalars_adjoin_of_algEquiv。",
+          "en": "Apply extensionality to reduce the goal to componentwise conditions. See IntermediateField.restrictScalars_adjoin_of_algEquiv and Algebra.restrictScalars_adjoin_of_algEquiv."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.IntermediateField.Adjoin.Basic",
+    "credit": "Copyright (c) 2020 Thomas Browning, Patrick Lutz. All rights reserved. Authors: Thomas Browning, Patrick Lutz",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905356",
+        "line": 104,
+        "difficulty": 2000,
+        "title": {
+          "zh": "估计 · Module.finrank K (E1 ⊔ E2) ≤ Module.finrank K E1 · Module.finrank K E2",
+          "en": "Bounds · Module.finrank K (E1 ⊔ E2) ≤ Module.finrank K E1 · Module.finrank K E2"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] [Algebra K L] (E1 E2 : IntermediateField K L)",
+        "assumptions": [],
+        "conclusion": "Module.finrank K ↥(E1 ⊔ E2) ≤ Module.finrank K ↥E1 * Module.finrank K ↥E2",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 Subalgebra.finrank_sup_le_of_free、Cardinal.toNat_apply_of_aleph0_le。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See Subalgebra.finrank_sup_le_of_free and Cardinal.toNat_apply_of_aleph0_le."
+        }
+      },
+      {
+        "id": "P905357",
+        "line": 165,
+        "difficulty": 1800,
+        "title": {
+          "zh": "求和与乘积 · ∏ i ∈ s, p i ≠ 0 → (∀ i ∈ s, … K ((⨆ i ∈ s, t i)) (∏ i ∈ s, p i)",
+          "en": "Sums and products · ∏ i ∈ s, p i ≠ 0 → (∀ i ∈ s, … K ((⨆ i ∈ s, t i)) (∏ i ∈ s, p i)"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] [Algebra K L] {ι : Type} {t : ι → IntermediateField K L} {p : ι → K[X]} {s : Finset ι}",
+        "assumptions": [],
+        "conclusion": "∏ i ∈ s, p i ≠ 0 → (∀ i ∈ s, IsSplittingField K (↥(t i)) (p i)) → IsSplittingField K (↥(⨆ i ∈ s, t i)) (∏ i ∈ s, p i)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 le_iSup_of_le、Polynomial.map_prod。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See le_iSup_of_le and Polynomial.map_prod."
+        }
+      },
+      {
+        "id": "P905358",
+        "line": 262,
+        "difficulty": 1800,
+        "title": {
+          "zh": "存在性 · ∃ (T : Finset E), (T : Set E) ⊆ S ∧ x ∈ IntermediateField.adjoin F (T : Set E)",
+          "en": "Existence · ∃ (T : Finset E), (T : Set E) ⊆ S ∧ x ∈ IntermediateField.adjoin F (T : Set E)"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] [Algebra F E] {S : Set E} {x : E}",
+        "assumptions": ["x ∈ IntermediateField.adjoin F S"],
+        "conclusion": "∃ (T : Finset E), (↑T : Set E) ⊆ S ∧ x ∈ IntermediateField.adjoin F (↑T : Set E)",
+        "hint": {
+          "zh": "留意绑定变量下的等式，逐次改写到相同的表达形式。可参考 IntermediateField.biSup_adjoin_simple、IntermediateField.exists_finset_of_mem_iSup。",
+          "en": "Rewrite under binders to bring the expressions to the same form. See IntermediateField.biSup_adjoin_simple and IntermediateField.exists_finset_of_mem_iSup."
+        }
+      },
+      {
+        "id": "P905359",
+        "line": 341,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · Module.finrank (K) E = 1 ↔ K = ⊤",
+          "en": "Equivalence · Module.finrank (K) E = 1 ↔ K = ⊤"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] [Algebra F E] {K : IntermediateField F E}",
+        "assumptions": [],
+        "conclusion": "Module.finrank (↥K) E = 1 ↔ K = ⊤",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 IntermediateField.finrank_top、Subalgebra.bot_eq_top_iff_finrank_eq_one。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See IntermediateField.finrank_top and Subalgebra.bot_eq_top_iff_finrank_eq_one."
+        }
+      },
+      {
+        "id": "P905360",
+        "line": 536,
+        "difficulty": 2000,
+        "title": {
+          "zh": "估计 · ∀ (n : ℕ), ∃ (L : IntermediateField F E), FiniteDimensional F L ∧ n < Module.finrank F L",
+          "en": "Bounds · ∀ (n : ℕ), ∃ (L : IntermediateField F E), FiniteDimensional F L ∧ n < Module.finrank F L"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] [Algebra F E] [Algebra.IsAlgebraic F E]",
+        "assumptions": ["¬FiniteDimensional F E"],
+        "conclusion": "∀ (n : ℕ), ∃ (L : IntermediateField F E), FiniteDimensional F ↥L ∧ n < Module.finrank F ↥L",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 Subalgebra.finite_bot、IntermediateField.mem_adjoin_simple_self。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See Subalgebra.finite_bot and IntermediateField.mem_adjoin_simple_self."
+        }
+      },
+      {
+        "id": "P905361",
+        "line": 590,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Algebra.IsAlgebraic K (⨆ i, t i)",
+          "en": "Field extensions and Galois theory · Algebra.IsAlgebraic K (⨆ i, t i)"
+        },
+        "binders": "{K : Type} [Field K] {L : Type} [Field L] [Algebra K L] {ι : Type} {t : ι → IntermediateField K L}",
+        "assumptions": ["(∀ (i : ι), Algebra.IsAlgebraic K ↥(t i))"],
+        "conclusion": "Algebra.IsAlgebraic K ↥(⨆ i, t i)",
+        "hint": {
+          "zh": "查看结论的构造子，逐个处理产生的子目标。可参考 IntermediateField.exists_finset_of_mem_iSup'、IntermediateField.isAlgebraic_iff。",
+          "en": "Use the constructor for the conclusion and prove its components separately. See IntermediateField.exists_finset_of_mem_iSup' and IntermediateField.isAlgebraic_iff."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.IntermediateField.Adjoin.Defs",
+    "credit": "Copyright (c) 2020 Thomas Browning, Patrick Lutz. All rights reserved. Authors: Thomas Browning, Patrick Lutz",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905362",
+        "line": 186,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · (sSup S).toSubfield = sSup (IntermediateField.toSubfield '' S)",
+          "en": "Field extensions and Galois theory · (sSup S).toSubfield = sSup (IntermediateField.toSubfield '' S)"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] [Algebra F E] (S : Set (IntermediateField F E))",
+        "assumptions": ["S.Nonempty"],
+        "conclusion": "(sSup S).toSubfield = sSup (IntermediateField.toSubfield '' S)",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Set.image_image、Set.union_eq_right。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Set.image_image and Set.union_eq_right."
+        }
+      },
+      {
+        "id": "P905363",
+        "line": 428,
+        "difficulty": 2000,
+        "title": {
+          "zh": "并集 · IntermediateField.restrictScalars F … IntermediateField.adjoin F (S ∪ T)",
+          "en": "Union · IntermediateField.restrictScalars F … IntermediateField.adjoin F (S ∪ T)"
+        },
+        "binders": "(F : Type) [Field F] {E : Type} [Field E] [Algebra F E] (S T : Set E)",
+        "assumptions": [],
+        "conclusion": "IntermediateField.restrictScalars F (IntermediateField.adjoin (↥(IntermediateField.adjoin F S)) T) = IntermediateField.adjoin F (S ∪ T)",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 IntermediateField.adjoin_subset_adjoin_iff、IntermediateField.subset_adjoin_of_subset_right。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See IntermediateField.adjoin_subset_adjoin_iff and IntermediateField.subset_adjoin_of_subset_right."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.IsAlgClosed.AlgebraicClosure",
+    "credit": "Copyright (c) 2020 Kenny Lau. All rights reserved. Authors: Kenny Lau",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905364",
+        "line": 88,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · ∀ (n : ℕ), … f).coeff n) = 0",
+          "en": "Field extensions and Galois theory · ∀ (n : ℕ), … f).coeff n) = 0"
+        },
+        "binders": "{k : Type} [Field k] {s : Finset (AlgebraicClosure.Monics k)} {f : AlgebraicClosure.Monics k}",
+        "assumptions": ["f ∈ s"],
+        "conclusion": "∀ (n : ℕ), (AlgebraicClosure.toSplittingField s) ((AlgebraicClosure.subProdXSubC f).coeff n) = 0",
+        "hint": {
+          "zh": "留意绑定变量下的等式，逐次改写到相同的表达形式。可参考 Equiv.apply_symm_apply、Multiset.map_toEnumFinset_fst。",
+          "en": "Rewrite under binders to bring the expressions to the same form. See Equiv.apply_symm_apply and Multiset.map_toEnumFinset_fst."
+        }
+      },
+      {
+        "id": "P905365",
+        "line": 103,
+        "difficulty": 1800,
+        "title": {
+          "zh": "不等性 · AlgebraicClosure.spanCoeffs k ≠ ⊤",
+          "en": "Disequality · AlgebraicClosure.spanCoeffs k ≠ ⊤"
+        },
+        "binders": "(k : Type) [Field k]",
+        "assumptions": [],
+        "conclusion": "AlgebraicClosure.spanCoeffs k ≠ ⊤",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Ideal.ne_top_iff_one、Finsupp.mem_span_image_iff_linearCombination。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Ideal.ne_top_iff_one and Finsupp.mem_span_image_iff_linearCombination."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.IsAlgClosed.Basic",
+    "credit": "Copyright (c) 2020 Kenny Lau. All rights reserved. Authors: Kenny Lau",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905366",
+        "line": 84,
+        "difficulty": 1800,
+        "title": {
+          "zh": "存在性 · ∃ z, z ^ n = x",
+          "en": "Existence · ∃ z, z ^ n = x"
+        },
+        "binders": "{k : Type} [Field k] [IsAlgClosed k] (x : k) {n : ℕ}",
+        "assumptions": ["0 < n"],
+        "conclusion": "∃ z, z ^ n = x",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Polynomial.degree_X_pow_sub_C、ne_of_gt。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Polynomial.degree_X_pow_sub_C and ne_of_gt."
+        }
+      },
+      {
+        "id": "P905367",
+        "line": 214,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsAlgClosed k'",
+          "en": "Field extensions and Galois theory · IsAlgClosed k'"
+        },
+        "binders": "(k : Type) [Field k] (k' : Type) [Field k'] (e : k ≃+* k') [IsAlgClosed k]",
+        "assumptions": [],
+        "conclusion": "IsAlgClosed k'",
+        "hint": {
+          "zh": "从结论反推，逐项核对引理的前提。可参考 IsAlgClosed.of_exists_root、IsAlgClosed.exists_root。",
+          "en": "Work backward from the conclusion and check the premises of the lemma. See IsAlgClosed.of_exists_root and IsAlgClosed.exists_root."
+        }
+      },
+      {
+        "id": "P905368",
+        "line": 237,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Function.Bijective (algebraMap k K)",
+          "en": "Field extensions and Galois theory · Function.Bijective (algebraMap k K)"
+        },
+        "binders": "{k : Type} {K : Type} [Field k] [Ring K] [IsDomain K] [hk : IsAlgClosed k] [Algebra k K] [Algebra.IsIntegral k K]",
+        "assumptions": [],
+        "conclusion": "Function.Bijective ⇑(algebraMap k K)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 IsAlgClosed.degree_eq_one_of_irreducible、add_eq_zero_iff_eq_neg。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See IsAlgClosed.degree_eq_one_of_irreducible and add_eq_zero_iff_eq_neg."
+        }
+      },
+      {
+        "id": "P905369",
+        "line": 268,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · IsCoprime p q ↔ ∀ (a : K), (aeval a) p ≠ 0 ∨ (aeval a) q ≠ 0",
+          "en": "Equivalence · IsCoprime p q ↔ ∀ (a : K), (aeval a) p ≠ 0 ∨ (aeval a) q ≠ 0"
+        },
+        "binders": "(k : Type) [Field k] (K : Type) [Field K] [IsAlgClosed K] [Algebra k K] (p q : k[X])",
+        "assumptions": [],
+        "conclusion": "IsCoprime p q ↔ ∀ (a : K), (aeval a) p ≠ 0 ∨ (aeval a) q ≠ 0",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Polynomial.aeval_ne_zero_of_isCoprime、Polynomial.degree_pos_of_ne_zero_of_nonunit。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Polynomial.aeval_ne_zero_of_isCoprime and Polynomial.degree_pos_of_ne_zero_of_nonunit."
+        }
+      },
+      {
+        "id": "P905370",
+        "line": 562,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · ((∀ (x : K), f.IsRoot x → g.IsRoot x) ↔ f ∣ derivative f · g)",
+          "en": "Equivalence · ((∀ (x : K), f.IsRoot x → g.IsRoot x) ↔ f ∣ derivative f · g)"
+        },
+        "binders": "{K : Type} [Field K] [IsAlgClosed K] [CharZero K] {f g : K[X]}",
+        "assumptions": ["f ≠ 0"],
+        "conclusion": "((∀ (x : K), f.IsRoot x → g.IsRoot x) ↔ f ∣ derivative f * g)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Polynomial.isRoot_of_isRoot_of_dvd_derivative_mul、Polynomial.derivative_rootMultiplicity_of_root。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Polynomial.isRoot_of_isRoot_of_dvd_derivative_mul and Polynomial.derivative_rootMultiplicity_of_root."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.IsAlgClosed.Classification",
+    "credit": "Copyright (c) 2022 Chris Hughes. All rights reserved. Authors: Chris Hughes",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905371",
+        "line": 170,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Nonempty (K ≃+* L)",
+          "en": "Field extensions and Galois theory · Nonempty (K ≃+* L)"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] [IsAlgClosed K] [IsAlgClosed L] [CharZero K] [CharZero L]",
+        "assumptions": ["Cardinal.aleph0 < Cardinal.mk K", "Nonempty (K ≃ L)"],
+        "conclusion": "Nonempty (K ≃+* L)",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 exists_isTranscendenceBasis、IsAlgClosed.cardinal_eq_cardinal_transcendence_basis_of_aleph0_lt。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See exists_isTranscendenceBasis and IsAlgClosed.cardinal_eq_cardinal_transcendence_basis_of_aleph0_lt."
+        }
+      },
+      {
+        "id": "P905372",
+        "line": 204,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Nonempty (K ≃ L) ⇒ Nonempty (K ≃+* L)",
+          "en": "Field extensions and Galois theory · Nonempty (K ≃ L) ⇒ Nonempty (K ≃+* L)"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] [IsAlgClosed K] [IsAlgClosed L] (p : ℕ) [CharP K p] [CharP L p]",
+        "assumptions": ["Cardinal.aleph0 < Cardinal.mk K", "Nonempty (K ≃ L)"],
+        "conclusion": "Nonempty (K ≃+* L)",
+        "hint": {
+          "zh": "拆开复合条件，为每个分支保留相应的假设。可参考 CharP.char_is_prime_or_zero、IsAlgClosed.ringEquiv_of_equiv_of_charZero。",
+          "en": "Destructure the hypotheses and retain the relevant facts in each case. See CharP.char_is_prime_or_zero and IsAlgClosed.ringEquiv_of_equiv_of_charZero."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.IsAlgClosed.Spectrum",
+    "credit": "Copyright (c) 2021 Jireh Loreaux. All rights reserved. Authors: Jireh Loreaux",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905373",
+        "line": 59,
+        "difficulty": 1800,
+        "title": {
+          "zh": "归属条件 · ¬IsUnit ((aeval a) (Multiset.map … → ∃ k ∈ spectrum R a, eval k p = 0",
+          "en": "Membership · ¬IsUnit ((aeval a) (Multiset.map … → ∃ k ∈ spectrum R a, eval k p = 0"
+        },
+        "binders": "{R : Type} {A : Type} [CommRing R] [Ring A] [Algebra R A] [IsDomain R] {p : R[X]} {a : A}",
+        "assumptions": [],
+        "conclusion": "¬IsUnit ((aeval a) (Multiset.map (fun x ↦ X - C x) p.roots).prod) → ∃ k ∈ spectrum R a, eval k p = 0",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Multiset.prod_toList、map_list_prod。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Multiset.prod_toList and map_list_prod."
+        }
+      },
+      {
+        "id": "P905374",
+        "line": 84,
+        "difficulty": 2000,
+        "title": {
+          "zh": "包含关系 · (fun x ↦ eval x p) '' spectrum 𝕜 a ⊆ spectrum 𝕜 ((aeval a) p)",
+          "en": "Inclusion · (fun x ↦ eval x p) '' spectrum 𝕜 a ⊆ spectrum 𝕜 ((aeval a) p)"
+        },
+        "binders": "{𝕜 : Type} {A : Type} [Field 𝕜] [Ring A] [Algebra 𝕜 A] (a : A) (p : 𝕜[X])",
+        "assumptions": [],
+        "conclusion": "(fun x ↦ eval x p) '' spectrum 𝕜 a ⊆ spectrum 𝕜 ((aeval a) p)",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Polynomial.mul_div_eq_iff_isRoot、neg_mul_neg。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Polynomial.mul_div_eq_iff_isRoot and neg_mul_neg."
+        }
+      },
+      {
+        "id": "P905375",
+        "line": 99,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · spectrum 𝕜 ((aeval a) p) = (fun x ↦ eval x p) '' spectrum 𝕜 a",
+          "en": "Field extensions and Galois theory · spectrum 𝕜 ((aeval a) p) = (fun x ↦ eval x p) '' spectrum 𝕜 a"
+        },
+        "binders": "{𝕜 : Type} {A : Type} [Field 𝕜] [Ring A] [Algebra 𝕜 A] [IsAlgClosed 𝕜] (a : A) (p : 𝕜[X])",
+        "assumptions": ["0 < p.degree"],
+        "conclusion": "spectrum 𝕜 ((aeval a) p) = (fun x ↦ eval x p) '' spectrum 𝕜 a",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 spectrum.subset_polynomial_aeval、spectrum.exists_mem_of_not_isUnit_aeval_prod。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See spectrum.subset_polynomial_aeval and spectrum.exists_mem_of_not_isUnit_aeval_prod."
+        }
+      },
+      {
+        "id": "P905376",
+        "line": 153,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · (spectrum 𝕜 a).Nonempty",
+          "en": "Field extensions and Galois theory · (spectrum 𝕜 a).Nonempty"
+        },
+        "binders": "(𝕜 : Type) {A : Type} [Field 𝕜] [Ring A] [Algebra 𝕜 A] [IsAlgClosed 𝕜] [Nontrivial A] [I : FiniteDimensional 𝕜 A] (a : A)",
+        "assumptions": [],
+        "conclusion": "(spectrum 𝕜 a).Nonempty",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 isIntegral_of_noetherian、spectrum.exists_mem_of_not_isUnit_aeval_prod。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See isIntegral_of_noetherian and spectrum.exists_mem_of_not_isUnit_aeval_prod."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.IsPerfectClosure",
+    "credit": "Copyright (c) 2024 Jz Pan. All rights reserved. Authors: Jz Pan",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905377",
+        "line": 99,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · x ∈ pNilradical R p ↔ ∃ n, x ^ p ^ n = 0",
+          "en": "Equivalence · x ∈ pNilradical R p ↔ ∃ n, x ^ p ^ n = 0"
+        },
+        "binders": "{R : Type} [CommSemiring R] {p : ℕ} {x : R}",
+        "assumptions": [],
+        "conclusion": "x ∈ pNilradical R p ↔ ∃ n, x ^ p ^ n = 0",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 pNilradical_eq_nilradical、Nat.le_one_iff_eq_zero_or_eq_one。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See pNilradical_eq_nilradical and Nat.le_one_iff_eq_zero_or_eq_one."
+        }
+      },
+      {
+        "id": "P905378",
+        "line": 158,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Ideal.comap i (pNilradical L p) = pNilradical K p",
+          "en": "Field extensions and Galois theory · Ideal.comap i (pNilradical L p) = pNilradical K p"
+        },
+        "binders": "{K : Type} {L : Type} [CommSemiring K] [CommSemiring L] (i : K →+* L) (p : ℕ) [IsPRadical i p]",
+        "assumptions": [],
+        "conclusion": "Ideal.comap i (pNilradical L p) = pNilradical K p",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 mem_pNilradical、Ideal.mem_comap。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See mem_pNilradical and Ideal.mem_comap."
+        }
+      },
+      {
+        "id": "P905379",
+        "line": 174,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsPRadical (f.comp i) p",
+          "en": "Field extensions and Galois theory · IsPRadical (f.comp i) p"
+        },
+        "binders": "{K : Type} {L : Type} {M : Type} [CommSemiring K] [CommSemiring L] [CommSemiring M] (i : K →+* L) (f : L →+* M) (p : ℕ) [IsPRadical i p] [IsPRadical f p]",
+        "assumptions": [],
+        "conclusion": "IsPRadical (f.comp i) p",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 IsPRadical.pow_mem、RingHom.comp_apply。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See IsPRadical.pow_mem and RingHom.comp_apply."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.IsRealClosed.Basic",
+    "credit": "Copyright (c) 2025 Artie Khovanov. All rights reserved. Authors: Artie Khovanov",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905380",
+        "line": 95,
+        "difficulty": 1800,
+        "title": {
+          "zh": "不等性 · ∀ {n : ℕ}, n ≠ 0 → ∃ r, x = r ^ n",
+          "en": "Disequality · ∀ {n : ℕ}, n ≠ 0 → ∃ r, x = r ^ n"
+        },
+        "binders": "{R : Type} [Field R] [IsRealClosed R] {x : R}",
+        "assumptions": ["IsSquare x"],
+        "conclusion": "∀ {n : ℕ}, n ≠ 0 → ∃ r, x = r ^ n",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 Nat.strong_induction_on、IsRealClosed.isSquare_or_isSquare_neg。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See Nat.strong_induction_on and IsRealClosed.isSquare_or_isSquare_neg."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.IsSepClosed",
+    "credit": "Copyright (c) 2023 Jz Pan. All rights reserved. Authors: Jz Pan",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905381",
+        "line": 105,
+        "difficulty": 2000,
+        "title": {
+          "zh": "存在性 · ∃ (x : k), a · x ^ n + b · x + c = (0 : k)",
+          "en": "Existence · ∃ (x : k), a · x ^ n + b · x + c = (0 : k)"
+        },
+        "binders": "{k : Type} [Field k] [IsSepClosed k] {n : ℕ} (a b c : k)",
+        "assumptions": ["(↑n : k) = (0 : k)", "(2 : ℕ) ≤ n", "b ≠ (0 : k)"],
+        "conclusion": "∃ (x : k), a * x ^ n + b * x + c = (0 : k)",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 Polynomial.degree_ne_of_natDegree_ne、Polynomial.separable_C_mul_X_pow_add_C_mul_X_add_C。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See Polynomial.degree_ne_of_natDegree_ne and Polynomial.separable_C_mul_X_pow_add_C_mul_X_add_C."
+        }
+      },
+      {
+        "id": "P905382",
+        "line": 133,
+        "difficulty": 2000,
+        "title": {
+          "zh": "存在性 · ∃ (z : k), z ^ n = x",
+          "en": "Existence · ∃ (z : k), z ^ n = x"
+        },
+        "binders": "{k : Type} [Field k] [IsSepClosed k] (x : k) (n : ℕ) [hn : NeZero (↑n : k)]",
+        "assumptions": [],
+        "conclusion": "∃ (z : k), z ^ n = x",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Nat.pos_of_ne_zero、Nat.cast_zero。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Nat.pos_of_ne_zero and Nat.cast_zero."
+        }
+      },
+      {
+        "id": "P905383",
+        "line": 202,
+        "difficulty": 1800,
+        "title": {
+          "zh": "满射 · Function.Surjective (algebraMap k K)",
+          "en": "Surjectivity · Function.Surjective (algebraMap k K)"
+        },
+        "binders": "(k : Type) [Field k] (K : Type) [Field K] [IsSepClosed k] [Algebra k K] [Algebra.IsSeparable k K]",
+        "assumptions": [],
+        "conclusion": "Function.Surjective ⇑(algebraMap k K)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 IsSepClosed.degree_eq_one_of_irreducible、add_eq_zero_iff_eq_neg。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See IsSepClosed.degree_eq_one_of_irreducible and add_eq_zero_iff_eq_neg."
+        }
+      },
+      {
+        "id": "P905384",
+        "line": 335,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · separableClosure F E = ⊥ ↔ IsSepClosed F",
+          "en": "Equivalence · separableClosure F E = ⊥ ↔ IsSepClosed F"
+        },
+        "binders": "(F : Type) (E : Type) [Field F] [Field E] [Algebra F E] [IsSepClosed E]",
+        "assumptions": [],
+        "conclusion": "separableClosure F E = ⊥ ↔ IsSepClosed F",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 IsSepClosed.of_exists_root、IsSepClosed.exists_aeval_eq_zero。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See IsSepClosed.of_exists_root and IsSepClosed.exists_aeval_eq_zero."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.JacobsonNoether",
+    "credit": "Copyright (c) 2024 F. Nuccio, H. Zheng, W. He, S. Wu, Y. Yuan, W. Jiao. All rights reserved. Authors: Filippo A. E. Nuccio, Huanyu Zheng, Sihan Wu, Wanyi He, Weichen Jiao, Yi Yuan",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905385",
+        "line": 69,
+        "difficulty": 1800,
+        "title": {
+          "zh": "存在性 · ∃ n, a ^ p ^ n ∈ Subring.center D",
+          "en": "Existence · ∃ n, a ^ p ^ n ∈ Subring.center D"
+        },
+        "binders": "{D : Type} [DivisionRing D] [Algebra.IsAlgebraic (↥(Subring.center D)) D] (p : ℕ) [hchar : ExpChar D p] (a : D)",
+        "assumptions": ["(∀ (x : D), _root_.IsSeparable (↥(Subring.center D)) x → x ∈ Subring.center D)"],
+        "conclusion": "∃ n, a ^ p ^ n ∈ Subring.center D",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 isPurelyInseparable_iff_pow_mem、Set.mem_of_subset_of_mem。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See isPurelyInseparable_iff_pow_mem and Set.mem_of_subset_of_mem."
+        }
+      },
+      {
+        "id": "P905386",
+        "line": 81,
+        "difficulty": 1800,
+        "title": {
+          "zh": "存在性 · ∃ n, 1 ≤ n ∧ a ^ p ^ n ∈ Subring.center D",
+          "en": "Existence · ∃ n, 1 ≤ n ∧ a ^ p ^ n ∈ Subring.center D"
+        },
+        "binders": "{D : Type} [DivisionRing D] [Algebra.IsAlgebraic (↥(Subring.center D)) D] (p : ℕ) [ExpChar D p] {a : D}",
+        "assumptions": [
+          "a ∉ Subring.center D",
+          "(∀ (x : D), _root_.IsSeparable (↥(Subring.center D)) x → x ∈ Subring.center D)"
+        ],
+        "conclusion": "∃ n, 1 ≤ n ∧ a ^ p ^ n ∈ Subring.center D",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 JacobsonNoether.exists_pow_mem_center_of_inseparable。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See JacobsonNoether.exists_pow_mem_center_of_inseparable."
+        }
+      },
+      {
+        "id": "P905387",
+        "line": 115,
+        "difficulty": 2000,
+        "title": {
+          "zh": "存在性 · ∃ x ∉ Subring.center D, IsSeparable ((Subring.center D)) x",
+          "en": "Existence · ∃ x ∉ Subring.center D, IsSeparable ((Subring.center D)) x"
+        },
+        "binders": "(D : Type) [DivisionRing D] [Algebra.IsAlgebraic (↥(Subring.center D)) D]",
+        "assumptions": ["Subring.center D ≠ ⊤"],
+        "conclusion": "∃ x ∉ Subring.center D, _root_.IsSeparable (↥(Subring.center D)) x",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 JacobsonNoether.exists_pow_mem_center_of_inseparable、add_pow_expChar_pow_of_commute。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See JacobsonNoether.exists_pow_mem_center_of_inseparable and add_pow_expChar_pow_of_commute."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.KrullTopology",
+    "credit": "Copyright (c) 2022 Sebastian Monnet. All rights reserved. Authors: Sebastian Monnet",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905388",
+        "line": 189,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · T2Space Gal(L/K)",
+          "en": "Field extensions and Galois theory · T2Space Gal(L/K)"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] [Algebra K L] [Algebra.IsIntegral K L]",
+        "assumptions": [],
+        "conclusion": "T2Space Gal(L/K)",
+        "hint": {
+          "zh": "从结论反推，逐项核对引理的前提。可参考 ne_of_apply_ne、AlgEquiv.apply_symm_apply。",
+          "en": "Work backward from the conclusion and check the premises of the lemma. See ne_of_apply_ne and AlgEquiv.apply_symm_apply."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.KummerExtension",
+    "credit": "Copyright (c) 2023 Andrew Yang, Patrick Lutz. All rights reserved. Authors: Andrew Yang",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905389",
+        "line": 89,
+        "difficulty": 1800,
+        "title": {
+          "zh": "求和与乘积 · ∀ {α a : R}, 0 < n → α ^ n = a → X ^ n − C a = ∏ i ∈ Finset.range n, (X − C (ζ ^ i · α))",
+          "en": "Sums and products · ∀ {α a : R}, 0 < n → α ^ n = a → X ^ n − C a = ∏ i ∈ Finset.range n, (X − C (ζ ^ i · α))"
+        },
+        "binders": "{R : Type} [CommRing R] [IsDomain R] {n : ℕ} {ζ : R}",
+        "assumptions": ["IsPrimitiveRoot ζ n"],
+        "conclusion": "∀ {α a : R}, 0 < n → α ^ n = a → X ^ n - C a = ∏ i ∈ Finset.range n, (X - C (ζ ^ i * α))",
+        "hint": {
+          "zh": "比较目标和已知结果，化简两者之间多余的运算。可参考 FaithfulSMul.algebraMap_injective、Polynomial.map_sub。",
+          "en": "Compare the goal with a known result and simplify the terms that differ. See FaithfulSMul.algebraMap_injective and Polynomial.map_sub."
+        }
+      },
+      {
+        "id": "P905390",
+        "line": 122,
+        "difficulty": 2000,
+        "title": {
+          "zh": "不可约性 · ∀ {a : K}, (∀ (p : ℕ), Nat.Prime p → … p ≠ a) → Irreducible (X ^ n − C a)",
+          "en": "Irreducibility · ∀ {a : K}, (∀ (p : ℕ), Nat.Prime p → … p ≠ a) → Irreducible (X ^ n − C a)"
+        },
+        "binders": "{K : Type} [Field K] {n : ℕ}",
+        "assumptions": ["Odd n"],
+        "conclusion": "∀ {a : K}, (∀ (p : ℕ), Nat.Prime p → p ∣ n → ∀ (b : K), b ^ p ≠ a) → Irreducible (X ^ n - C a)",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 irreducible_X_pow_sub_C_of_prime、irreducible_X_pow_mul_sub_C。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See irreducible_X_pow_sub_C_of_prime and irreducible_X_pow_mul_sub_C."
+        }
+      },
+      {
+        "id": "P905391",
+        "line": 211,
+        "difficulty": 2000,
+        "title": {
+          "zh": "不可约性 · ∀ (a : K), Irreducible (X ^ n − C a) → (X ^ n − C a).Separable",
+          "en": "Irreducibility · ∀ (a : K), Irreducible (X ^ n − C a) → (X ^ n − C a).Separable"
+        },
+        "binders": "{K : Type} [Field K] {n : ℕ}",
+        "assumptions": ["(primitiveRoots n K).Nonempty"],
+        "conclusion": "∀ (a : K), Irreducible (X ^ n - C a) → (X ^ n - C a).Separable",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 Nat.pos_iff_ne_zero、ne_zero_of_irreducible_X_pow_sub_C。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See Nat.pos_iff_ne_zero and ne_zero_of_irreducible_X_pow_sub_C."
+        }
+      },
+      {
+        "id": "P905392",
+        "line": 318,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · ((autAdjoinRootXPowSubCEquiv hζ … = σ (AdjoinRoot.root (X ^ n − C a))",
+          "en": "Field extensions and Galois theory · ((autAdjoinRootXPowSubCEquiv hζ … = σ (AdjoinRoot.root (X ^ n − C a))"
+        },
+        "binders": "{K : Type} [Field K] {n : ℕ} (hζ : (primitiveRoots n K).Nonempty) {a : K} (H : Irreducible (X ^ n - C a)) [NeZero n] (σ : AdjoinRoot (X ^ n - C a) ≃ₐ[K] AdjoinRoot (X ^ n - C a))",
+        "assumptions": [],
+        "conclusion": "↑((autAdjoinRootXPowSubCEquiv hζ H).symm σ) • AdjoinRoot.root (X ^ n - C a) = σ (AdjoinRoot.root (X ^ n - C a))",
+        "hint": {
+          "zh": "先整理目标中的定义和假设，再应用相关引理。可参考 rootsOfUnityEquivOfPrimitiveRoots_symm_apply、root_X_pow_sub_C_eq_zero_iff。",
+          "en": "Unpack the definitions in the goal and match the hypotheses to the relevant lemmas. See rootsOfUnityEquivOfPrimitiveRoots_symm_apply and root_X_pow_sub_C_eq_zero_iff."
+        }
+      },
+      {
+        "id": "P905393",
+        "line": 437,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · ∀ [NeZero n] (σ : Gal(L/K)), (autEquivRootsOfUnity hζ H L) σ • α = σ α",
+          "en": "Field extensions and Galois theory · ∀ [NeZero n] (σ : Gal(L/K)), (autEquivRootsOfUnity hζ H L) σ • α = σ α"
+        },
+        "binders": "{K : Type} [Field K] {n : ℕ} (hζ : (primitiveRoots n K).Nonempty) {a : K} (H : Irreducible (X ^ n - C a)) (L : Type) [Field L] [Algebra K L] [IsSplittingField K L (X ^ n - C a)] {α : L}",
+        "assumptions": ["α ^ n = (algebraMap K L) a"],
+        "conclusion": "∀ [NeZero n] (σ : Gal(L/K)), (autEquivRootsOfUnity hζ H L) σ • α = σ α",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 mem_primitiveRoots、autEquivRootsOfUnity_apply_rootOfSplit。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See mem_primitiveRoots and autEquivRootsOfUnity_apply_rootOfSplit."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.KummerPolynomial",
+    "credit": "Copyright (c) 2023 Andrew Yang, Patrick Lutz. All rights reserved. Authors: Andrew Yang",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905394",
+        "line": 42,
+        "difficulty": 1800,
+        "title": {
+          "zh": "不等性 · AdjoinRoot.root (X ^ n − C a) ≠ 0",
+          "en": "Disequality · AdjoinRoot.root (X ^ n − C a) ≠ 0"
+        },
+        "binders": "{K : Type} [Field K] {n : ℕ} {a : K}",
+        "assumptions": ["0 < n", "a ≠ 0"],
+        "conclusion": "AdjoinRoot.root (X ^ n - C a) ≠ 0",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 Nat.succ_le_iff、root_X_pow_sub_C_ne_zero。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See Nat.succ_le_iff and root_X_pow_sub_C_ne_zero."
+        }
+      },
+      {
+        "id": "P905395",
+        "line": 69,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · (AdjoinRoot.root (X ^ n − C a) = 0 ↔ a = 0)",
+          "en": "Equivalence · (AdjoinRoot.root (X ^ n − C a) = 0 ↔ a = 0)"
+        },
+        "binders": "{K : Type} [Field K] {n : ℕ} {a : K}",
+        "assumptions": ["Irreducible (X ^ n - C a)"],
+        "conclusion": "(AdjoinRoot.root (X ^ n - C a) = 0 ↔ a = 0)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 ne_zero_of_irreducible_X_pow_sub_C、ne_zero_of_irreducible_X_pow_sub_C'。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See ne_zero_of_irreducible_X_pow_sub_C and ne_zero_of_irreducible_X_pow_sub_C'."
+        }
+      },
+      {
+        "id": "P905396",
+        "line": 81,
+        "difficulty": 2000,
+        "title": {
+          "zh": "整除关系 · ∀ {m : ℕ}, m ∣ n → m ≠ 1 → ∀ (b : K), b ^ m ≠ a",
+          "en": "Divisibility · ∀ {m : ℕ}, m ∣ n → m ≠ 1 → ∀ (b : K), b ^ m ≠ a"
+        },
+        "binders": "{K : Type} [Field K] {n : ℕ} {a : K}",
+        "assumptions": ["Irreducible (X ^ n - C a)"],
+        "conclusion": "∀ {m : ℕ}, m ∣ n → m ≠ 1 → ∀ (b : K), b ^ m ≠ a",
+        "hint": {
+          "zh": "比较目标和已知结果，化简两者之间多余的运算。可参考 sub_dvd_pow_sub_pow、Nat.pos_iff_ne_zero。",
+          "en": "Compare the goal with a known result and simplify the terms that differ. See sub_dvd_pow_sub_pow and Nat.pos_iff_ne_zero."
+        }
+      },
+      {
+        "id": "P905397",
+        "line": 102,
+        "difficulty": 2000,
+        "title": {
+          "zh": "不可约性 · ∀ {a : K}, (∀ (b : K), b ^ p ≠ a) → Irreducible (X ^ p − C a)",
+          "en": "Irreducibility · ∀ {a : K}, (∀ (b : K), b ^ p ≠ a) → Irreducible (X ^ p − C a)"
+        },
+        "binders": "{K : Type} [Field K] {p : ℕ}",
+        "assumptions": ["Nat.Prime p"],
+        "conclusion": "∀ {a : K}, (∀ (b : K), b ^ p ≠ a) → Irreducible (X ^ p - C a)",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Polynomial.isUnit_iff_degree_eq_zero、WfDvdMonoid.exists_irreducible_factor。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Polynomial.isUnit_iff_degree_eq_zero and WfDvdMonoid.exists_irreducible_factor."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Laurent",
+    "credit": "Copyright (c) 2022 Yakov Pechersky. All rights reserved. Authors: Yakov Pechersky",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905398",
+        "line": 42,
+        "difficulty": 1800,
+        "title": {
+          "zh": "归属条件 · ∀ p ∈ nonZeroDivisors R[X], (taylor r) p ∈ nonZeroDivisors R[X]",
+          "en": "Membership · ∀ p ∈ nonZeroDivisors R[X], (taylor r) p ∈ nonZeroDivisors R[X]"
+        },
+        "binders": "{R : Type} [CommRing R] (r : R)",
+        "assumptions": [],
+        "conclusion": "∀ p ∈ nonZeroDivisors R[X], (taylor r) p ∈ nonZeroDivisors R[X]",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 mem_nonZeroDivisors_iff_right、mul_right_mem_nonZeroDivisors_eq_zero_iff。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See mem_nonZeroDivisors_iff_right and mul_right_mem_nonZeroDivisors_eq_zero_iff."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.LinearDisjoint",
+    "credit": "Copyright (c) 2024 Jz Pan. All rights reserved. Authors: Jz Pan",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905399",
+        "line": 454,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · A.LinearDisjoint B",
+          "en": "Field extensions and Galois theory · A.LinearDisjoint B"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] {A B : IntermediateField F E} [IsGalois F ↥A] [FiniteDimensional F ↥A] [FiniteDimensional F ↥B]",
+        "assumptions": ["A ⊓ B = ⊥"],
+        "conclusion": "A.LinearDisjoint ↥B",
+        "hint": {
+          "zh": "先写出能直接推出结论的中间命题，再集中证明它。可参考 le_sup_left、le_sup_right。",
+          "en": "Identify a sufficient intermediate statement and prove it first. See le_sup_left and le_sup_right."
+        }
+      },
+      {
+        "id": "P905400",
+        "line": 476,
+        "difficulty": 2000,
+        "title": {
+          "zh": "分类讨论 · Algebra.IsAlgebraic F A ∨ … L (A : Set E)) = Module.rank F A",
+          "en": "Alternatives · Algebra.IsAlgebraic F A ∨ … L (A : Set E)) = Module.rank F A"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] {A : IntermediateField F E} {L : Type} [Field L] [Algebra F L] [Algebra L E] [IsScalarTower F L E]",
+        "assumptions": ["IntermediateField.LinearDisjoint A L"],
+        "conclusion": "Algebra.IsAlgebraic F ↥A ∨ Algebra.IsAlgebraic F L → Module.rank L ↥(IntermediateField.adjoin L (↑A : Set E)) = Module.rank F ↥A",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Subalgebra.LinearDisjoint.adjoin_rank_eq_rank_left、IntermediateField.adjoin_intermediateField_toSubalgebra_of_isAlgebraic。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Subalgebra.LinearDisjoint.adjoin_rank_eq_rank_left and IntermediateField.adjoin_intermediateField_toSubalgebra_of_isAlgebraic."
+        }
+      },
+      {
+        "id": "P905401",
+        "line": 632,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · A.LinearDisjoint L",
+          "en": "Field extensions and Galois theory · A.LinearDisjoint L"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] {A : IntermediateField F E} {L : Type} [Field L] [Algebra F L] [Algebra L E] [IsScalarTower F L E]",
+        "assumptions": ["IsField (TensorProduct F (↥A) L)"],
+        "conclusion": "A.LinearDisjoint L",
+        "hint": {
+          "zh": "从结论反推，逐项核对引理的前提。可参考 SMulCommClass.of_commMonoid、RingHom.injective。",
+          "en": "Work backward from the conclusion and check the premises of the lemma. See SMulCommClass.of_commMonoid and RingHom.injective."
+        }
+      },
+      {
+        "id": "P905402",
+        "line": 671,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsField (TensorProduct F A B)",
+          "en": "Field extensions and Galois theory · IsField (TensorProduct F A B)"
+        },
+        "binders": "(F : Type) [Field F] (A : Type) [Field A] (B : Type) [Field B] [Algebra F A] [Algebra F B]",
+        "assumptions": [
+          "(∀ (K : Type) [Field K] [Algebra F K] (fa : A →ₐ[F] K) (fb : B →ₐ[F] K), fa.fieldRange.LinearDisjoint ↥fb.fieldRange)"
+        ],
+        "conclusion": "IsField (TensorProduct F A B)",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 Ideal.exists_maximal、Ring.ne_bot_of_isMaximal_of_not_isField。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See Ideal.exists_maximal and Ring.ne_bot_of_isMaximal_of_not_isField."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Minpoly.Basic",
+    "credit": "Copyright (c) 2019 Chris Hughes. All rights reserved. Authors: Chris Hughes, Johan Commelin",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905403",
+        "line": 145,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · p = minpoly A x",
+          "en": "Field extensions and Galois theory · p = minpoly A x"
+        },
+        "binders": "(A : Type) {B : Type} [CommRing A] [Ring B] [Algebra A B] (x : B) {p : A[X]}",
+        "assumptions": ["p.Monic", "(aeval x) p = 0", "(∀ (q : A[X]), q.degree < p.degree → q = 0 ∨ (aeval x) q ≠ 0)"],
+        "conclusion": "p = minpoly A x",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 Polynomial.aeval_modByMonic_eq_self_of_root、Nat.le_of_add_le_add_left。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See Polynomial.aeval_modByMonic_eq_self_of_root and Nat.le_of_add_le_add_left."
+        }
+      },
+      {
+        "id": "P905404",
+        "line": 185,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · minpoly A x = 1",
+          "en": "Field extensions and Galois theory · minpoly A x = 1"
+        },
+        "binders": "(A : Type) {B : Type} [CommRing A] [Ring B] [Algebra A B] (x : B) [Subsingleton B]",
+        "assumptions": [],
+        "conclusion": "minpoly A x = 1",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 le_or_gt、Polynomial.Monic.degree_le_zero_iff_eq_one。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See le_or_gt and Polynomial.Monic.degree_le_zero_iff_eq_one."
+        }
+      },
+      {
+        "id": "P905405",
+        "line": 197,
+        "difficulty": 1800,
+        "title": {
+          "zh": "估计 · 0 < (minpoly A x).natDegree",
+          "en": "Bounds · 0 < (minpoly A x).natDegree"
+        },
+        "binders": "{A : Type} {B : Type} [CommRing A] [Ring B] [Algebra A B] {x : B} [Nontrivial B]",
+        "assumptions": ["IsIntegral A x"],
+        "conclusion": "0 < (minpoly A x).natDegree",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 pos_iff_ne_zero、map_one。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See pos_iff_ne_zero and map_one."
+        }
+      },
+      {
+        "id": "P905406",
+        "line": 218,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · (minpoly A x).degree = 1 ↔ x ∈ (algebraMap A B).range",
+          "en": "Equivalence · (minpoly A x).degree = 1 ↔ x ∈ (algebraMap A B).range"
+        },
+        "binders": "{A : Type} {B : Type} [CommRing A] [Ring B] [Algebra A B] {x : B} [Nontrivial B]",
+        "assumptions": [],
+        "conclusion": "(minpoly A x).degree = 1 ↔ x ∈ (algebraMap A B).range",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 minpoly.mem_range_of_degree_eq_one、Nat.WithBot.add_one_le_of_lt。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See minpoly.mem_range_of_degree_eq_one and Nat.WithBot.add_one_le_of_lt."
+        }
+      },
+      {
+        "id": "P905407",
+        "line": 244,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · minpoly A ((algebraMap A B) a) = X − C a",
+          "en": "Field extensions and Galois theory · minpoly A ((algebraMap A B) a) = X − C a"
+        },
+        "binders": "{A : Type} {B : Type} [CommRing A] [Ring B] [Algebra A B] (a : A)",
+        "assumptions": ["Function.Injective ⇑(algebraMap A B)"],
+        "conclusion": "minpoly A ((algebraMap A B) a) = X - C a",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Polynomial.natDegree_lt_natDegree_iff、map_ne_zero_iff。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Polynomial.natDegree_lt_natDegree_iff and map_ne_zero_iff."
+        }
+      },
+      {
+        "id": "P905408",
+        "line": 256,
+        "difficulty": 1800,
+        "title": {
+          "zh": "不等性 · (aeval x) a ≠ 0",
+          "en": "Disequality · (aeval x) a ≠ 0"
+        },
+        "binders": "{A : Type} {B : Type} [CommRing A] [Ring B] [Algebra A B] {x : B} {a : A[X]}",
+        "assumptions": ["IsIntegral A x", "a.Monic", "DvdNotUnit a (minpoly A x)"],
+        "conclusion": "(aeval x) a ≠ 0",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Polynomial.Monic.of_mul_monic_left、lt_add_of_pos_right。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Polynomial.Monic.of_mul_monic_left and lt_add_of_pos_right."
+        }
+      },
+      {
+        "id": "P905409",
+        "line": 274,
+        "difficulty": 1800,
+        "title": {
+          "zh": "不可约性 · Irreducible (minpoly A x)",
+          "en": "Irreducibility · Irreducible (minpoly A x)"
+        },
+        "binders": "{A : Type} {B : Type} [CommRing A] [Ring B] [Algebra A B] {x : B} [IsDomain A] [IsDomain B]",
+        "assumptions": ["IsIntegral A x"],
+        "conclusion": "Irreducible (minpoly A x)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Polynomial.irreducible_of_monic、minpoly.aeval_ne_zero_of_dvdNotUnit_minpoly。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Polynomial.irreducible_of_monic and minpoly.aeval_ne_zero_of_dvdNotUnit_minpoly."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Minpoly.ConjRootClass",
+    "credit": "Copyright (c) 2022 Yuyang Zhao. All rights reserved. Authors: Yuyang Zhao",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905410",
+        "line": 199,
+        "difficulty": 1800,
+        "title": {
+          "zh": "求和与乘积 · Polynomial.map (algebraMap K L) c.minpoly = ∏ x ∈ c.carrier.toFinset, (X − C x)",
+          "en": "Sums and products · Polynomial.map (algebraMap K L) c.minpoly = ∏ x ∈ c.carrier.toFinset, (X − C x)"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] [Algebra K L] [Algebra.IsSeparable K L] [Normal K L] (c : ConjRootClass K L) [Fintype ↑c.carrier]",
+        "assumptions": [],
+        "conclusion": "Polynomial.map (algebraMap K L) c.minpoly = ∏ x ∈ c.carrier.toFinset, (X - C x)",
+        "hint": {
+          "zh": "留意绑定变量下的等式，逐次改写到相同的表达形式。可参考 Multiset.dedup_eq_self、Polynomial.prod_multiset_X_sub_C_of_monic_of_roots_card_eq。",
+          "en": "Rewrite under binders to bring the expressions to the same form. See Multiset.dedup_eq_self and Polynomial.prod_multiset_X_sub_C_of_monic_of_roots_card_eq."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Minpoly.Field",
+    "credit": "Copyright (c) 2019 Johan Commelin. All rights reserved. Authors: Riccardo Brasca, Johan Commelin",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905411",
+        "line": 52,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · (∀ (q : A[X]), q.Monic → (aeval x) q = 0 → p.degree ≤ q.degree) ⇒ p = minpoly A x",
+          "en": "Field extensions and Galois theory · (∀ (q : A[X]), q.Monic → (aeval x) q = 0 → p.degree ≤ q.degree) ⇒ p = minpoly A x"
+        },
+        "binders": "(A : Type) {B : Type} [Field A] [Ring B] [Algebra A B] (x : B) {p : A[X]}",
+        "assumptions": [
+          "p.Monic",
+          "(aeval x) p = 0",
+          "(∀ (q : A[X]), q.Monic → (aeval x) q = 0 → p.degree ≤ q.degree)"
+        ],
+        "conclusion": "p = minpoly A x",
+        "hint": {
+          "zh": "从结论反推，逐项核对引理的前提。可参考 minpoly.degree_le_of_ne_zero、minpoly.ne_zero。",
+          "en": "Work backward from the conclusion and check the premises of the lemma. See minpoly.degree_le_of_ne_zero and minpoly.ne_zero."
+        }
+      },
+      {
+        "id": "P905412",
+        "line": 112,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Polynomial.map (algebraMap F E) (minpoly F a) = minpoly E a",
+          "en": "Field extensions and Galois theory · Polynomial.map (algebraMap F E) (minpoly F a) = minpoly E a"
+        },
+        "binders": "{F : Type} {E : Type} {A : Type} [Field F] [Field E] [CommRing A] [Algebra F E] [Algebra E A] [Algebra F A] [IsScalarTower F E A] {a : A}",
+        "assumptions": ["IsIntegral F a", "minpoly E a ∈ lifts (algebraMap F E)"],
+        "conclusion": "Polynomial.map (algebraMap F E) (minpoly F a) = minpoly E a",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Polynomial.lifts_and_natDegree_eq_and_monic、IsScalarTower.algebraMap_eq。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Polynomial.lifts_and_natDegree_eq_and_monic and IsScalarTower.algebraMap_eq."
+        }
+      },
+      {
+        "id": "P905413",
+        "line": 153,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · p · C p.leadingCoeff⁻¹ = minpoly A x",
+          "en": "Field extensions and Galois theory · p · C p.leadingCoeff⁻¹ = minpoly A x"
+        },
+        "binders": "{A : Type} {B : Type} [Field A] [Ring B] [Algebra A B] {x : B} [Nontrivial B] {p : A[X]}",
+        "assumptions": ["Irreducible p", "(aeval x) p = 0"],
+        "conclusion": "p * C p.leadingCoeff⁻¹ = minpoly A x",
+        "hint": {
+          "zh": "从结论反推，逐项核对引理的前提。可参考 Polynomial.leadingCoeff_ne_zero、inv_mul_cancel₀。",
+          "en": "Work backward from the conclusion and check the premises of the lemma. See Polynomial.leadingCoeff_ne_zero and inv_mul_cancel₀."
+        }
+      },
+      {
+        "id": "P905414",
+        "line": 175,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · minpoly A (x + (algebraMap A B) a) = (minpoly A x).comp (X − C a)",
+          "en": "Field extensions and Galois theory · minpoly A (x + (algebraMap A B) a) = (minpoly A x).comp (X − C a)"
+        },
+        "binders": "{A : Type} [Field A] {B : Type} [CommRing B] [Algebra A B] (x : B) (a : A)",
+        "assumptions": [],
+        "conclusion": "minpoly A (x + (algebraMap A B) a) = (minpoly A x).comp (X - C a)",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 minpoly.unique、add_sub_cancel_right。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See minpoly.unique and add_sub_cancel_right."
+        }
+      },
+      {
+        "id": "P905415",
+        "line": 289,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Prime (minpoly A x)",
+          "en": "Field extensions and Galois theory · Prime (minpoly A x)"
+        },
+        "binders": "{A : Type} {B : Type} [Field A] [Ring B] [IsDomain B] [Algebra A B] {x : B}",
+        "assumptions": ["IsIntegral A x"],
+        "conclusion": "Prime (minpoly A x)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 minpoly.ne_zero、minpoly.not_isUnit。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See minpoly.ne_zero and minpoly.not_isUnit."
+        }
+      },
+      {
+        "id": "P905416",
+        "line": 331,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · minpoly K σ.toLinearMap = X ^ orderOf σ − C 1",
+          "en": "Field extensions and Galois theory · minpoly K σ.toLinearMap = X ^ orderOf σ − C 1"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [CommRing L] [IsDomain L] [Algebra K L] (σ : L ≃ₐ[K] L)",
+        "assumptions": ["IsOfFinOrder σ"],
+        "conclusion": "minpoly K σ.toLinearMap = X ^ orderOf σ - C 1",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Fin.sum_univ_eq_sum_range、linearIndependent_algHom_toLinearMap'。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Fin.sum_univ_eq_sum_range and linearIndependent_algHom_toLinearMap'."
+        }
+      },
+      {
+        "id": "P905417",
+        "line": 347,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsOfFinOrder σ ⇒ minpoly K σ.toLinearMap = X ^ orderOf σ − C 1",
+          "en": "Field extensions and Galois theory · IsOfFinOrder σ ⇒ minpoly K σ.toLinearMap = X ^ orderOf σ − C 1"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [CommRing L] [IsDomain L] [Algebra K L] (σ : L →ₐ[K] L)",
+        "assumptions": ["IsOfFinOrder σ"],
+        "conclusion": "minpoly K σ.toLinearMap = X ^ orderOf σ - C 1",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 orderOf_injective、minpoly_algEquiv_toLinearMap。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See orderOf_injective and minpoly_algEquiv_toLinearMap."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Minpoly.IsIntegrallyClosed",
+    "credit": "Copyright (c) 2019 Riccardo Brasca. All rights reserved. Authors: Riccardo Brasca, Paul Lezeau, Junyan Xu",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905418",
+        "line": 69,
+        "difficulty": 2000,
+        "title": {
+          "zh": "整除关系 · ∀ {p : R[X]}, (aeval s) p = 0 → minpoly R s ∣ p",
+          "en": "Divisibility · ∀ {p : R[X]}, (aeval s) p = 0 → minpoly R s ∣ p"
+        },
+        "binders": "{R : Type} {S : Type} [CommRing R] [CommRing S] [IsDomain R] [Algebra R S] [IsIntegrallyClosed R] [IsDomain S] [Module.IsTorsionFree R S] {s : S}",
+        "assumptions": ["IsIntegral R s"],
+        "conclusion": "∀ {p : R[X]}, (aeval s) p = 0 → minpoly R s ∣ p",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 dvd_mul_of_dvd_left、minpoly.isIntegrallyClosed_eq_field_fractions。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See dvd_mul_of_dvd_left and minpoly.isIntegrallyClosed_eq_field_fractions."
+        }
+      },
+      {
+        "id": "P905419",
+        "line": 113,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · (IsIntegral R x ↔ IsUnit p.leadingCoeff)",
+          "en": "Equivalence · (IsIntegral R x ↔ IsUnit p.leadingCoeff)"
+        },
+        "binders": "{R : Type} {S : Type} [CommRing R] [CommRing S] [IsDomain R] [Algebra R S] [IsIntegrallyClosed R] [IsDomain S] [Module.IsTorsionFree R S] {x : S} {p : R[X]}",
+        "assumptions": ["Irreducible p", "(aeval x) p = 0"],
+        "conclusion": "(IsIntegral R x ↔ IsUnit p.leadingCoeff)",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 minpoly.isIntegrallyClosed_dvd、isIntegral_leadingCoeff_smul。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See minpoly.isIntegrallyClosed_dvd and isIntegral_leadingCoeff_smul."
+        }
+      },
+      {
+        "id": "P905420",
+        "line": 143,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · (IsIntegral R s ↔ C p.leadingCoeff ∣ p)",
+          "en": "Equivalence · (IsIntegral R s ↔ C p.leadingCoeff ∣ p)"
+        },
+        "binders": "{R : Type} {S : Type} [CommRing R] [CommRing S] [IsDomain R] [Algebra R S] [IsIntegrallyClosed R] [IsDomain S] [Module.IsTorsionFree R S] {s : S} {p : R[X]}",
+        "assumptions": ["(aeval s) p = 0", "p ≠ 0", "(∀ (q : R[X]), q.Monic → (aeval s) q = 0 → p.degree ≤ q.degree)"],
+        "conclusion": "(IsIntegral R s ↔ C p.leadingCoeff ∣ p)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 minpoly.ne_zero_iff、minpoly.ne_zero。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See minpoly.ne_zero_iff and minpoly.ne_zero."
+        }
+      },
+      {
+        "id": "P905421",
+        "line": 166,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Prime (minpoly R x)",
+          "en": "Field extensions and Galois theory · Prime (minpoly R x)"
+        },
+        "binders": "{R : Type} {S : Type} [CommRing R] [CommRing S] [IsDomain R] [Algebra R S] [IsIntegrallyClosed R] [IsDomain S] [Module.IsTorsionFree R S] {x : S}",
+        "assumptions": ["IsIntegral R x"],
+        "conclusion": "Prime (minpoly R x)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 minpoly.degree_pos、minpoly.isIntegrallyClosed_dvd_iff。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See minpoly.degree_pos and minpoly.isIntegrallyClosed_dvd_iff."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Minpoly.MinpolyDiv",
+    "credit": "Copyright (c) 2023 Andrew Yang. All rights reserved. Authors: Andrew Yang",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905422",
+        "line": 140,
+        "difficulty": 2000,
+        "title": {
+          "zh": "估计 · ∀ {i : ℕ}, i ≤ (minpolyDiv R … ((fun x_1 ↦ x ^ x_1) '' Set.Iio i)",
+          "en": "Bounds · ∀ {i : ℕ}, i ≤ (minpolyDiv R … ((fun x_1 ↦ x ^ x_1) '' Set.Iio i)"
+        },
+        "binders": "{R : Type} {S : Type} [CommRing R] [CommRing S] [Algebra R S] {x : S}",
+        "assumptions": ["IsIntegral R x"],
+        "conclusion": "∀ {i : ℕ}, i ≤ (minpolyDiv R x).natDegree → (minpolyDiv R x).coeff ((minpolyDiv R x).natDegree - i) - x ^ i ∈ Submodule.span R ((fun x_1 ↦ x ^ x_1) '' Set.Iio i)",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 Algebra.algebraMap_eq_smul_one、Submodule.mem_span_singleton_self。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See Algebra.algebraMap_eq_smul_one and Submodule.mem_span_singleton_self."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Normal.Basic",
+    "credit": "Copyright (c) 2020 Kenny Lau. All rights reserved. Authors: Kenny Lau, Thomas Browning, Patrick Lutz",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905423",
+        "line": 37,
+        "difficulty": 2000,
+        "title": {
+          "zh": "存在性 · ∃ p, IsSplittingField F K p",
+          "en": "Existence · ∃ p, IsSplittingField F K p"
+        },
+        "binders": "(F : Type) (K : Type) [Field F] [Field K] [Algebra F K] [h : Normal F K] [FiniteDimensional F K]",
+        "assumptions": [],
+        "conclusion": "∃ p, IsSplittingField F K p",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Set.range_subset_iff、Finset.prod_ne_zero_iff。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Set.range_subset_iff and Finset.prod_ne_zero_iff."
+        }
+      },
+      {
+        "id": "P905424",
+        "line": 64,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Normal F E",
+          "en": "Field extensions and Galois theory · Normal F E"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] [Algebra F E] (p : F[X]) [hFEp : IsSplittingField F E p]",
+        "assumptions": [],
+        "conclusion": "Normal F E",
+        "hint": {
+          "zh": "拆开复合条件，为每个分支保留相应的假设。可参考 Normal.of_algEquiv、Algebra.bijective_algebraMap_iff。",
+          "en": "Destructure the hypotheses and retain the relevant facts in each case. See Normal.of_algEquiv and Algebra.bijective_algebraMap_iff."
+        }
+      },
+      {
+        "id": "P905425",
+        "line": 122,
+        "difficulty": 2000,
+        "title": {
+          "zh": "归属条件 · ∀ {x : K}, x ∈ … F L) (minpoly F x)).Splits",
+          "en": "Membership · ∀ {x : K}, x ∈ … F L) (minpoly F x)).Splits"
+        },
+        "binders": "(F : Type) (K : Type) [Field F] [Field K] [Algebra F K] {L : Type} [Field L] [Algebra F L] {S : Set K}",
+        "assumptions": ["(∀ x ∈ S, IsIntegral F x ∧ (Polynomial.map (algebraMap F L) (minpoly F x)).Splits)"],
+        "conclusion": "∀ {x : K}, x ∈ IntermediateField.adjoin F S → (Polynomial.map (algebraMap F L) (minpoly F x)).Splits",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 IntermediateField.adjoin_rootSet_isSplittingField、IntermediateField.nonempty_algHom_adjoin_of_splits。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See IntermediateField.adjoin_rootSet_isSplittingField and IntermediateField.nonempty_algHom_adjoin_of_splits."
+        }
+      },
+      {
+        "id": "P905426",
+        "line": 247,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Group.IsSolvable Gal(E/F)",
+          "en": "Field extensions and Galois theory · Group.IsSolvable Gal(E/F)"
+        },
+        "binders": "(F : Type) [Field F] (K₁ : Type) [Field K₁] [Algebra F K₁] (E : Type) [Field E] [Algebra F E] [Algebra K₁ E] [IsScalarTower F K₁ E] [Normal F K₁] [h1 : Group.IsSolvable Gal(K₁/F)] [h2 : Group.IsSolvable Gal(E/K₁)]",
+        "assumptions": [],
+        "conclusion": "Group.IsSolvable Gal(E/F)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 AlgEquiv.apply_symm_apply、Group.isSolvable_of_ker_le_range。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See AlgEquiv.apply_symm_apply and Group.isSolvable_of_ker_le_range."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Normal.Defs",
+    "credit": "Copyright (c) 2020 Kenny Lau. All rights reserved. Authors: Kenny Lau, Thomas Browning, Patrick Lutz",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905427",
+        "line": 94,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Normal M N",
+          "en": "Field extensions and Galois theory · Normal M N"
+        },
+        "binders": "{F : Type} [Field F] {E : Type} [Field E] [Algebra F E] {M : Type} {N : Type} [Field N] [Field M] [Algebra M N] [h : Normal F E] {f : F ≃+* M} {g : E ≃+* N}",
+        "assumptions": ["RingHom.comp (algebraMap M N) (↑f : F →+* M) = RingHom.comp (↑g : E →+* N) (algebraMap F E)"],
+        "conclusion": "Normal M N",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 normal_iff、minpoly.map_eq_of_equiv_equiv。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See normal_iff and minpoly.map_eq_of_equiv_equiv."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Perfect",
+    "credit": "Copyright (c) 2023 Oliver Nash. All rights reserved. Authors: Oliver Nash",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905428",
+        "line": 251,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · f (((frobeniusEquiv R p).symm)^[n] x) = ((frobeniusEquiv S p).symm)^[n] (f x)",
+          "en": "Field extensions and Galois theory · f (((frobeniusEquiv R p).symm)^[n] x) = ((frobeniusEquiv S p).symm)^[n] (f x)"
+        },
+        "binders": "{R : Type} {S : Type} [CommSemiring R] [CommSemiring S] (p : ℕ) [ExpChar R p] [PerfectRing R p] [ExpChar S p] [PerfectRing S p] (f : R →* S) (n : ℕ) (x : R)",
+        "assumptions": [],
+        "conclusion": "f ((⇑(frobeniusEquiv R p).symm)^[n] x) = (⇑(frobeniusEquiv S p).symm)^[n] (f x)",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Function.Commute.comp_iterate、Function.Injective.iterate。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Function.Commute.comp_iterate and Function.Injective.iterate."
+        }
+      },
+      {
+        "id": "P905429",
+        "line": 299,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · PerfectField K",
+          "en": "Field extensions and Galois theory · PerfectField K"
+        },
+        "binders": "(K : Type) (p : ℕ) [Field K] [ExpChar K p] [PerfectRing K p]",
+        "assumptions": [],
+        "conclusion": "PerfectField K",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 Irreducible.separable、Polynomial.separable_or。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See Irreducible.separable and Polynomial.separable_or."
+        }
+      },
+      {
+        "id": "P905430",
+        "line": 333,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · g.Separable ↔ Squarefree g",
+          "en": "Equivalence · g.Separable ↔ Squarefree g"
+        },
+        "binders": "{K : Type} [Field K] [PerfectField K] {g : K[X]}",
+        "assumptions": [],
+        "conclusion": "g.Separable ↔ Squarefree g",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 isCoprime_of_irreducible_dvd、PerfectField.separable_of_irreducible。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See isCoprime_of_irreducible_dvd and PerfectField.separable_of_irreducible."
+        }
+      },
+      {
+        "id": "P905431",
+        "line": 366,
+        "difficulty": 2000,
+        "title": {
+          "zh": "估计 · Multiset.map ((iterateFrobenius R p n)) ((expand R (p ^ n)) f).roots ≤ p ^ n • f.roots",
+          "en": "Bounds · Multiset.map ((iterateFrobenius R p n)) ((expand R (p ^ n)) f).roots ≤ p ^ n • f.roots"
+        },
+        "binders": "{R : Type} [CommRing R] [IsDomain R] (p n : ℕ) [ExpChar R p] (f : R[X])",
+        "assumptions": [],
+        "conclusion": "Multiset.map (⇑(iterateFrobenius R p n)) ((expand R (p ^ n)) f).roots ≤ p ^ n • f.roots",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Multiset.count_eq_card_filter_eq、iterateFrobenius_inj。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Multiset.count_eq_card_filter_eq and iterateFrobenius_inj."
+        }
+      },
+      {
+        "id": "P905432",
+        "line": 400,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · ((expand R (p ^ n)) f).roots = p ^ n … R p n).symm) f.roots",
+          "en": "Field extensions and Galois theory · ((expand R (p ^ n)) f).roots = p ^ n … R p n).symm) f.roots"
+        },
+        "binders": "{R : Type} [CommRing R] [IsDomain R] {p n : ℕ} [ExpChar R p] {f : R[X]} [PerfectRing R p]",
+        "assumptions": [],
+        "conclusion": "((expand R (p ^ n)) f).roots = p ^ n • Multiset.map (⇑(iterateFrobeniusEquiv R p n).symm) f.roots",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Polynomial.rootMultiplicity_expand_pow、Multiset.count_eq_card_filter_eq。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Polynomial.rootMultiplicity_expand_pow and Multiset.count_eq_card_filter_eq."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.PerfectClosure",
+    "credit": "Copyright (c) 2018 Kenny Lau. All rights reserved. Authors: Kenny Lau, Yury Kudryashov",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905433",
+        "line": 254,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · PerfectClosure.mk K p (n, x) = PerfectClosure.mk K p (m + n, y)",
+          "en": "Field extensions and Galois theory · PerfectClosure.mk K p (n, x) = PerfectClosure.mk K p (m + n, y)"
+        },
+        "binders": "(K : Type) [CommRing K] (p : ℕ) [Fact (Nat.Prime p)] [CharP K p] (m n : ℕ) (x y : K)",
+        "assumptions": ["(⇑(frobenius K p))^[m] x = y"],
+        "conclusion": "PerfectClosure.mk K p (n, x) = PerfectClosure.mk K p (m + n, y)",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 Nat.succ_add、Function.iterate_succ'。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See Nat.succ_add and Function.iterate_succ'."
+        }
+      },
+      {
+        "id": "P905434",
+        "line": 355,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · x = PerfectClosure.mk K p (n, x)",
+          "en": "Field extensions and Galois theory · x = PerfectClosure.mk K p (n, x)"
+        },
+        "binders": "(K : Type) [CommRing K] (p : ℕ) [Fact (Nat.Prime p)] [CharP K p] (n x : ℕ)",
+        "assumptions": [],
+        "conclusion": "↑x = PerfectClosure.mk K p (n, ↑x)",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 Nat.cast_succ、map_natCast。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See Nat.cast_succ and map_natCast."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.PolynomialGaloisGroup",
+    "credit": "Copyright (c) 2020 Thomas Browning, Patrick Lutz. All rights reserved. Authors: Thomas Browning, Patrick Lutz",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905435",
+        "line": 132,
+        "difficulty": 2000,
+        "title": {
+          "zh": "双射 · Function.Bijective (Gal.mapRoots p E)",
+          "en": "Bijection · Function.Bijective (Gal.mapRoots p E)"
+        },
+        "binders": "{F : Type} [Field F] (p : F[X]) (E : Type) [Field E] [Algebra F E] [h : Fact (Polynomial.map (algebraMap F E) p).Splits]",
+        "assumptions": [],
+        "conclusion": "Function.Bijective (Gal.mapRoots p E)",
+        "hint": {
+          "zh": "查看结论的构造子，逐个处理产生的子目标。可参考 RingHom.injective、AlgHom.comp_algebraMap。",
+          "en": "Use the constructor for the conclusion and prove its components separately. See RingHom.injective and AlgHom.comp_algebraMap."
+        }
+      },
+      {
+        "id": "P905436",
+        "line": 182,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · MulAction.IsPretransitive p.Gal (p.rootSet E)",
+          "en": "Field extensions and Galois theory · MulAction.IsPretransitive p.Gal (p.rootSet E)"
+        },
+        "binders": "{F : Type} [Field F] (p : F[X]) (E : Type) [Field E] [Algebra F E] [Fact (Polynomial.map (algebraMap F E) p).Splits]",
+        "assumptions": ["Irreducible p"],
+        "conclusion": "MulAction.IsPretransitive p.Gal ↑(p.rootSet E)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Polynomial.mem_rootSet、Normal.minpoly_eq_iff_mem_orbit。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Polynomial.mem_rootSet and Normal.minpoly_eq_iff_mem_orbit."
+        }
+      },
+      {
+        "id": "P905437",
+        "line": 215,
+        "difficulty": 2000,
+        "title": {
+          "zh": "单射 · Function.Injective (Gal.galActionHom p E)",
+          "en": "Injectivity · Function.Injective (Gal.galActionHom p E)"
+        },
+        "binders": "{F : Type} [Field F] (p : F[X]) (E : Type) [Field E] [Algebra F E] [Fact (Polynomial.map (algebraMap F E) p).Splits]",
+        "assumptions": [],
+        "conclusion": "Function.Injective ⇑(Gal.galActionHom p E)",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 injective_iff_map_eq_one、Equiv.Perm.ext_iff。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See injective_iff_map_eq_one and Equiv.Perm.ext_iff."
+        }
+      },
+      {
+        "id": "P905438",
+        "line": 263,
+        "difficulty": 2000,
+        "title": {
+          "zh": "单射 · Function.Injective (Gal.restrictProd p q)",
+          "en": "Injectivity · Function.Injective (Gal.restrictProd p q)"
+        },
+        "binders": "{F : Type} [Field F] (p q : F[X])",
+        "assumptions": [],
+        "conclusion": "Function.Injective ⇑(Gal.restrictProd p q)",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 Polynomial.Gal.restrictDvd_def、AlgEquiv.restrictNormal_commutes。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See Polynomial.Gal.restrictDvd_def and AlgEquiv.restrictNormal_commutes."
+        }
+      },
+      {
+        "id": "P905439",
+        "line": 297,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · (Polynomial.map (algebraMap F (q₁ · q₂).SplittingField) (p₁ · p₂)).Splits",
+          "en": "Field extensions and Galois theory · (Polynomial.map (algebraMap F (q₁ · q₂).SplittingField) (p₁ · p₂)).Splits"
+        },
+        "binders": "{F : Type} [Field F] {p₁ q₁ p₂ q₂ : F[X]}",
+        "assumptions": [
+          "q₁ ≠ 0",
+          "q₂ ≠ 0",
+          "(Polynomial.map (algebraMap F q₁.SplittingField) p₁).Splits",
+          "(Polynomial.map (algebraMap F q₂.SplittingField) p₂).Splits"
+        ],
+        "conclusion": "(Polynomial.map (algebraMap F (q₁ * q₂).SplittingField) (p₁ * p₂)).Splits",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Polynomial.map_mul、Polynomial.map_ne_zero。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Polynomial.map_mul and Polynomial.map_ne_zero."
+        }
+      },
+      {
+        "id": "P905440",
+        "line": 315,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · (Polynomial.map (algebraMap F (p.comp q).SplittingField) p).Splits",
+          "en": "Field extensions and Galois theory · (Polynomial.map (algebraMap F (p.comp q).SplittingField) p).Splits"
+        },
+        "binders": "{F : Type} [Field F] (p q : F[X])",
+        "assumptions": ["q.natDegree ≠ 0"],
+        "conclusion": "(Polynomial.map (algebraMap F (p.comp q).SplittingField) p).Splits",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 Polynomial.natDegree_eq_of_degree_eq_some、Polynomial.Gal.mul_splits_in_splittingField_of_mul。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See Polynomial.natDegree_eq_of_degree_eq_some and Polynomial.Gal.mul_splits_in_splittingField_of_mul."
+        }
+      },
+      {
+        "id": "P905441",
+        "line": 370,
+        "difficulty": 2000,
+        "title": {
+          "zh": "整除关系 · p.natDegree ∣ Nat.card p.Gal",
+          "en": "Divisibility · p.natDegree ∣ Nat.card p.Gal"
+        },
+        "binders": "{F : Type} [Field F] {p : F[X]} [CharZero F]",
+        "assumptions": ["Irreducible p", "Nat.Prime p.natDegree"],
+        "conclusion": "p.natDegree ∣ Nat.card p.Gal",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Polynomial.Gal.card_of_separable、Polynomial.natDegree_eq_zero_iff_degree_le_zero。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Polynomial.Gal.card_of_separable and Polynomial.natDegree_eq_zero_iff_degree_le_zero."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.PrimitiveElement",
+    "credit": "Copyright (c) 2020 Thomas Browning, Patrick Lutz. All rights reserved. Authors: Thomas Browning, Patrick Lutz",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905442",
+        "line": 271,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · FiniteDimensional F E",
+          "en": "Field extensions and Galois theory · FiniteDimensional F E"
+        },
+        "binders": "(F : Type) (E : Type) [Field F] [Field E] [Algebra F E] [Finite (IntermediateField F E)]",
+        "assumptions": [],
+        "conclusion": "FiniteDimensional F E",
+        "hint": {
+          "zh": "先整理目标中的定义和假设，再应用相关引理。可参考 Field.isAlgebraic_of_finite_intermediateField、IntermediateField.finiteDimensional_iSup_of_finite。",
+          "en": "Unpack the definitions in the goal and match the hypotheses to the relevant lemmas. See Field.isAlgebraic_of_finite_intermediateField and IntermediateField.finiteDimensional_iSup_of_finite."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.PurelyInseparable.Basic",
+    "credit": "Copyright (c) 2024 Jz Pan. All rights reserved. Authors: Jz Pan",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905443",
+        "line": 209,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · IsPurelyInseparable F E ↔ ∀ (x : E), ∃ n, x ^ q ^ n ∈ (algebraMap F E).range",
+          "en": "Equivalence · IsPurelyInseparable F E ↔ ∀ (x : E), ∃ n, x ^ q ^ n ∈ (algebraMap F E).range"
+        },
+        "binders": "(F : Type) {E : Type} [Field F] [Ring E] [IsDomain E] [Algebra F E] (q : ℕ) [ExpChar F q]",
+        "assumptions": [],
+        "conclusion": "IsPurelyInseparable F E ↔ ∀ (x : E), ∃ n, x ^ q ^ n ∈ (algebraMap F E).range",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 isPurelyInseparable_iff、minpoly.natSepDegree_eq_one_iff_pow_mem。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See isPurelyInseparable_iff and minpoly.natSepDegree_eq_one_iff_pow_mem."
+        }
+      },
+      {
+        "id": "P905444",
+        "line": 320,
+        "difficulty": 2000,
+        "title": {
+          "zh": "存在性 · ∃ n, Module.finrank F E = q ^ n",
+          "en": "Existence · ∃ n, Module.finrank F E = q ^ n"
+        },
+        "binders": "(F : Type) (E : Type) [Field F] [Field E] [Algebra F E] (q : ℕ) [ExpChar F q] [IsPurelyInseparable F E] [FiniteDimensional F E]",
+        "assumptions": [],
+        "conclusion": "∃ n, Module.finrank F E = q ^ n",
+        "hint": {
+          "zh": "先写出能直接推出结论的中间命题，再集中证明它。可参考 IsPurelyInseparable.minpoly_eq_X_pow_sub_C、Nat.lt_mul_iff_one_lt_left。",
+          "en": "Identify a sufficient intermediate statement and prove it first. See IsPurelyInseparable.minpoly_eq_X_pow_sub_C and Nat.lt_mul_iff_one_lt_left."
+        }
+      },
+      {
+        "id": "P905445",
+        "line": 457,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · IsPurelyInseparable F E ↔ ∀ (L : … F L → IsPurelyInseparable F L",
+          "en": "Equivalence · IsPurelyInseparable F E ↔ ∀ (L : … F L → IsPurelyInseparable F L"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] [Algebra.IsAlgebraic F E]",
+        "assumptions": [],
+        "conclusion": "IsPurelyInseparable F E ↔ ∀ (L : IntermediateField F E), FiniteDimensional F ↥L → IsPurelyInseparable F ↥L",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 IsPurelyInseparable.tower_bot、isPurelyInseparable_iff。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See IsPurelyInseparable.tower_bot and isPurelyInseparable_iff."
+        }
+      },
+      {
+        "id": "P905446",
+        "line": 586,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Field.finSepDegree F E · Field.finInsepDegree F E = Module.finrank F E",
+          "en": "Field extensions and Galois theory · Field.finSepDegree F E · Field.finInsepDegree F E = Module.finrank F E"
+        },
+        "binders": "(F : Type) (E : Type) [Field F] [Field E] [Algebra F E]",
+        "assumptions": [],
+        "conclusion": "Field.finSepDegree F E * Field.finInsepDegree F E = Module.finrank F E",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 Field.sepDegree_mul_insepDegree、Module.finrank_of_infinite_dimensional。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See Field.sepDegree_mul_insepDegree and Module.finrank_of_infinite_dimensional."
+        }
+      },
+      {
+        "id": "P905447",
+        "line": 623,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IntermediateField.adjoin E (separableClosure F K) = separableClosure E K",
+          "en": "Field extensions and Galois theory · IntermediateField.adjoin E (separableClosure F K) = separableClosure E K"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] (K : Type) [Field K] [Algebra F K] [Algebra E K] [IsScalarTower F E K] [Algebra.IsAlgebraic F E]",
+        "assumptions": [],
+        "conclusion": "IntermediateField.adjoin E ↑(separableClosure F K) = separableClosure E K",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 separableClosure.adjoin_eq_of_isAlgebraic_of_isSeparable、separableClosure.map_eq_of_separableClosure_eq_bot。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See separableClosure.adjoin_eq_of_isAlgebraic_of_isSeparable and separableClosure.map_eq_of_separableClosure_eq_bot."
+        }
+      },
+      {
+        "id": "P905448",
+        "line": 667,
+        "difficulty": 2000,
+        "title": {
+          "zh": "存在性 · ∃ n, x ^ q ^ n ∈ (algebraMap R (TensorProduct k R K)).range",
+          "en": "Existence · ∃ n, x ^ q ^ n ∈ (algebraMap R (TensorProduct k R K)).range"
+        },
+        "binders": "{k : Type} {K : Type} {R : Type} [Field k] [Field K] [Algebra k K] [CommRing R] [Algebra k R] [IsPurelyInseparable k K] (q : ℕ) [ExpChar k q] (x : TensorProduct k R K)",
+        "assumptions": [],
+        "conclusion": "∃ n, x ^ q ^ n ∈ (algebraMap R (TensorProduct k R K)).range",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 expChar_is_prime_or_one、IsPurelyInseparable.surjective_algebraMap_of_isSeparable。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See expChar_is_prime_or_one and IsPurelyInseparable.surjective_algebraMap_of_isSeparable."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.PurelyInseparable.Exponent",
+    "credit": "Copyright (c) 2025 Michal Staromiejski. All rights reserved. Authors: Michal Staromiejski",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905449",
+        "line": 179,
+        "difficulty": 2000,
+        "title": {
+          "zh": "估计 · IsPurelyInseparable.elemExponent K a ≤ n",
+          "en": "Bounds · IsPurelyInseparable.elemExponent K a ≤ n"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] [Algebra K L] [IsPurelyInseparable K L] {a : L} {n : ℕ}",
+        "assumptions": ["a ^ ringExpChar K ^ n ∈ (algebraMap K L).range"],
+        "conclusion": "IsPurelyInseparable.elemExponent K a ≤ n",
+        "hint": {
+          "zh": "拆开复合条件，为每个分支保留相应的假设。可参考 IsPurelyInseparable.elemExponent_eq_zero_of_charZero、Nat.pow_le_pow_iff_right。",
+          "en": "Destructure the hypotheses and retain the relevant facts in each case. See IsPurelyInseparable.elemExponent_eq_zero_of_charZero and Nat.pow_le_pow_iff_right."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.PurelyInseparable.PerfectClosure",
+    "credit": "Copyright (c) 2024 Jz Pan. All rights reserved. Authors: Jz Pan",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905450",
+        "line": 139,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · i x ∈ perfectClosure F K ↔ x ∈ perfectClosure F E",
+          "en": "Equivalence · i x ∈ perfectClosure F K ↔ x ∈ perfectClosure F E"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] {K : Type} [Field K] [Algebra F K] (i : E →ₐ[F] K) {x : E}",
+        "assumptions": [],
+        "conclusion": "i x ∈ perfectClosure F K ↔ x ∈ perfectClosure F E",
+        "hint": {
+          "zh": "留意绑定变量下的等式，逐次改写到相同的表达形式。可参考 AlgHom.commutes、map_pow。",
+          "en": "Rewrite under binders to bring the expressions to the same form. See AlgHom.commutes and map_pow."
+        }
+      },
+      {
+        "id": "P905451",
+        "line": 234,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IntermediateField.adjoin F S = IntermediateField.adjoin F ((fun x ↦ x ^ q ^ n) '' S)",
+          "en": "Field extensions and Galois theory · IntermediateField.adjoin F S = IntermediateField.adjoin F ((fun x ↦ x ^ q ^ n) '' S)"
+        },
+        "binders": "(F : Type) (E : Type) [Field F] [Field E] [Algebra F E] (S : Set E) [Algebra.IsSeparable F ↥(IntermediateField.adjoin F S)] (q : ℕ) [ExpChar F q] (n : ℕ)",
+        "assumptions": [],
+        "conclusion": "IntermediateField.adjoin F S = IntermediateField.adjoin F ((fun x ↦ x ^ q ^ n) '' S)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 expChar_of_injective_algebraMap、IntermediateField.isSeparable_adjoin_simple_iff_isSeparable。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See expChar_of_injective_algebraMap and IntermediateField.isSeparable_adjoin_simple_iff_isSeparable."
+        }
+      },
+      {
+        "id": "P905452",
+        "line": 309,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Submodule.span F (Set.range fun x ↦ v x ^ q ^ n) = ⊤",
+          "en": "Field extensions and Galois theory · Submodule.span F (Set.range fun x ↦ v x ^ q ^ n) = ⊤"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] (q n : ℕ) [hF : ExpChar F q] {ι : Type} {v : ι → E} [Algebra.IsSeparable F E]",
+        "assumptions": ["Submodule.span F (Set.range v) = ⊤"],
+        "conclusion": "Submodule.span F (Set.range fun x ↦ v x ^ q ^ n) = ⊤",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Algebra.top_toSubmodule、IntermediateField.adjoin_eq_adjoin_pow_expChar_pow_of_isSeparable'。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Algebra.top_toSubmodule and IntermediateField.adjoin_eq_adjoin_pow_expChar_pow_of_isSeparable'."
+        }
+      },
+      {
+        "id": "P905453",
+        "line": 348,
+        "difficulty": 2000,
+        "title": {
+          "zh": "线性无关性 · LinearIndependent F fun x ↦ v x ^ q ^ n",
+          "en": "Linear independence · LinearIndependent F fun x ↦ v x ^ q ^ n"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] (q n : ℕ) [hF : ExpChar F q] {ι : Type} {v : ι → E} [Algebra.IsSeparable F E]",
+        "assumptions": ["LinearIndependent F v"],
+        "conclusion": "LinearIndependent F fun x ↦ v x ^ q ^ n",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 linearIndependent_iff_linearIndepOn_finset、LinearMap.ker_eq_bot_of_injective。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See linearIndependent_iff_linearIndepOn_finset and LinearMap.ker_eq_bot_of_injective."
+        }
+      },
+      {
+        "id": "P905454",
+        "line": 364,
+        "difficulty": 1800,
+        "title": {
+          "zh": "线性无关性 · LinearIndependent F v ⇒ LinearIndependent F fun x ↦ v x ^ q ^ n",
+          "en": "Linear independence · LinearIndependent F v ⇒ LinearIndependent F fun x ↦ v x ^ q ^ n"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] (q n : ℕ) [hF : ExpChar F q] {ι : Type} {v : ι → E}",
+        "assumptions": ["(∀ (i : ι), _root_.IsSeparable F (v i))", "LinearIndependent F v"],
+        "conclusion": "LinearIndependent F fun x ↦ v x ^ q ^ n",
+        "hint": {
+          "zh": "先整理目标中的定义和假设，再应用相关引理。可参考 LinearIndependent.map_pow_expChar_pow_of_isSeparable、LinearMap.ker_eq_bot_of_injective。",
+          "en": "Unpack the definitions in the goal and match the hypotheses to the relevant lemmas. See LinearIndependent.map_pow_expChar_pow_of_isSeparable and LinearMap.ker_eq_bot_of_injective."
+        }
+      },
+      {
+        "id": "P905455",
+        "line": 385,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · minpoly F ((iterateFrobenius E q n) … F q n) (minpoly F a)",
+          "en": "Field extensions and Galois theory · minpoly F ((iterateFrobenius E q n) … F q n) (minpoly F a)"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Field E] [Algebra F E] (q : ℕ) [hF : ExpChar F q] [ExpChar E q] (n : ℕ) {a : E}",
+        "assumptions": ["_root_.IsSeparable F a"],
+        "conclusion": "minpoly F ((iterateFrobenius E q n) a) = Polynomial.map (iterateFrobenius F q n) (minpoly F a)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 RingHom.iterateFrobenius_comm、IntermediateField.adjoin_simple_eq_adjoin_pow_expChar_pow_of_isSeparable。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See RingHom.iterateFrobenius_comm and IntermediateField.adjoin_simple_eq_adjoin_pow_expChar_pow_of_isSeparable."
+        }
+      },
+      {
+        "id": "P905456",
+        "line": 411,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · PerfectField F",
+          "en": "Field extensions and Galois theory · PerfectField F"
+        },
+        "binders": "(F : Type) (E : Type) [Field F] [Field E] [Algebra F E] [h : PerfectField E]",
+        "assumptions": ["perfectClosure F E = ⊥"],
+        "conclusion": "PerfectField F",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 expChar_of_injective_algebraMap、surjective_frobenius。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See expChar_of_injective_algebraMap and surjective_frobenius."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.PurelyInseparable.Tower",
+    "credit": "Copyright (c) 2024 Jz Pan. All rights reserved. Authors: Jz Pan",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905457",
+        "line": 64,
+        "difficulty": 2000,
+        "title": {
+          "zh": "线性无关性 · LinearIndependent E v",
+          "en": "Linear independence · LinearIndependent E v"
+        },
+        "binders": "{F : Type} (E : Type) [Field F] [Field E] [Algebra F E] {K : Type} [Field K] [Algebra F K] [Algebra E K] [IsScalarTower F E K] [IsPurelyInseparable F E] {ι : Type} {v : ι → K}",
+        "assumptions": ["(∀ (i : ι), _root_.IsSeparable F (v i))", "LinearIndependent F v"],
+        "conclusion": "LinearIndependent E v",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 expChar_of_injective_algebraMap、isPurelyInseparable_iff_pow_mem。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See expChar_of_injective_algebraMap and isPurelyInseparable_iff_pow_mem."
+        }
+      },
+      {
+        "id": "P905458",
+        "line": 148,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Field.sepDegree F K = Field.sepDegree E K",
+          "en": "Field extensions and Galois theory · Field.sepDegree F K = Field.sepDegree E K"
+        },
+        "binders": "(F : Type) (E : Type) [Field F] [Field E] [Algebra F E] (K : Type) [Field K] [Algebra F K] [Algebra E K] [IsScalarTower F E K] [IsPurelyInseparable F E]",
+        "assumptions": [],
+        "conclusion": "Field.sepDegree F K = Field.sepDegree E K",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Field.sepDegree_eq_of_isPurelyInseparable_of_isSeparable、separableClosure.map_eq_of_separableClosure_eq_bot。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Field.sepDegree_eq_of_isPurelyInseparable_of_isSeparable and separableClosure.map_eq_of_separableClosure_eq_bot."
+        }
+      },
+      {
+        "id": "P905459",
+        "line": 218,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Field.sepDegree E … F (IntermediateField.adjoin F S)",
+          "en": "Field extensions and Galois theory · Field.sepDegree E … F (IntermediateField.adjoin F S)"
+        },
+        "binders": "{F : Type} (E : Type) [Field F] [Field E] [Algebra F E] {K : Type} [Field K] [Algebra F K] [Algebra E K] [IsScalarTower F E K] (S : Set K) [Algebra.IsAlgebraic F ↥(IntermediateField.adjoin F S)] [IsPurelyInseparable F E]",
+        "assumptions": [],
+        "conclusion": "Field.sepDegree E ↥(IntermediateField.adjoin E S) = Field.sepDegree F ↥(IntermediateField.adjoin F S)",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 IntermediateField.restrictScalars_adjoin_of_algEquiv、IntermediateField.isPurelyInseparable_adjoin_iff_pow_mem。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See IntermediateField.restrictScalars_adjoin_of_algEquiv and IntermediateField.isPurelyInseparable_adjoin_iff_pow_mem."
+        }
+      },
+      {
+        "id": "P905460",
+        "line": 264,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · ∀ [IsPurelyInseparable F E], Polynomial.map (algebraMap F E) (minpoly F x) = minpoly E x",
+          "en": "Field extensions and Galois theory · ∀ [IsPurelyInseparable F E], Polynomial.map (algebraMap F E) (minpoly F x) = minpoly E x"
+        },
+        "binders": "{F : Type} (E : Type) [Field F] [Field E] [Algebra F E] {K : Type} [Field K] [Algebra F K] [Algebra E K] [IsScalarTower F E K] (x : K)",
+        "assumptions": ["_root_.IsSeparable F x"],
+        "conclusion": "∀ [IsPurelyInseparable F E], Polynomial.map (algebraMap F E) (minpoly F x) = minpoly E x",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 minpoly.dvd_map_of_isScalarTower、IntermediateField.isSeparable_adjoin_simple_iff_isSeparable。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See minpoly.dvd_map_of_isScalarTower and IntermediateField.isSeparable_adjoin_simple_iff_isSeparable."
+        }
+      },
+      {
+        "id": "P905461",
+        "line": 283,
+        "difficulty": 2000,
+        "title": {
+          "zh": "不可约性 · ∀ [IsPurelyInseparable F E], Irreducible (Polynomial.map (algebraMap F E) f)",
+          "en": "Irreducibility · ∀ [IsPurelyInseparable F E], Irreducible (Polynomial.map (algebraMap F E) f)"
+        },
+        "binders": "{F : Type} (E : Type) [Field F] [Field E] [Algebra F E] {f : F[X]}",
+        "assumptions": ["f.Separable", "Irreducible f"],
+        "conclusion": "∀ [IsPurelyInseparable F E], Irreducible (Polynomial.map (algebraMap F E) f)",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 Polynomial.natDegree_pos_iff_degree_pos、minpoly.map_eq_of_isSeparable_of_isPurelyInseparable。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See Polynomial.natDegree_pos_iff_degree_pos and minpoly.map_eq_of_isSeparable_of_isPurelyInseparable."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.RatFunc.AsPolynomial",
+    "credit": "Copyright (c) 2021 Anne Baanen. All rights reserved. Authors: Anne Baanen, María Inés de Frutos-Fernández, Filippo A. E. Nuccio",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905462",
+        "line": 131,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · (∃ c, f = RatFunc.C c) ↔ f.num.natDegree = 0 ∧ f.denom.natDegree = 0",
+          "en": "Equivalence · (∃ c, f = RatFunc.C c) ↔ f.num.natDegree = 0 ∧ f.denom.natDegree = 0"
+        },
+        "binders": "{K : Type} [Field K] (f : RatFunc K)",
+        "assumptions": [],
+        "conclusion": "(∃ c, f = RatFunc.C c) ↔ f.num.natDegree = 0 ∧ f.denom.natDegree = 0",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Polynomial.natDegree_eq_zero、RatFunc.num_div_denom。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Polynomial.natDegree_eq_zero and RatFunc.num_div_denom."
+        }
+      },
+      {
+        "id": "P905463",
+        "line": 187,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · RatFunc.eval f a (x + y) = RatFunc.eval f a x + RatFunc.eval f a y",
+          "en": "Field extensions and Galois theory · RatFunc.eval f a (x + y) = RatFunc.eval f a x + RatFunc.eval f a y"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] (f : K →+* L) (a : L) {x y : RatFunc K}",
+        "assumptions": ["eval₂ f a x.denom ≠ 0", "eval₂ f a y.denom ≠ 0"],
+        "conclusion": "RatFunc.eval f a (x + y) = RatFunc.eval f a x + RatFunc.eval f a y",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 Polynomial.eval₂_eq_zero_of_dvd_of_eval₂_eq_zero、RatFunc.denom_add_dvd。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See Polynomial.eval₂_eq_zero_of_dvd_of_eval₂_eq_zero and RatFunc.denom_add_dvd."
+        }
+      },
+      {
+        "id": "P905464",
+        "line": 207,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · RatFunc.eval f a (x · y) = RatFunc.eval f a x · RatFunc.eval f a y",
+          "en": "Field extensions and Galois theory · RatFunc.eval f a (x · y) = RatFunc.eval f a x · RatFunc.eval f a y"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] (f : K →+* L) (a : L) {x y : RatFunc K}",
+        "assumptions": ["eval₂ f a x.denom ≠ 0", "eval₂ f a y.denom ≠ 0"],
+        "conclusion": "RatFunc.eval f a (x * y) = RatFunc.eval f a x * RatFunc.eval f a y",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 Polynomial.eval₂_eq_zero_of_dvd_of_eval₂_eq_zero、div_mul_div_comm。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See Polynomial.eval₂_eq_zero_of_dvd_of_eval₂_eq_zero and div_mul_div_comm."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.RatFunc.Basic",
+    "credit": "Copyright (c) 2021 Anne Baanen. All rights reserved. Authors: Anne Baanen",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905465",
+        "line": 355,
+        "difficulty": 1800,
+        "title": {
+          "zh": "单射 · Function.Injective (RatFunc.map φ hφ)",
+          "en": "Injectivity · Function.Injective (RatFunc.map φ hφ)"
+        },
+        "binders": "{R : Type} {S : Type} {F : Type} [CommRing R] [CommRing S] [FunLike F R[X] S[X] ] [MonoidHomClass F R[X] S[X] ] (φ : F) (hφ : nonZeroDivisors R[X] ≤ Submonoid.comap φ (nonZeroDivisors S[X]))",
+        "assumptions": ["Function.Injective ⇑φ"],
+        "conclusion": "Function.Injective ⇑(RatFunc.map φ hφ)",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 RatFunc.map_apply_ofFractionRing_mk、RatFunc.ofFractionRing_injective。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See RatFunc.map_apply_ofFractionRing_mk and RatFunc.ofFractionRing_injective."
+        }
+      },
+      {
+        "id": "P905466",
+        "line": 1011,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsCoprime x.num x.denom",
+          "en": "Field extensions and Galois theory · IsCoprime x.num x.denom"
+        },
+        "binders": "{K : Type} [Field K] (x : RatFunc K)",
+        "assumptions": [],
+        "conclusion": "IsCoprime x.num x.denom",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 RatFunc.induction_on、isCoprime_div_gcd_div_gcd。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See RatFunc.induction_on and isCoprime_div_gcd_div_gcd."
+        }
+      },
+      {
+        "id": "P905467",
+        "line": 1051,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · (x.num ∣ p ↔ ∃ q, q ≠ 0 ∧ x = … / (algebraMap K[X] (RatFunc K)) q)",
+          "en": "Equivalence · (x.num ∣ p ↔ ∃ q, q ≠ 0 ∧ x = … / (algebraMap K[X] (RatFunc K)) q)"
+        },
+        "binders": "{K : Type} [Field K] {x : RatFunc K} {p : K[X]}",
+        "assumptions": ["p ≠ 0"],
+        "conclusion": "(x.num ∣ p ↔ ∃ q, q ≠ 0 ∧ x = (algebraMap K[X] (RatFunc K)) p / (algebraMap K[X] (RatFunc K)) q)",
+        "hint": {
+          "zh": "查看结论的构造子，逐个处理产生的子目标。可参考 mul_ne_zero_iff、div_mul_div_comm。",
+          "en": "Use the constructor for the conclusion and prove its components separately. See mul_ne_zero_iff and div_mul_div_comm."
+        }
+      },
+      {
+        "id": "P905468",
+        "line": 1074,
+        "difficulty": 2000,
+        "title": {
+          "zh": "整除关系 · (x · y).num ∣ x.num · y.num",
+          "en": "Divisibility · (x · y).num ∣ x.num · y.num"
+        },
+        "binders": "{K : Type} [Field K] (x y : RatFunc K)",
+        "assumptions": [],
+        "conclusion": "(x * y).num ∣ x.num * y.num",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 mul_ne_zero、div_mul_div_comm。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See mul_ne_zero and div_mul_div_comm."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.RatFunc.Degree",
+    "credit": "Copyright (c) 2021 Anne Baanen. All rights reserved. Authors: Anne Baanen",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905469",
+        "line": 113,
+        "difficulty": 2000,
+        "title": {
+          "zh": "估计 · (x + y).intDegree ≤ max x.intDegree y.intDegree",
+          "en": "Bounds · (x + y).intDegree ≤ max x.intDegree y.intDegree"
+        },
+        "binders": "{K : Type} [Field K] {x y : RatFunc K}",
+        "assumptions": ["x + y ≠ 0"],
+        "conclusion": "(x + y).intDegree ≤ max x.intDegree y.intDegree",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 RatFunc.natDegree_num_mul_right_sub_natDegree_denom_mul_left_eq_intDegree、sub_le_sub_iff_right。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See RatFunc.natDegree_num_mul_right_sub_natDegree_denom_mul_left_eq_intDegree and sub_le_sub_iff_right."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.RatFunc.IntermediateField",
+    "credit": "Copyright (c) 2025 Miriam Philipp, Justus Springer and Junyan Xu. All rights reserved. Authors: Miriam Philipp, Justus Springer, Junyan Xu",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905470",
+        "line": 120,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Transcendental K f",
+          "en": "Field extensions and Galois theory · Transcendental K f"
+        },
+        "binders": "{K : Type} [Field K] (f : RatFunc K)",
+        "assumptions": ["(¬∃ c, f = RatFunc.C c)"],
+        "conclusion": "Transcendental K f",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Algebra.transcendental_iff_not_isAlgebraic、RatFunc.isAlgebraic_adjoin_simple_X'。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Algebra.transcendental_iff_not_isAlgebraic and RatFunc.isAlgebraic_adjoin_simple_X'."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.RatFunc.Valuation",
+    "credit": "Copyright (c) 2021 Anne Baanen. All rights reserved. Authors: Anne Baanen, Ashvni Narayanan",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905471",
+        "line": 64,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · RatFunc.inftyValuationDef F (x · y) … F x · RatFunc.inftyValuationDef F y",
+          "en": "Field extensions and Galois theory · RatFunc.inftyValuationDef F (x · y) … F x · RatFunc.inftyValuationDef F y"
+        },
+        "binders": "(F : Type) [Field F] [DecidableEq (RatFunc F)] (x y : RatFunc F)",
+        "assumptions": [],
+        "conclusion": "RatFunc.inftyValuationDef F (x * y) = RatFunc.inftyValuationDef F x * RatFunc.inftyValuationDef F y",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 ite_eq_left、RatFunc.intDegree_mul。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See ite_eq_left and RatFunc.intDegree_mul."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.Separable",
+    "credit": "Copyright (c) 2020 Kenny Lau. All rights reserved. Authors: Kenny Lau",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905472",
+        "line": 153,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsUnit q",
+          "en": "Field extensions and Galois theory · IsUnit q"
+        },
+        "binders": "{R : Type} [CommSemiring R] {p q : R[X]}",
+        "assumptions": ["p.Separable", "q * q ∣ p"],
+        "conclusion": "IsUnit q",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 isCoprime_self、IsCoprime.of_mul_right_left。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See isCoprime_self and IsCoprime.of_mul_right_left."
+        }
+      },
+      {
+        "id": "P905473",
+        "line": 214,
+        "difficulty": 1800,
+        "title": {
+          "zh": "归属条件 · ∀ {x y : ι}, x ∈ s → y ∈ s → f x = f y → x = y",
+          "en": "Membership · ∀ {x y : ι}, x ∈ s → y ∈ s → f x = f y → x = y"
+        },
+        "binders": "{R : Type} [CommRing R] [Nontrivial R] {ι : Type} {f : ι → R} {s : Finset ι}",
+        "assumptions": ["(∏ i ∈ s, (X - C (f i))).Separable"],
+        "conclusion": "∀ {x y : ι}, x ∈ s → y ∈ s → f x = f y → x = y",
+        "hint": {
+          "zh": "否定目标，找出它和已知条件之间的矛盾。可参考 Finset.mem_erase_of_ne_of_mem、Polynomial.not_isUnit_X_sub_C。",
+          "en": "Negate the goal and derive a contradiction with the hypotheses. See Finset.mem_erase_of_ne_of_mem and Polynomial.not_isUnit_X_sub_C."
+        }
+      },
+      {
+        "id": "P905474",
+        "line": 236,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Separable (X ^ n − (C : R → R[X]) (u : R))",
+          "en": "Field extensions and Galois theory · Separable (X ^ n − (C : R → R[X]) (u : R))"
+        },
+        "binders": "{R : Type} [CommRing R] {n : ℕ} (u : Rˣ)",
+        "assumptions": ["IsUnit (↑n : R)"],
+        "conclusion": "Separable (X ^ n - (C : R → R[X]) (↑u : R))",
+        "hint": {
+          "zh": "拆开复合条件，为每个分支保留相应的假设。可参考 Polynomial.separable_def'、Nat.sub_add_cancel。",
+          "en": "Destructure the hypotheses and retain the relevant facts in each case. See Polynomial.separable_def' and Nat.sub_add_cancel."
+        }
+      },
+      {
+        "id": "P905475",
+        "line": 255,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Separable ((C : R → R[X]) a · X ^ n + (C : R → R[X]) b · X + (C : R → R[X]) c)",
+          "en": "Field extensions and Galois theory · Separable ((C : R → R[X]) a · X ^ n + (C : R → R[X]) b · X + (C : R → R[X]) c)"
+        },
+        "binders": "{R : Type} [CommRing R] {n : ℕ} (a b c : R)",
+        "assumptions": ["(↑n : R) = (0 : R)", "IsUnit b"],
+        "conclusion": "Separable ((C : R → R[X]) a * X ^ n + (C : R → R[X]) b * X + (C : R → R[X]) c)",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 Polynomial.derivative_X_pow、neg_add_cancel。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See Polynomial.derivative_X_pow and neg_add_cancel."
+        }
+      },
+      {
+        "id": "P905476",
+        "line": 273,
+        "difficulty": 1800,
+        "title": {
+          "zh": "估计 · ∀ (x : R), rootMultiplicity x p ≤ 1",
+          "en": "Bounds · ∀ (x : R), rootMultiplicity x p ≤ 1"
+        },
+        "binders": "{R : Type} [CommRing R] [Nontrivial R] {p : R[X]}",
+        "assumptions": ["p.Separable"],
+        "conclusion": "∀ (x : R), rootMultiplicity x p ≤ 1",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 Polynomial.rootMultiplicity_eq_multiplicity、Polynomial.emultiplicity_le_one_of_separable。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See Polynomial.rootMultiplicity_eq_multiplicity and Polynomial.emultiplicity_le_one_of_separable."
+        }
+      },
+      {
+        "id": "P905477",
+        "line": 341,
+        "difficulty": 2000,
+        "title": {
+          "zh": "不可约性 · f.Separable ∨ ¬f.Separable ∧ ∃ g, Irreducible g ∧ (expand F p) g = f",
+          "en": "Irreducibility · f.Separable ∨ ¬f.Separable ∧ ∃ g, Irreducible g ∧ (expand F p) g = f"
+        },
+        "binders": "{F : Type} [Field F] (p : ℕ) [HF : CharP F p] {f : F[X]}",
+        "assumptions": ["Irreducible f"],
+        "conclusion": "f.Separable ∨ ¬f.Separable ∧ ∃ g, Irreducible g ∧ (expand F p) g = f",
+        "hint": {
+          "zh": "拆开复合条件，为每个分支保留相应的假设。可参考 Polynomial.natDegree_pos_iff_degree_pos、Polynomial.separable_iff_derivative_ne_zero。",
+          "en": "Destructure the hypotheses and retain the relevant facts in each case. See Polynomial.natDegree_pos_iff_degree_pos and Polynomial.separable_iff_derivative_ne_zero."
+        }
+      },
+      {
+        "id": "P905478",
+        "line": 358,
+        "difficulty": 2000,
+        "title": {
+          "zh": "存在性 · ∃ n g, g.Separable ∧ (expand F (p ^ n)) g = f",
+          "en": "Existence · ∃ n g, g.Separable ∧ (expand F (p ^ n)) g = f"
+        },
+        "binders": "{F : Type} [Field F] (p : ℕ) [HF : CharP F p] {f : F[X]}",
+        "assumptions": ["Irreducible f", "p ≠ 0"],
+        "conclusion": "∃ n g, g.Separable ∧ (expand F (p ^ n)) g = f",
+        "hint": {
+          "zh": "确定归纳变量，把归纳假设写成下一步可用的形式。可参考 CharP.char_is_prime_or_zero、Polynomial.natDegree_eq_zero_iff_degree_le_zero。",
+          "en": "Choose the induction variable and generalize the induction hypothesis as needed for the step. See CharP.char_is_prime_or_zero and Polynomial.natDegree_eq_zero_iff_degree_le_zero."
+        }
+      },
+      {
+        "id": "P905479",
+        "line": 383,
+        "difficulty": 1800,
+        "title": {
+          "zh": "分类讨论 · IsUnit f ∨ n = 0",
+          "en": "Alternatives · IsUnit f ∨ n = 0"
+        },
+        "binders": "{F : Type} [Field F] (p : ℕ) [HF : CharP F p] {f : F[X]} (n : ℕ)",
+        "assumptions": ["0 < p", "((expand F (p ^ n)) f).Separable"],
+        "conclusion": "IsUnit f ∨ n = 0",
+        "hint": {
+          "zh": "先检查等式的改写方向，使目标和引理中的表达式对齐。可参考 Polynomial.derivative_expand、isCoprime_zero_right。",
+          "en": "Choose the direction of each rewrite to match the expression in the target with the lemma. See Polynomial.derivative_expand and isCoprime_zero_right."
+        }
+      },
+      {
+        "id": "P905480",
+        "line": 394,
+        "difficulty": 2000,
+        "title": {
+          "zh": "联合条件 · ∀ (n₁ : ℕ) (g₁ : F[X]), g₁.Separable … ^ n₂)) g₂ = f → n₁ = n₂ ∧ g₁ = g₂",
+          "en": "Joint conditions · ∀ (n₁ : ℕ) (g₁ : F[X]), g₁.Separable … ^ n₂)) g₂ = f → n₁ = n₂ ∧ g₁ = g₂"
+        },
+        "binders": "{F : Type} [Field F] (p : ℕ) [HF : CharP F p] {f : F[X]}",
+        "assumptions": ["Irreducible f", "0 < p"],
+        "conclusion": "∀ (n₁ : ℕ) (g₁ : F[X]), g₁.Separable → (expand F (p ^ n₁)) g₁ = f → ∀ (n₂ : ℕ) (g₂ : F[X]), g₂.Separable → (expand F (p ^ n₂)) g₂ = f → n₁ = n₂ ∧ g₁ = g₂",
+        "hint": {
+          "zh": "找出可以交换的对象，先证明一个有序情形。可参考 le_iff_exists_add、Polynomial.isUnit_or_eq_zero_of_separable_expand。",
+          "en": "Find a symmetry of the statement and reduce to one ordering. See le_iff_exists_add and Polynomial.isUnit_or_eq_zero_of_separable_expand."
+        }
+      },
+      {
+        "id": "P905481",
+        "line": 455,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · (f.roots.Nodup ↔ f.Separable)",
+          "en": "Equivalence · (f.roots.Nodup ↔ f.Separable)"
+        },
+        "binders": "{F : Type} [Field F] {f : F[X]}",
+        "assumptions": ["f ≠ 0", "f.Splits"],
+        "conclusion": "(f.roots.Nodup ↔ f.Separable)",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Polynomial.isUnit_iff_degree_eq_zero、Polynomial.one_lt_rootMultiplicity_iff_isRoot_gcd。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Polynomial.isUnit_iff_degree_eq_zero and Polynomial.one_lt_rootMultiplicity_iff_isRoot_gcd."
+        }
+      },
+      {
+        "id": "P905482",
+        "line": 481,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · h = C h.leadingCoeff · (X − C x)",
+          "en": "Field extensions and Galois theory · h = C h.leadingCoeff · (X − C x)"
+        },
+        "binders": "{F : Type} [Field F] {K : Type} [Field K] {i : F →+* K} {x : F} {h : F[X]}",
+        "assumptions": [
+          "h.Separable",
+          "eval x h = 0",
+          "(Polynomial.map i h).Splits",
+          "(∀ y ∈ (Polynomial.map i h).roots, y = i x)"
+        ],
+        "conclusion": "h = C h.leadingCoeff * (X - C x)",
+        "hint": {
+          "zh": "先写出能直接推出结论的中间命题，再集中证明它。可参考 Polynomial.not_separable_zero、Polynomial.eval₂_eq_eval_map。",
+          "en": "Identify a sufficient intermediate statement and prove it first. See Polynomial.not_separable_zero and Polynomial.eval₂_eq_eval_map."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.SeparableDegree",
+    "credit": "Copyright (c) 2023 Jz Pan. All rights reserved. Authors: Jz Pan",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905483",
+        "line": 437,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · (f · g).natSepDegree = f.natSepDegree + g.natSepDegree ↔ f = 0 ∧ g = 0 ∨ IsCoprime f g",
+          "en": "Equivalence · (f · g).natSepDegree = f.natSepDegree + g.natSepDegree ↔ f = 0 ∧ g = 0 ∨ IsCoprime f g"
+        },
+        "binders": "{F : Type} [Field F] (f g : F[X])",
+        "assumptions": [],
+        "conclusion": "(f * g).natSepDegree = f.natSepDegree + g.natSepDegree ↔ f = 0 ∧ g = 0 ∨ IsCoprime f g",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 Polynomial.natSepDegree_eq_zero_iff、Polynomial.natSepDegree_eq_of_isAlgClosed。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See Polynomial.natSepDegree_eq_zero_iff and Polynomial.natSepDegree_eq_of_isAlgClosed."
+        }
+      },
+      {
+        "id": "P905484",
+        "line": 483,
+        "difficulty": 1800,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · ((expand F (q ^ n)) f).natSepDegree = f.natSepDegree",
+          "en": "Field extensions and Galois theory · ((expand F (q ^ n)) f).natSepDegree = f.natSepDegree"
+        },
+        "binders": "{F : Type} [Field F] (f : F[X]) (q : ℕ) [hF : ExpChar F q] {n : ℕ}",
+        "assumptions": [],
+        "conclusion": "((expand F (q ^ n)) f).natSepDegree = f.natSepDegree",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 Polynomial.expand_one、Polynomial.natSepDegree_eq_of_isAlgClosed。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See Polynomial.expand_one and Polynomial.natSepDegree_eq_of_isAlgClosed."
+        }
+      },
+      {
+        "id": "P905485",
+        "line": 530,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · (natSepDegree f = (1 : ℕ) ↔ ∃ (n : … → F[X]) (X − (C : F → F[X]) y))",
+          "en": "Equivalence · (natSepDegree f = (1 : ℕ) ↔ ∃ (n : … → F[X]) (X − (C : F → F[X]) y))"
+        },
+        "binders": "{F : Type} [Field F] {f : F[X]} (q : ℕ) [ExpChar F q]",
+        "assumptions": ["Monic f", "Irreducible f"],
+        "conclusion": "(natSepDegree f = (1 : ℕ) ↔ ∃ (n : ℕ) (y : F), f = (expand F (q ^ n) : F[X] → F[X]) (X - (C : F → F[X]) y))",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Irreducible.hasSeparableContraction、Polynomial.Separable.natSepDegree_eq_natDegree。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Irreducible.hasSeparableContraction and Polynomial.Separable.natSepDegree_eq_natDegree."
+        }
+      },
+      {
+        "id": "P905486",
+        "line": 577,
+        "difficulty": 2000,
+        "title": {
+          "zh": "存在性 · ∃ n y, (n = 0 ∨ y ∉ (frobenius F q).range) ∧ f = X ^ q ^ n − C y",
+          "en": "Existence · ∃ n y, (n = 0 ∨ y ∉ (frobenius F q).range) ∧ f = X ^ q ^ n − C y"
+        },
+        "binders": "{F : Type} [Field F] {f : F[X]} (q : ℕ) [ExpChar F q]",
+        "assumptions": ["f.Monic", "Irreducible f", "f.natSepDegree = 1"],
+        "conclusion": "∃ n y, (n = 0 ∨ y ∉ (frobenius F q).range) ∧ f = X ^ q ^ n - C y",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 Polynomial.Monic.natSepDegree_eq_one_iff_of_irreducible、expChar_of_injective_ringHom。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See Polynomial.Monic.natSepDegree_eq_one_iff_of_irreducible and expChar_of_injective_ringHom."
+        }
+      },
+      {
+        "id": "P905487",
+        "line": 654,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · (minpoly F x).natSepDegree = 1 ↔ ∃ n, x ^ q ^ n ∈ (algebraMap F E).range",
+          "en": "Equivalence · (minpoly F x).natSepDegree = 1 ↔ ∃ n, x ^ q ^ n ∈ (algebraMap F E).range"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Ring E] [IsDomain E] [Algebra F E] (q : ℕ) [hF : ExpChar F q] {x : E}",
+        "assumptions": [],
+        "conclusion": "(minpoly F x).natSepDegree = 1 ↔ ∃ n, x ^ q ^ n ∈ (algebraMap F E).range",
+        "hint": {
+          "zh": "留意绑定变量下的等式，逐次改写到相同的表达形式。可参考 minpoly.natSepDegree_eq_one_iff_eq_X_pow_sub_C、minpoly.natDegree_pos。",
+          "en": "Rewrite under binders to bring the expressions to the same form. See minpoly.natSepDegree_eq_one_iff_eq_X_pow_sub_C and minpoly.natDegree_pos."
+        }
+      },
+      {
+        "id": "P905488",
+        "line": 670,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · (minpoly F x).natSepDegree = 1 ↔ ∃ … (minpoly F x) = (X − C x) ^ q ^ n",
+          "en": "Equivalence · (minpoly F x).natSepDegree = 1 ↔ ∃ … (minpoly F x) = (X − C x) ^ q ^ n"
+        },
+        "binders": "{F : Type} {E : Type} [Field F] [Ring E] [IsDomain E] [Algebra F E] (q : ℕ) [hF : ExpChar F q] {x : E}",
+        "assumptions": [],
+        "conclusion": "(minpoly F x).natSepDegree = 1 ↔ ∃ n, Polynomial.map (algebraMap F E) (minpoly F x) = (X - C x) ^ q ^ n",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 expChar_of_injective_algebraMap、minpoly.natSepDegree_eq_one_iff_pow_mem。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See expChar_of_injective_algebraMap and minpoly.natSepDegree_eq_one_iff_pow_mem."
+        }
+      },
+      {
+        "id": "P905489",
+        "line": 732,
+        "difficulty": 2000,
+        "title": {
+          "zh": "整除关系 · Field.finSepDegree F E ∣ Module.finrank F E",
+          "en": "Divisibility · Field.finSepDegree F E ∣ Module.finrank F E"
+        },
+        "binders": "(F : Type) (E : Type) [Field F] [Field E] [Algebra F E]",
+        "assumptions": [],
+        "conclusion": "Field.finSepDegree F E ∣ Module.finrank F E",
+        "hint": {
+          "zh": "找出会改变目标形式的条件，分别处理它成立和不成立的情形。可参考 Field.finSepDegree_mul_finSepDegree_of_isAlgebraic、Module.finrank_mul_finrank。",
+          "en": "Split on a condition that changes the goal and simplify the two cases separately. See Field.finSepDegree_mul_finSepDegree_of_isAlgebraic and Module.finrank_mul_finrank."
+        }
+      },
+      {
+        "id": "P905490",
+        "line": 753,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · Field.finSepDegree F E = Module.finrank F E",
+          "en": "Field extensions and Galois theory · Field.finSepDegree F E = Module.finrank F E"
+        },
+        "binders": "(F : Type) (E : Type) [Field F] [Field E] [Algebra F E] [Algebra.IsSeparable F E]",
+        "assumptions": [],
+        "conclusion": "Field.finSepDegree F E = Module.finrank F E",
+        "hint": {
+          "zh": "找出可以交换的对象，先证明一个有序情形。可参考 Module.finrank_of_infinite_dimensional、Field.finSepDegree_mul_finSepDegree_of_isAlgebraic。",
+          "en": "Find a symmetry of the statement and reduce to one ordering. See Module.finrank_of_infinite_dimensional and Field.finSepDegree_mul_finSepDegree_of_isAlgebraic."
+        }
+      },
+      {
+        "id": "P905491",
+        "line": 810,
+        "difficulty": 2000,
+        "title": {
+          "zh": "域扩张与伽罗瓦理论 · IsSeparable F x",
+          "en": "Field extensions and Galois theory · IsSeparable F x"
+        },
+        "binders": "(F : Type) {E : Type} [Field F] [Field E] [Algebra F E] {K : Type} [Field K] [Algebra F K] [Algebra E K] [IsScalarTower F E K] [Algebra.IsSeparable F E] {x : K}",
+        "assumptions": ["_root_.IsSeparable E x"],
+        "conclusion": "_root_.IsSeparable F x",
+        "hint": {
+          "zh": "比较目标和已知结果，化简两者之间多余的运算。可参考 IsSeparable.isIntegral、Algebra.isSeparable_tower_bot_of_isSeparable。",
+          "en": "Compare the goal with a known result and simplify the terms that differ. See IsSeparable.isIntegral and Algebra.isSeparable_tower_bot_of_isSeparable."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.SeparablyGenerated",
+    "credit": "Copyright (c) 2025 Andrew Yang. All rights reserved. Authors: Andrew Yang, Christian Merten, Junyan Xu",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905492",
+        "line": 69,
+        "difficulty": 2000,
+        "title": {
+          "zh": "不可约性 · ∀ (i : ι), (AlgebraicIndependent k … F a i)",
+          "en": "Irreducibility · ∀ (i : ι), (AlgebraicIndependent k … F a i)"
+        },
+        "binders": "{k : Type} {K : Type} {ι : Type} [Field k] [Field K] [Algebra k K] {a : ι → K} {F : MvPolynomial ι k}",
+        "assumptions": ["Irreducible F"],
+        "conclusion": "∀ (i : ι), (AlgebraicIndependent k fun (x : (↑{j : ι | j ≠ i} : Type)) ↦ a (↑x : ι)) → Irreducible (MvPolynomial.toPolynomialAdjoinImageCompl F a i)",
+        "hint": {
+          "zh": "选取任意元素，通过外延性把目标化为局部条件。可参考 Polynomial.coe_mapAlgEquiv、Polynomial.coe_mapAlgHom。",
+          "en": "Apply extensionality to reduce the goal to componentwise conditions. See Polynomial.coe_mapAlgEquiv and Polynomial.coe_mapAlgHom."
+        }
+      },
+      {
+        "id": "P905493",
+        "line": 92,
+        "difficulty": 2000,
+        "title": {
+          "zh": "不可约性 · Irreducible F",
+          "en": "Irreducibility · Irreducible F"
+        },
+        "binders": "{k : Type} {K : Type} {ι : Type} [Field k] [Field K] [Algebra k K] {a : ι → K} {F : MvPolynomial ι k}",
+        "assumptions": [
+          "(∀ (F' : MvPolynomial ι k), F' ≠ 0 → (MvPolynomial.aeval a) F' = 0 → F.totalDegree ≤ F'.totalDegree)",
+          "F ≠ 0",
+          "(MvPolynomial.aeval a) F = 0"
+        ],
+        "conclusion": "Irreducible F",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 MvPolynomial.isUnit_iff_totalDegree_of_isReduced、MvPolynomial.totalDegree_eq_zero_iff_eq_C。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See MvPolynomial.isUnit_iff_totalDegree_of_isReduced and MvPolynomial.totalDegree_eq_zero_iff_eq_C."
+        }
+      },
+      {
+        "id": "P905494",
+        "line": 142,
+        "difficulty": 2000,
+        "title": {
+          "zh": "整除关系 · (∀ (s : Finset K), LinearIndepOn k … F, ¬p ∣ (σ : ι → ℕ) i",
+          "en": "Divisibility · (∀ (s : Finset K), LinearIndepOn k … F, ¬p ∣ (σ : ι → ℕ) i"
+        },
+        "binders": "{k : Type} {K : Type} {ι : Type} [Field k] [Field K] [Algebra k K] (p : ℕ)",
+        "assumptions": ["Nat.Prime p"],
+        "conclusion": "(∀ (s : Finset K), LinearIndepOn k id (↑s : Set K) → LinearIndepOn k (fun (x : K) ↦ x ^ p) (↑s : Set K)) → ∀ {a : ι → K} {F : MvPolynomial ι k}, (∀ (F' : MvPolynomial ι k), F' ≠ (0 : MvPolynomial ι k) → (MvPolynomial.aeval a : MvPolynomial ι k → K) F' = (0 : K) → MvPolynomial.totalDegree F ≤ MvPolynomial.totalDegree F') → F ≠ (0 : MvPolynomial ι k) → (MvPolynomial.aeval a : MvPolynomial ι k → K) F = (0 : K) → ∃ (i : ι), ∃ σ ∈ MvPolynomial.support F, ¬p ∣ (σ : ι → ℕ) i",
+        "hint": {
+          "zh": "否定目标，找出它和已知条件之间的矛盾。可参考 MvPolynomial.totalDegree_eq_zero_iff_eq_C、mul_le_mul_iff_of_pos_right。",
+          "en": "Negate the goal and derive a contradiction with the hypotheses. See MvPolynomial.totalDegree_eq_zero_iff_eq_C and mul_le_mul_iff_of_pos_right."
+        }
+      },
+      {
+        "id": "P905495",
+        "line": 245,
+        "difficulty": 2000,
+        "title": {
+          "zh": "联合条件 · (∀ (s : Finset K), LinearIndepOn k … k (a '' (insert n s \\ {i})))) (a i)",
+          "en": "Joint conditions · (∀ (s : Finset K), LinearIndepOn k … k (a '' (insert n s \\ {i})))) (a i)"
+        },
+        "binders": "{k : Type} {K : Type} {ι : Type} [Field k] [Field K] [Algebra k K] (p : ℕ)",
+        "assumptions": ["Nat.Prime p"],
+        "conclusion": "(∀ (s : Finset K), LinearIndepOn k id (↑s : Set K) → LinearIndepOn k (fun (x : K) ↦ x ^ p) (↑s : Set K)) → ∀ {a : ι → K} [ExpChar k p] (s : Set ι) (n : ι), (IsTranscendenceBasis k fun (i : (↑s : Type)) ↦ a (↑i : ι)) → n ∉ s → ∃ (i : ι), (IsTranscendenceBasis k fun (j : (↑(insert n s \\ {i}) : Type)) ↦ a (↑j : ι)) ∧ _root_.IsSeparable (↥(IntermediateField.adjoin k (a '' (insert n s \\ {i})))) (a i)",
+        "hint": {
+          "zh": "从已知结果中提取见证或分量，再将它们代回目标。可参考 exists_isTranscendenceBasis_and_isSeparable_of_linearIndepOn_pow、IsTranscendenceBasis.comp_equiv。",
+          "en": "Extract witnesses or components from a known result and use their properties in the goal. See exists_isTranscendenceBasis_and_isSeparable_of_linearIndepOn_pow and IsTranscendenceBasis.comp_equiv."
+        }
+      },
+      {
+        "id": "P905496",
+        "line": 268,
+        "difficulty": 2000,
+        "title": {
+          "zh": "不等性 · (∀ (s : Finset K), LinearIndepOn k … k (a '' {i}ᶜ))) K",
+          "en": "Disequality · (∀ (s : Finset K), LinearIndepOn k … k (a '' {i}ᶜ))) K"
+        },
+        "binders": "{k : Type} {K : Type} {ι : Type} [Field k] [Field K] [Algebra k K] (p : ℕ)",
+        "assumptions": ["Nat.Prime p"],
+        "conclusion": "(∀ (s : Finset K), LinearIndepOn k id (↑s : Set K) → LinearIndepOn k (fun (x : K) ↦ x ^ p) (↑s : Set K)) → ∀ {a : ι → K} (n : ι) [ExpChar k p], IntermediateField.adjoin k (Set.range a) = ⊤ → (IsTranscendenceBasis k fun (i : { i : ι // i ≠ n }) ↦ a (↑i : ι)) → ∃ (i : ι), (IsTranscendenceBasis k fun (j : { j : ι // j ≠ i }) ↦ a (↑j : ι)) ∧ Algebra.IsSeparable (↥(IntermediateField.adjoin k (a '' {i}ᶜ))) K",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 exists_isTranscendenceBasis_and_isSeparable_of_linearIndepOn_pow、isSeparable_algebraMap。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See exists_isTranscendenceBasis_and_isSeparable_of_linearIndepOn_pow and isSeparable_algebraMap."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.SplittingField.IsSplittingField",
+    "credit": "Copyright (c) 2018 Chris Hughes. All rights reserved. Authors: Chris Hughes",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905497",
+        "line": 188,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · IsSplittingField K (F) p ↔ … K (p.rootSet L)",
+          "en": "Equivalence · IsSplittingField K (F) p ↔ … K (p.rootSet L)"
+        },
+        "binders": "{K : Type} {L : Type} [Field K] [Field L] [Algebra K L] {p : K[X]} {F : IntermediateField K L}",
+        "assumptions": [],
+        "conclusion": "IsSplittingField K (↥F) p ↔ (Polynomial.map (algebraMap K ↥F) p).Splits ∧ F = IntermediateField.adjoin K (p.rootSet L)",
+        "hint": {
+          "zh": "先写出能直接推出结论的中间命题，再集中证明它。可参考 IntermediateField.adjoin_toSubalgebra_of_isAlgebraic、isAlgebraic_of_mem_rootSet。",
+          "en": "Identify a sufficient intermediate statement and prove it first. See IntermediateField.adjoin_toSubalgebra_of_isAlgebraic and isAlgebraic_of_mem_rootSet."
+        }
+      }
+    ]
+  },
+  {
+    "module": "FieldTheory.TranscendentalSeparable",
+    "credit": "Copyright (c) 2026 Nailin Guan. All rights reserved. Authors: Nailin Guan",
+    "topic": "extensions",
+    "exercises": [
+      {
+        "id": "P905498",
+        "line": 49,
+        "difficulty": 2000,
+        "title": {
+          "zh": "等价条件 · Algebra.IsSeparable k K ↔ Algebra.IsSeparablyGenerated k K ∧ Algebra.IsAlgebraic k K",
+          "en": "Equivalence · Algebra.IsSeparable k K ↔ Algebra.IsSeparablyGenerated k K ∧ Algebra.IsAlgebraic k K"
+        },
+        "binders": "(k : Type) (K : Type) [Field k] [Field K] [Algebra k K]",
+        "assumptions": [],
+        "conclusion": "Algebra.IsSeparable k K ↔ Algebra.IsSeparablyGenerated k K ∧ Algebra.IsAlgebraic k K",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 isTranscendenceBasis_iff_algebraicIndependent_isAlgebraic、Algebra.isSeparable_tower_top_of_isSeparable。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See isTranscendenceBasis_iff_algebraicIndependent_isAlgebraic and Algebra.isSeparable_tower_top_of_isSeparable."
+        }
+      },
+      {
+        "id": "P905499",
+        "line": 77,
+        "difficulty": 1800,
+        "title": {
+          "zh": "等价条件 · Algebra.IsSeparable k K ↔ … k K ∧ Algebra.IsAlgebraic k K",
+          "en": "Equivalence · Algebra.IsSeparable k K ↔ … k K ∧ Algebra.IsAlgebraic k K"
+        },
+        "binders": "(k : Type) (K : Type) [Field k] [Field K] [Algebra k K]",
+        "assumptions": [],
+        "conclusion": "Algebra.IsSeparable k K ↔ Algebra.IsTranscendentalSeparable k K ∧ Algebra.IsAlgebraic k K",
+        "hint": {
+          "zh": "选一个结论能与目标匹配的引理，把缺少的条件留作子目标。可参考 Algebra.isSeparable_iff、Algebra.isSeparable_iff_isSeparablyGenerated_and_isAlgebraic。",
+          "en": "Match the conclusion of a lemma to the goal and leave missing premises as subgoals. See Algebra.isSeparable_iff and Algebra.isSeparable_iff_isSeparablyGenerated_and_isAlgebraic."
+        }
+      }
+    ]
+  }
+]

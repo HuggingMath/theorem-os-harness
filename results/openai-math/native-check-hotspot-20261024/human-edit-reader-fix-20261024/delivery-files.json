@@ -2,7 +2,7 @@
   "schema": "human-edit-reader-delivery-files.v1",
   "root": "/home/lzh/theorem-os-runs/openai-math-d-to-s-20261022/validation/native-check-hotspot-20261024/human-edit-reader-fix-20261024",
   "buildId": "57d42932-8fa4-422c-9445-684ef0eb7a09",
-  "fileCount": 17,
+  "fileCount": 15,
   "files": [
     {
       "path": "runtime/src/solver/deliveries.ts",
@@ -70,19 +70,9 @@
       "sha256": "7fcb28c4a0a932b6ee0448205b035c74bb3fd6b4c07a6a044c160123d29a3e6f"
     },
     {
-      "path": "runtime/out/main/math-solver.js",
-      "bytes": 1729946,
-      "sha256": "73b949a6b2b9a06880110ad56f5a862320e17cf8426577d4172809cdc8d5dd7d"
-    },
-    {
       "path": "runtime/out/main/search-lean.js",
       "bytes": 173934,
       "sha256": "d20f80273318e2dd48b3b135f8a7113b8523def704673d421429cbefed750020"
-    },
-    {
-      "path": "runtime/out/main/check-lean.js",
-      "bytes": 323024,
-      "sha256": "79ca2a2203c016d231de92a3ed915490017b93ccd4128c6d8e35babb41d1a807"
     },
     {
       "path": "build-state/builds/57d42932-8fa4-422c-9445-684ef0eb7a09/manifest.json",

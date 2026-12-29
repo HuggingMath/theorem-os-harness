@@ -27,7 +27,7 @@ Honeycomb 最新的 verifier 并发配置、lease 所有权检查、raw/JSON Lea
 
 Manifest：[build-state/builds/554d6726-fa7b-4b1c-b84b-f846f20b609d/manifest.json](build-state/builds/554d6726-fa7b-4b1c-b84b-f846f20b609d/manifest.json)。
 
-可执行 solver：[runtime/out/main/math-solver.js](runtime/out/main/math-solver.js)。SHA256：`4f3b1b0feb48fe24001719d49eec473d6b77c0f2171b5ffe7d039f5dd049c7f7`。
+原构建的 solver SHA256 为 `4f3b1b0feb48fe24001719d49eec473d6b77c0f2171b5ffe7d039f5dd049c7f7`。
 
 CLI 入口：[runtime/bin/math.ts](/home/lzh/theorem-os-runs/openai-math-d-to-s-20261022/validation/native-check-hotspot-20261024/honeycomb-runtime-reuse-fix-20261024/runtime/bin/math.ts)。
 

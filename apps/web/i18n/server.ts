@@ -17,15 +17,6 @@ export const server: Record<string, string> = {
     'Pinned Lean, Mathlib and TheoremOS libraries, shared by formalization, proof and independent acceptance.',
   'Lean 标准库': 'Lean standard library',
   'Lean 核心与标准库，无第三方数学依赖。': 'Lean core and standard library, no third-party math dependencies.',
-  自然数加法: 'Natural number addition',
-  '证明两个自然数加法定理，保持原题声明不变。根据 Lean 反馈修复候选，并验收完整原题。':
-    'Prove the two natural number addition theorems without changing the original statements. Fix candidates from Lean feedback and accept the complete original problem.',
-  命题逻辑: 'Propositional logic',
-  '构造这个命题逻辑定理的 Lean 证明，保留全部参数与命题。':
-    'Construct a Lean proof of this propositional logic theorem, keeping every parameter and proposition.',
-  实数多项式: 'Real polynomial',
-  '使用 Mathlib 证明实数平方展开，可使用 ring 策略。保留原题的全部变量、类型与声明。':
-    'Use Mathlib to prove the real square expansion; the ring tactic is allowed. Keep every variable, type and declaration of the original problem.',
   'Lean 研究': 'Lean research',
   任务已进入队列: 'Task queued',
   运行已取消: 'Run cancelled',
@@ -202,17 +193,8 @@ export const server: Record<string, string> = {
   运行环境就绪: 'Run environment ready',
   '运行镜像尚未就绪，请先构建 theorem-os-worker 镜像。':
     'The run image is not ready; build the theorem-os-worker image first.',
-  '示例运行：自然数加法': 'Sample run: natural number addition',
-  '离线示例 Agent': 'Offline sample Agent',
-  '先证 add_zero：n + 0 按定义就等于 n，可以直接用 rfl。另一个定理先不要动。':
-    'Prove add_zero first: n + 0 equals n by definition, so rfl works directly. Leave the other theorem alone for now.',
-  '请用 Nat.zero_add 证明第二个定理。': 'Use Nat.zero_add to prove the second theorem.',
-  '请把对这份完整证明的审阅结论交上来。最后是否通过，以独立的 Lean 验收为准。':
-    'Please send your review of this complete proof. Whether it passes is decided by the independent Lean check.',
-  '审阅者看过了两个定理的完整证明，同意提交。最终是否通过，仍以独立的 Lean 验收为准。':
-    'The reviewer read the complete proof of both theorems and agrees to submit it. Whether it passes is still decided by the independent Lean check.',
-  '证明 Tutorial.add_zero：n + 0 按定义就等于 n。': 'Prove Tutorial.add_zero: n + 0 is n by definition.',
-  '证明 Tutorial.zero_add：可以直接用 Nat.zero_add。': 'Prove Tutorial.zero_add: Nat.zero_add proves it directly.',
+  '示例运行：康托尔定理': 'Sample run: Cantor’s theorem',
+  离线预设回放: 'Offline preset replay',
   '模块 ID 只能包含 1–64 个字母、数字、下划线或连字符。':
     'A module ID may contain only 1–64 letters, digits, underscores or hyphens.',
   '请更换模块 ID。': 'Choose a different module ID.',

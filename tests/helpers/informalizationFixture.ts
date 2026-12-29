@@ -6,7 +6,7 @@ import { prepareInformalization, type InformalizationPreparation } from '../../s
 
 // A synthetic two-module proof and a handwritten extraction report for contract tests only, never benchmark evidence.
 export const INFORMALIZATION_NONCE = '0123456789abcdef0123456789abcdef';
-export const LIB_SOURCE = 'theorem lib_fact (n : Nat) : n + 0 = n := rfl\n';
+export const LIB_SOURCE = 'theorem lib_fact (n : Nat) : n % 6 + 6 * (n / 6) = n := Nat.mod_add_div n 6\n';
 export const PROOF_SOURCE = [
   'import Lib',
   '',
@@ -17,7 +17,7 @@ export const PROOF_SOURCE = [
   '  unfold double',
   '  omega',
   '',
-  'theorem double_add_zero (n : Nat) : double (n + 0) = 2 * n := by',
+  'theorem double_division (n : Nat) : double (n % 6 + 6 * (n / 6)) = 2 * n := by',
   '  rw [lib_fact]',
   '  exact double_eq n',
   '',
@@ -73,14 +73,14 @@ const unit = (
 export function informalizationReport(nonce = INFORMALIZATION_NONCE) {
   return {
     nonce,
-    target: 'double_add_zero',
+    target: 'double_division',
     axioms: ['propext'],
     units: [
       unit(
-        'double_add_zero',
+        'double_division',
         'theorem',
         'Proof',
-        'theorem double_add_zero (n : Nat) : double (n + 0) = 2 * n := by\n  rw [lib_fact]\n  exact double_eq n',
+        'theorem double_division (n : Nat) : double (n % 6 + 6 * (n / 6)) = 2 * n := by\n  rw [lib_fact]\n  exact double_eq n',
         ['double'],
         ['double', 'double_eq', 'lib_fact'],
         ['Eq.mpr', 'Nat'],
@@ -103,7 +103,15 @@ export function informalizationReport(nonce = INFORMALIZATION_NONCE) {
         [],
         ['HAdd.hAdd', 'Nat'],
       ),
-      unit('lib_fact', 'theorem', 'Lib', 'theorem lib_fact (n : Nat) : n + 0 = n := rfl', [], [], ['rfl', 'Nat']),
+      unit(
+        'lib_fact',
+        'theorem',
+        'Lib',
+        'theorem lib_fact (n : Nat) : n % 6 + 6 * (n / 6) = n := Nat.mod_add_div n 6',
+        [],
+        [],
+        ['Nat.mod_add_div', 'Nat'],
+      ),
     ],
     library: [
       {
@@ -148,7 +156,7 @@ export function informalizationGoalsReport(module: string, nonce = INFORMALIZATI
             record('import Lib', [], []),
             record('unfold double', [goal('double n = 2 * n')], [goal('n + n = 2 * n')]),
             record('omega', [goal('n + n = 2 * n')], []),
-            record('rw [lib_fact]', [goal('double (n + 0) = 2 * n')], [goal('double n = 2 * n')]),
+            record('rw [lib_fact]', [goal('double (n % 6 + 6 * (n / 6)) = 2 * n')], [goal('double n = 2 * n')]),
             record('exact double_eq n', [goal('double n = 2 * n')], []),
           ],
   };
@@ -172,9 +180,10 @@ export function informalizationFixture(
     proofId: 'synthetic_double',
     proofFile: path.join(project, 'Proof.lean'),
     projectRoot: project,
-    target: 'double_add_zero',
+    target: 'double_division',
     environment: 'standard',
-    statement: 'Show that double (n + 0) is 2n.',
+    statement:
+      'Reconstruct n from its quotient and remainder modulo six, then prove that doubling the result gives 2n.',
     language: 'zh',
     writer: presetAuthor,
     auditors: [

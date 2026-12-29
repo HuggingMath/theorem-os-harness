@@ -55,7 +55,7 @@ function fixture() {
     policy: 'task-preserving-v1',
     targets: [
       {
-        targetName: 'addition',
+        targetName: 'cube_mod_six',
         originalFragment: input.original,
         sourceClaim: input.original,
         candidateClaim: input.original,
@@ -65,7 +65,10 @@ function fixture() {
         conclusionDependencies: ['b0'],
       },
     ],
-    sourceContract: { source: snapshot.source, pairs: [{ candidateTarget: 'addition', referenceTarget: 'addition' }] },
+    sourceContract: {
+      source: snapshot.source,
+      pairs: [{ candidateTarget: 'cube_mod_six', referenceTarget: 'cube_mod_six' }],
+    },
   };
   return { input, review, request: fidelityReferenceInput(snapshot, review.fidelity) };
 }

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { bootstrapLocalExample } from '../src/math/localExample';
+import { bootstrapResidueTask } from './helpers/residueFixture';
 import { mathDigest } from '../src/math/mathRuntimeIo';
 import {
   mathToolGuide,
@@ -248,7 +248,7 @@ describe('math tools in research context', () => {
     directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'math-tools-context-')));
     roots.push(directory);
     workspace = path.join(directory, 'workspace');
-    problem = readSolverProblem(workspace, bootstrapLocalExample(workspace).activeProblemPath);
+    problem = readSolverProblem(workspace, bootstrapResidueTask(workspace).activeProblemPath);
     state = {
       schema: 'deepscientist.math.solver.v1',
       runId: 'tools-fixture',

@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,11 +20,11 @@ const alice = 'account:trial-alice',
   bob = 'account:trial-bob',
   carol = 'account:trial-carol';
 const original =
-  'theorem preserved : 1 = 1 := by rfl\nnamespace Research\ntheorem target (n : Nat) : n + 0 = n := by sorry\nend Research\n';
+  'theorem preserved (a b : Nat) : Nat.gcd a b * Nat.lcm a b = a * b := Nat.gcd_mul_lcm a b\nnamespace Research\ntheorem target (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\nend Research\n';
 const environmentDigest = mathDigest('recorded-runtime-environment-identity');
 const commit = 'a'.repeat(40),
   sourceDigest = mathDigest(original),
-  proof = 'by\n  exact Shared.zero n';
+  proof = 'by\n  exact Shared.cube_mod_six n';
 const cleanups: (() => Promise<unknown>)[] = [];
 const directories: string[] = [];
 afterEach(async () => {
@@ -32,12 +33,12 @@ afterEach(async () => {
 });
 function setup(
   storage = new WebStorage(),
-  moduleSource = 'namespace Shared\ntheorem zero (n : Nat) : n + 0 = n := by simp\nend Shared\n',
+  moduleSource = `namespace Shared\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\nend Shared\n`,
 ) {
   const sample = structuredClone(loadWebSample()!),
     run = sample.run;
   run.id = 'trial-run';
-  run.title = 'Exact addition goal';
+  run.title = 'Exact congruence goal';
   run.source = original;
   run.environment = 'standard';
   run.status = 'completed';
@@ -51,13 +52,13 @@ function setup(
     {
       id: 'target',
       kind: 'goal',
-      objective: 'Prove addition',
+      objective: 'Prove congruence',
       group: 'main',
       status: 'working',
       control: 'active',
       version: 'task-v1',
       theorem: 'Research.target',
-      type: '(n : Nat) : n + 0 = n',
+      type: '(n : Nat) : n ^ 3 % 6 = n % 6',
       premises: ['n : Nat'],
       plannedDependencies: [],
       attempts: 1,
@@ -73,7 +74,7 @@ function setup(
       {
         id: 'target',
         kind: 'goal',
-        objective: 'Prove addition',
+        objective: 'Prove congruence',
         dependsOn: [],
         revision: 1,
         proofPath: 'Main.lean',
@@ -125,7 +126,11 @@ function setup(
           environment: 'standard',
           environmentDigest: getLeanTaskEnvironment('standard').dependencyDigest,
           declarations: [
-            { name: 'Shared.zero', type: '(n : Nat) : n + 0 = n', file: 'Submission/Library/Shared.lean' },
+            {
+              name: 'Shared.cube_mod_six',
+              type: '(n : Nat) : n ^ 3 % 6 = n % 6',
+              file: 'Submission/Library/Shared.lean',
+            },
           ],
           pack: {
             schema: 'theorem-os.library-pack.v1',
@@ -168,7 +173,7 @@ async function publish(
   const asset = fixture.assets.create(alice, {
     requestId,
     type: 'mathematics',
-    name: 'Addition identity',
+    name: 'Cubic congruence',
     content: { source: { kind: 'run', runId: 'published-fixture', commit } },
   });
   const preview = await fixture.assets.preview(alice, asset.id);
@@ -195,7 +200,7 @@ function candidate(
     requestId,
     releaseDigest: release.digest,
     target: target.ref,
-    declaration: 'Shared.zero',
+    declaration: 'Shared.cube_mod_six',
     proof,
     argumentNotes: 'Library n maps to task n',
     missingPremises: 'None',
@@ -224,7 +229,11 @@ function project(
 ) {
   fixture.run.source = baseline.trim();
   fixture.storage.saveRun(alice, fixture.run);
-  let value = fixture.projects.create(alice, { requestId: 'shared', title: 'Shared addition', visibility: 'members' });
+  let value = fixture.projects.create(alice, {
+    requestId: 'shared',
+    title: 'Shared congruence',
+    visibility: 'members',
+  });
   value = fixture.projects.setMember(alice, value.id, fixture.projects.identity(bob), {
     requestId: 'member',
     expectedRevision: value.revision,
@@ -233,7 +242,7 @@ function project(
   value = fixture.projects.addVersion(alice, value.id, {
     requestId: 'statement',
     expectedRevision: value.revision,
-    statement: 'Addition identity',
+    statement: 'Cubic congruence',
     source: baseline,
     environment: 'standard',
   });
@@ -274,7 +283,7 @@ async function proposal(fixture: ReturnType<typeof setup>, installed = false, ba
   const input = {
     requestId: 'propose',
     kind: 'proof-submission',
-    text: 'Use the checked addition lemma.',
+    text: 'Use the checked congruence lemma.',
     visibility: 'members',
     target,
     source: trial.source,
@@ -441,11 +450,11 @@ describe('isolated Library mathematics trials', () => {
     async header => {
       const f = setup(
         new WebStorage(),
-        'module\n\nnamespace Shared\npublic theorem zero (n : Nat) : n + 0 = n := by simp\nend Shared\n',
+        `module\n\nnamespace Shared\npublic theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\nend Shared\n`,
       );
       const baseline =
         `-- User source\n${header}public import Init\n\n` +
-        original.replace('theorem target', '/-- Addition by zero. -/\npublic theorem target');
+        original.replace('theorem target', '/-- Cubes modulo six. -/\npublic theorem target');
       f.run.source = baseline;
       advance(f, value => {
         value.sources[0].source = baseline;
@@ -486,7 +495,7 @@ describe('isolated Library mathematics trials', () => {
     await fixture.trials.check(alice, draft.id, checkInput(draft));
     expect(fixture.calls[0].candidateTarget).toEqual({
       name: 'Research.target',
-      expectedType: '(n : Nat) : n + 0 = n',
+      expectedType: '(n : Nat) : n ^ 3 % 6 = n % 6',
     });
     delete fixture.run.observation!.inspection.tasks[0].type;
     denied(
@@ -834,7 +843,7 @@ describe('Library candidates as reviewed task proposals', () => {
       { shared, feedback } = await proposal(fixture);
     const revisedSource =
       feedback.payload && 'source' in feedback.payload
-        ? feedback.payload.source.replace('exact Shared.zero n', 'simpa using Shared.zero n')
+        ? feedback.payload.source.replace('exact Shared.cube_mod_six n', 'simpa using Shared.cube_mod_six n')
         : '';
     const revised = fixture.projects.submitFeedback(alice, shared.id, {
       requestId: 'revise',
@@ -1006,7 +1015,7 @@ describe('private Library trial history and personal follow-through', () => {
     const before = f.projects.addVersion(alice, shared.id, {
       requestId: 'earlier-environment',
       expectedRevision: f.projects.detail(alice, shared.id).revision,
-      statement: 'Addition identity',
+      statement: 'Cubic congruence',
       source,
       environment: 'standard',
       environmentDigest,
@@ -1074,7 +1083,7 @@ describe('private Library trial history and personal follow-through', () => {
     denied(() => f.trials.get(alice, draft.id), 409);
     const historical = f.trials.history(alice, draft.id);
     expect(historical).toMatchObject({ current: false, personalAttempt: false, trial: checked });
-    expect(historical.libraryPack.modules[0].source).toContain('theorem zero');
+    expect(historical.libraryPack.modules[0].source).toContain('theorem cube_mod_six');
     expect(historical.dependencySources[0].file).toBe('Submission/Base.lean');
     expect(f.trials.historyList(alice).items[0]).toMatchObject({
       id: draft.id,

@@ -17,7 +17,7 @@ import type {
 } from '../apps/web/researchPersonalTypes';
 import type { WebJobs } from '../apps/web/jobs';
 import type { WebRun } from '../apps/web/shared';
-import { loadWebSample } from '../apps/web/sample';
+import { loadCooperativeSample } from './helpers/cooperativeSample';
 import { canonicalMathJson, mathDigest } from '../src/math/mathRuntimeIo';
 import { researchStatementIdentity } from '../apps/web/client/researchOverviewModel';
 import { workbenchDestination, workbenchReturn } from '../apps/web/shared';
@@ -48,7 +48,7 @@ function fixture(storage = new WebStorage()) {
     runs.set(owner, [...(runs.get(owner) ?? []).filter(item => item.id !== run.id), run]);
   };
   const personal = new WebResearchPersonal({ storage, projects, jobs, problems });
-  const sample = loadWebSample()!,
+  const sample = loadCooperativeSample(),
     run = structuredClone(sample.run);
   run.id = crypto.randomUUID();
   run.source = run.source.trim();

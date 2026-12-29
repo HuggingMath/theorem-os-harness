@@ -45,6 +45,11 @@ import {
   type WebEnvironment,
 } from './shared';
 import { methodMentions, type MethodRecord, practiceCalibrationRules, practiceDifficulties } from './communityTypes';
+import { competitionPractice, practiceTopics } from './competitionPractice';
+import { olympiadPractice } from './olympiadPractice';
+import { mathlibPractice } from './mathlibPractice';
+import { workbookPractice } from './workbookPractice';
+import { derivationPractice } from './derivationPractice';
 
 /**
  * Community open solving: an administrator publishes a frozen Lean goal, signed-in people (or their agents, with a
@@ -107,6 +112,7 @@ import type {
   PracticeList,
   PracticeNotification,
   PracticeOverview,
+  PracticeRefresh,
   PracticePlan,
   PracticePlanItem,
   PracticePost,
@@ -1375,470 +1381,12 @@ const practiceProblem = (record: Contribution): PracticeProblem => ({
   prelude: record.prelude,
 });
 
-const algebra = { zh: '代数', en: 'Algebra' };
-const numberTheory = { zh: '数论', en: 'Number theory' };
-const combinatorics = { zh: '组合数学', en: 'Combinatorics' };
+const { algebra, numbertheory: numberTheory, combinatorics } = practiceTopics;
 const pascalPrelude = `def choose : Nat → Nat → Nat
   | _, 0 => 1
   | 0, _ + 1 => 0
   | n + 1, k + 1 => choose n k + choose n (k + 1)`;
 const lessons: PracticeProblem[] = [
-  {
-    id: 'P001',
-    difficulty: 800,
-    title: { zh: '从合取推出左项', en: 'Left projection' },
-    topic: { zh: '命题逻辑', en: 'Logic' },
-    description: { zh: '已知命题 P 和 Q 同时成立。证明 P 成立。', en: 'Assume that both P and Q hold. Prove P.' },
-    statement: '∀ P Q : Prop, P ∧ Q → P',
-    hint: {
-      zh: '用 intro P Q pair 引入假设。pair.left 和 pair.right 分别是什么？',
-      en: 'Start with intro P Q pair. What are the types of pair.left and pair.right?',
-    },
-  },
-  {
-    id: 'P002',
-    difficulty: 800,
-    title: { zh: '交换合取的两项', en: 'Swapping a conjunction' },
-    topic: { zh: '命题逻辑', en: 'Logic' },
-    description: {
-      zh: '已知 P 和 Q 同时成立。按相反顺序构造 Q 与 P 的合取。',
-      en: 'Given P and Q together, construct a conjunction with Q first and P second.',
-    },
-    statement: '∀ P Q : Prop, P ∧ Q → Q ∧ P',
-    hint: {
-      zh: '引入 P、Q 和合取假设后，用 constructor 把目标分成两项。',
-      en: 'Introduce P, Q and the hypothesis, then use constructor to split the goal.',
-    },
-  },
-  {
-    id: 'P003',
-    difficulty: 1000,
-    title: { zh: '串联两个蕴含', en: 'Chaining implications' },
-    topic: { zh: '函数应用', en: 'Function application' },
-    description: {
-      zh: '若 P 可以推出 Q，且 Q 可以推出 R，证明 P 可以推出 R。',
-      en: 'If P implies Q and Q implies R, prove that P implies R.',
-    },
-    statement: '∀ P Q R : Prop, (P → Q) → (Q → R) → P → R',
-    hint: {
-      zh: '把两个蕴含看成函数。先构造一个 Q 的证明，再用它构造 R 的证明。',
-      en: 'Treat each implication as a function. Build a proof of Q, then use it to prove R.',
-    },
-  },
-  {
-    id: 'P004',
-    difficulty: 800,
-    title: { zh: '等式换向', en: 'Reversing an equality' },
-    topic: { zh: '等式', en: 'Equality' },
-    description: {
-      zh: '两个自然数相等。交换等号两边，证明等式依然成立。',
-      en: 'Given an equality of natural numbers, prove it in the opposite direction.',
-    },
-    statement: '∀ a b : Nat, a = b → b = a',
-    hint: { zh: '等式证明 h 有一个方法 h.symm。', en: 'Inspect the type of h.symm for an equality h.' },
-  },
-  {
-    id: 'P005',
-    difficulty: 800,
-    title: { zh: '构造合取', en: 'Building a conjunction' },
-    topic: { zh: '命题逻辑', en: 'Logic' },
-    description: {
-      zh: '分别给出 P 和 Q 的证明，把它们组合成一个证明。',
-      en: 'Combine separate proofs of P and Q into one proof of their conjunction.',
-    },
-    statement: '∀ P Q : Prop, P → Q → P ∧ Q',
-    hint: { zh: '用 ⟨左项, 右项⟩ 构造合取。', en: 'Use ⟨left, right⟩ to construct a conjunction.' },
-  },
-  {
-    id: 'P006',
-    difficulty: 800,
-    title: { zh: '任选其一', en: 'One side is enough' },
-    topic: { zh: '命题逻辑', en: 'Logic' },
-    description: { zh: '只知道 Q 成立，证明 P 或 Q 成立。', en: 'Knowing only Q, prove that P or Q holds.' },
-    statement: '∀ P Q : Prop, Q → P ∨ Q',
-    hint: { zh: 'Or.inl 和 Or.inr 分别接受哪一项的证明？', en: 'Which side does each of Or.inl and Or.inr expect?' },
-  },
-  {
-    id: 'P007',
-    difficulty: 800,
-    title: { zh: '寻找后继', en: 'A successor witness' },
-    topic: { zh: '自然数', en: 'Natural numbers' },
-    description: {
-      zh: '对每个自然数 n，找出一个等于 n + 1 的自然数。',
-      en: 'For each natural number n, exhibit a natural number equal to n + 1.',
-    },
-    statement: '∀ n : Nat, ∃ m : Nat, m = n + 1',
-    hint: { zh: '给出具体的 m 后，看看等式能否用 rfl 解决。', en: 'After choosing m, try rfl on the equality.' },
-  },
-  {
-    id: 'P008',
-    difficulty: 1000,
-    title: { zh: '传递等式', en: 'An equality chain' },
-    topic: { zh: '等式', en: 'Equality' },
-    description: { zh: '已知 a 和 c 都等于 b，证明 a 等于 c。', en: 'Both a and c equal b. Prove that a equals c.' },
-    statement: '∀ a b c : Nat, a = b → c = b → a = c',
-    hint: {
-      zh: '把两个等式改写到同一边，或先反转第二个等式。',
-      en: 'Rewrite both sides, or reverse the second equality before using transitivity.',
-    },
-  },
-  {
-    id: 'P009',
-    difficulty: 1000,
-    title: { zh: '函数保持相等', en: 'Equal inputs, equal outputs' },
-    topic: { zh: '函数应用', en: 'Function application' },
-    description: {
-      zh: '把相等的自然数输入同一个函数，证明输出相等。',
-      en: 'Show that a function produces equal outputs for equal natural number inputs.',
-    },
-    statement: '∀ (f : Nat → Nat) (a b : Nat), a = b → f a = f b',
-    hint: { zh: 'rw 可以改写函数参数。', en: 'Use rw to rewrite an argument under a function.' },
-  },
-  {
-    id: 'P010',
-    difficulty: 1000,
-    title: { zh: '逆否命题', en: 'Contraposition' },
-    topic: { zh: '命题逻辑', en: 'Logic' },
-    description: {
-      zh: '若 P 蕴含 Q，而 Q 不成立，证明 P 也不成立。',
-      en: 'Given that P implies Q and Q is false, prove that P is false.',
-    },
-    statement: '∀ P Q : Prop, (P → Q) → ¬ Q → ¬ P',
-    hint: { zh: '把 ¬ P 看成 P → False。', en: 'Read ¬ P as P → False.' },
-  },
-  {
-    id: 'P011',
-    difficulty: 1000,
-    title: { zh: '交换前两个加数', en: 'Exchanging two summands' },
-    topic: { zh: '自然数', en: 'Natural numbers' },
-    description: {
-      zh: '三个自然数相加时，交换前两个加数不改变和。',
-      en: 'Swap the first two terms in a right-associated sum of three natural numbers.',
-    },
-    statement: '∀ a b c : Nat, a + (b + c) = b + (a + c)',
-    hint: {
-      zh: '反向使用 Nat.add_assoc，把要交换的两项放到一起。',
-      en: 'Use Nat.add_assoc backwards to group the first two terms.',
-    },
-  },
-  {
-    id: 'P012',
-    difficulty: 1000,
-    title: { zh: '两次作用还原输入', en: 'Undoing a function twice' },
-    topic: { zh: '函数应用', en: 'Function application' },
-    description: {
-      zh: '函数 f 连用两次会还原输入。证明它在相等的输出上必有相等的输入。',
-      en: 'Applying f twice restores every input. Show that equal outputs imply equal inputs.',
-    },
-    statement: '∀ f : Nat → Nat, (∀ x, f (f x) = x) → ∀ a b, f a = f b → a = b',
-    hint: { zh: '对已知等式两边再作用一次 f，然后化简。', en: 'Apply f to both sides with congrArg and simplify.' },
-  },
-  {
-    id: 'P013',
-    difficulty: 1200,
-    title: { zh: '分情况推出结论', en: 'A common conclusion' },
-    topic: { zh: '命题逻辑', en: 'Logic' },
-    description: {
-      zh: 'P 和 Q 各自都能推出 R，且至少一个成立。证明 R。',
-      en: 'Each of P and Q implies R, and at least one holds. Prove R.',
-    },
-    statement: '∀ P Q R : Prop, (P → R) → (Q → R) → P ∨ Q → R',
-    hint: {
-      zh: '用 cases 拆开析取，两个分支各用一个蕴含。',
-      en: 'Split the disjunction with cases. Use one implication per branch.',
-    },
-  },
-  {
-    id: 'P014',
-    difficulty: 1200,
-    title: { zh: '拼接后的长度', en: 'Length after appending' },
-    topic: { zh: '列表', en: 'Lists' },
-    description: {
-      zh: '把两个自然数列表首尾拼接，证明结果的长度是原来两个长度之和。',
-      en: 'Prove that appending two lists of natural numbers adds their lengths.',
-    },
-    statement: '∀ xs ys : List Nat, (xs ++ ys).length = xs.length + ys.length',
-    hint: {
-      zh: '对第一个列表归纳，非空时用 Nat.succ_add。',
-      en: 'Induct on the first list and use Nat.succ_add in the cons case.',
-    },
-  },
-  {
-    id: 'P015',
-    difficulty: 1200,
-    title: { zh: '运送一个见证', en: 'Transporting a witness' },
-    topic: { zh: '命题逻辑', en: 'Logic' },
-    description: {
-      zh: '每个满足 P 的自然数都满足 Q。若有数满足 P，证明有数满足 Q。',
-      en: 'Every natural number satisfying P also satisfies Q. Transport an existence proof from P to Q.',
-    },
-    statement: '∀ P Q : Nat → Prop, (∀ n, P n → Q n) → (∃ n, P n) → ∃ n, Q n',
-    hint: {
-      zh: '用 obtain ⟨n, hn⟩ := h 拆开存在量词，再复用同一个 n。',
-      en: 'Unpack the existential with obtain ⟨n, hn⟩ := h and reuse n.',
-    },
-  },
-  {
-    id: 'P016',
-    difficulty: 1200,
-    title: { zh: '重复加二', en: 'Adding two repeatedly' },
-    topic: { zh: '归纳', en: 'Induction' },
-    description: {
-      zh: '从零开始，每一步加二。证明走 n 步后的结果是 n + n。',
-      en: 'Start at zero and add two at each step. Prove that n steps give n + n.',
-    },
-    prelude: 'def steps : Nat → Nat\n  | 0 => 0\n  | n + 1 => steps n + 2',
-    statement: '∀ n : Nat, steps n = n + n',
-    hint: {
-      zh: '对 n 归纳，展开 steps 后改写归纳假设。',
-      en: 'Induct on n, unfold steps and rewrite using the induction hypothesis.',
-    },
-  },
-  {
-    id: 'P017',
-    difficulty: 1200,
-    title: { zh: '映射与拼接', en: 'Mapping a concatenation' },
-    topic: { zh: '列表', en: 'Lists' },
-    description: {
-      zh: '先拼接再逐项应用 f，与先分别应用 f 再拼接，得到相同列表。',
-      en: 'Mapping f after concatenation gives the same list as concatenating the two mapped lists.',
-    },
-    statement: '∀ (f : Nat → Nat) (xs ys : List Nat), (xs ++ ys).map f = xs.map f ++ ys.map f',
-    hint: {
-      zh: '选择会使 ++ 归约的那个列表作为归纳变量。',
-      en: 'Induct on the list whose constructors make ++ reduce.',
-    },
-  },
-  {
-    id: 'P018',
-    difficulty: 1400,
-    title: { zh: '反转两次', en: 'Reversing twice' },
-    topic: { zh: '列表', en: 'Lists' },
-    description: {
-      zh: '用给出的翻转函数反转一个列表两次，证明得到原列表。',
-      en: 'Prove that applying the given reversal function twice restores any list.',
-    },
-    prelude: 'def flipList : List Nat → List Nat\n  | [] => []\n  | x :: xs => flipList xs ++ [x]',
-    statement: '∀ xs : List Nat, flipList (flipList xs) = xs',
-    hint: {
-      zh: '先归纳证明 flipList (xs ++ [x]) = x :: flipList xs。',
-      en: 'First prove by induction that flipList (xs ++ [x]) = x :: flipList xs.',
-    },
-  },
-  {
-    id: 'P019',
-    difficulty: 1400,
-    title: { zh: '复合倍数', en: 'Composing multiples' },
-    topic: { zh: '自然数', en: 'Natural numbers' },
-    description: {
-      zh: 'b 是 a 的倍数，c 是 b 的倍数。显式构造一个乘数说明 c 是 a 的倍数。',
-      en: 'Given b as a multiple of a and c as a multiple of b, construct the multiplier from a to c.',
-    },
-    statement: '∀ a b c : Nat, (∃ k, b = a * k) → (∃ m, c = b * m) → ∃ t, c = a * t',
-    hint: {
-      zh: '拆出两个乘数，把它们的乘积作为见证。',
-      en: 'Unpack both multipliers and use their product as the witness.',
-    },
-  },
-  {
-    id: 'P020',
-    difficulty: 1400,
-    title: { zh: '交与并的分配律', en: 'Intersection distributes over union' },
-    topic: { zh: '命题逻辑', en: 'Logic' },
-    description: {
-      zh: '用谓词表示集合。逐点证明 A 与 B、C 的并集相交，等价于两个交集再取并集。',
-      en: 'Represent sets by predicates. Prove the distributive law for intersection over union at each point.',
-    },
-    statement: '∀ (A B C : Nat → Prop) (x : Nat), A x ∧ (B x ∨ C x) ↔ (A x ∧ B x) ∨ (A x ∧ C x)',
-    hint: {
-      zh: '用 constructor 分成两个方向，每个方向各拆一次析取。',
-      en: 'Split the equivalence with constructor, then handle a disjunction in each direction.',
-    },
-  },
-  {
-    id: 'P021',
-    difficulty: 1400,
-    title: { zh: '带累加器的求和', en: 'An accumulator for sums' },
-    topic: { zh: '归纳', en: 'Induction' },
-    description: {
-      zh: '证明带初始值的列表求和，等于初始值加上从零开始求得的和。',
-      en: 'Show that summing with an initial value equals that value plus the sum starting at zero.',
-    },
-    prelude: 'def accumulate : List Nat → Nat → Nat\n  | [], acc => acc\n  | x :: xs, acc => accumulate xs (acc + x)',
-    statement: '∀ (xs : List Nat) (acc : Nat), accumulate xs acc = acc + accumulate xs 0',
-    hint: {
-      zh: '归纳时让累加器保持任意，这样可以对不同的初值使用归纳假设。',
-      en: 'Keep the accumulator general so you can use the induction hypothesis at different initial values.',
-    },
-  },
-  {
-    id: 'P022',
-    difficulty: 1600,
-    title: { zh: '相邻自然数的乘积', en: 'A product of neighbors' },
-    topic: { zh: '自然数', en: 'Natural numbers' },
-    description: {
-      zh: '证明任意两个连续自然数的乘积是偶数，给出它一半的存在性证明。',
-      en: 'Prove that the product of consecutive natural numbers is even by exhibiting its half.',
-    },
-    statement: '∀ n : Nat, ∃ k : Nat, n * (n + 1) = k + k',
-    hint: {
-      zh: '考虑从 n 到 n + 1 时乘积增加了多少。用分配律展开共同的因子。',
-      en: 'How much does the product increase at each step? Expand around the common factor.',
-    },
-  },
-  {
-    id: 'P023',
-    difficulty: 1600,
-    title: { zh: '严格递增的下界', en: 'A lower bound on growth' },
-    topic: { zh: '归纳', en: 'Induction' },
-    description: {
-      zh: '函数 f 每前进一步都严格增加。证明从任意起点 n 前进 k 步，函数值至少增加 k。',
-      en: 'A function increases strictly at every step. Starting at any n, show that k steps increase its value by at least k.',
-    },
-    statement: '∀ f : Nat → Nat, (∀ n, f n < f (n + 1)) → ∀ n k, f n + k ≤ f (n + k)',
-    hint: {
-      zh: '对步数 k 归纳，把一步严格增长写成后继的非严格不等式。',
-      en: 'Induct on the number of steps. Interpret strict growth as a weak bound on a successor.',
-    },
-  },
-  {
-    id: 'P024',
-    difficulty: 1600,
-    title: { zh: '三角数恒等式', en: 'The triangular number identity' },
-    topic: { zh: '归纳', en: 'Induction' },
-    description: {
-      zh: '从 1 加到 n，把和翻倍。证明它等于 n 与其后继的乘积，包含 n = 0 的情形。',
-      en: 'Double the sum from 1 to n. Show that it equals n times its successor, including the empty sum.',
-    },
-    prelude: 'def triangle : Nat → Nat\n  | 0 => 0\n  | n + 1 => triangle n + (n + 1)',
-    statement: '∀ n : Nat, 2 * triangle n = n * (n + 1)',
-    hint: {
-      zh: '展开递推，用 Nat.mul_add 分配左边的 2，再在右边找出归纳假设中的乘积。',
-      en: 'Expand the recurrence and distribute 2 using Nat.mul_add. Locate the previous product on the right.',
-    },
-  },
-  {
-    id: 'P025',
-    difficulty: 1000,
-    topic: algebra,
-    title: { zh: '提取公因子', en: 'Factoring a common term' },
-    description: {
-      zh: '两个乘积中，公共因子分别在左边和右边。把它们的和写成一个乘积。',
-      en: 'The common factor appears on opposite sides in two products. Write their sum as one product.',
-    },
-    statement: '∀ a b c : Nat, a * b + c * a = a * (b + c)',
-    hint: {
-      zh: '先用 Nat.mul_comm 调整第二项，再反向使用分配律。',
-      en: 'Reorder the second product with Nat.mul_comm before factoring.',
-    },
-  },
-  {
-    id: 'P026',
-    difficulty: 1000,
-    topic: algebra,
-    title: { zh: '消去共同偏移量', en: 'Cancelling an offset' },
-    description: {
-      zh: '等式两边加上了同一个常数，位置不同。证明原来的两个数相等。',
-      en: 'The same offset was added on different sides of two numbers. Recover their equality.',
-    },
-    statement: '∀ x y c : Nat, c + x = y + c → x = y',
-    hint: {
-      zh: '把偏移量都移到左侧，再用 Nat.add_left_cancel。',
-      en: 'Put both offsets on the left, then use Nat.add_left_cancel.',
-    },
-  },
-  {
-    id: 'P027',
-    difficulty: 1200,
-    topic: algebra,
-    title: { zh: '相同的正比例缩放', en: 'Equal positive scalings' },
-    description: {
-      zh: '两组数的和乘上同一个正整数后相等。证明这两组数的和相等。',
-      en: 'Two sums agree after scaling each term by the same positive integer. Show the sums agree.',
-    },
-    statement: '∀ a b c d k : Nat, 0 < k → k * a + k * b = k * c + k * d → a + b = c + d',
-    hint: {
-      zh: 'Nat.eq_of_mul_eq_mul_left 需要正性条件。先看它把目标变成什么。',
-      en: 'Nat.eq_of_mul_eq_mul_left needs positivity. Inspect the resulting scaled equation.',
-    },
-  },
-  {
-    id: 'P028',
-    difficulty: 1200,
-    topic: algebra,
-    title: { zh: '复合两次仿射变换', en: 'Composing affine maps' },
-    description: {
-      zh: '先计算 c·x+d，再对结果做变换 y ↦ a·y+b。求出复合变换的系数和常数项。',
-      en: 'Apply y ↦ a·y+b to c·x+d. Identify the coefficient and the constant of the composition.',
-    },
-    statement: '∀ a b c d x : Nat, a * (c * x + d) + b = (a * c) * x + (a * d + b)',
-    hint: {
-      zh: '先展开外层乘法，再分别调整乘法和加法的括号。',
-      en: 'Distribute the outer product, then reassociate multiplication and addition.',
-    },
-  },
-  {
-    id: 'P029',
-    difficulty: 1400,
-    topic: algebra,
-    title: { zh: '完全平方公式', en: 'Square of a sum' },
-    description: {
-      zh: '展开两个自然数之和的平方，合并两个交叉项。',
-      en: 'Expand the square of a sum of two natural numbers and collect the cross terms.',
-    },
-    statement: '∀ a b : Nat, (a + b) * (a + b) = a * a + 2 * (a * b) + b * b',
-    hint: {
-      zh: '分别用 Nat.add_mul 和 Nat.mul_add 展开。把 b * a 改写成 a * b。',
-      en: 'Expand with Nat.add_mul and Nat.mul_add. Rewrite b * a as a * b.',
-    },
-  },
-  {
-    id: 'P030',
-    difficulty: 1400,
-    topic: algebra,
-    title: { zh: '加性函数由一点决定', en: 'An additive map is determined at one' },
-    description: {
-      zh: '从自然数到自然数的函数保持加法。证明只需知道 f(1) 就能确定所有函数值。',
-      en: 'A map on natural numbers preserves addition. Prove that its value at one determines every value.',
-    },
-    statement: '∀ f : Nat → Nat, (∀ a b, f (a + b) = f a + f b) → ∀ n, f n = n * f 1',
-    hint: {
-      zh: '先把加性条件用于 0 + 0，确定 f 0。再对 n 归纳。',
-      en: 'Apply additivity to 0 + 0 to determine f 0. Then induct on n.',
-    },
-  },
-  {
-    id: 'P031',
-    difficulty: 1600,
-    topic: algebra,
-    title: { zh: '分段计算连乘', en: 'Splitting a repeated product' },
-    description: {
-      zh: '从 1 开始反复乘以同一个数。证明可以把总步数拆成两段，分别计算后相乘。',
-      en: 'Multiply by the same number repeatedly, starting from one. Split the steps into two blocks and multiply their results.',
-    },
-    prelude: 'def repeatMul (base : Nat) : Nat → Nat\n  | 0 => 1\n  | n + 1 => repeatMul base n * base',
-    statement: '∀ base m n : Nat, repeatMul base (m + n) = repeatMul base m * repeatMul base n',
-    hint: {
-      zh: '对第二段的长度归纳，使 m + (n + 1) 与递推定义匹配。',
-      en: 'Induct on the second length so m + (n + 1) matches the recurrence.',
-    },
-  },
-  {
-    id: 'P032',
-    difficulty: 1600,
-    topic: algebra,
-    title: { zh: '奇数层铺正方形', en: 'Building squares in odd layers' },
-    description: {
-      zh: '第 n+1 层增加 2n+1 个格子。证明前 n 层共有 n² 个格子。',
-      en: 'Layer n+1 contributes 2n+1 cells. Prove that the first n layers contain n² cells.',
-    },
-    prelude: 'def layers : Nat → Nat\n  | 0 => 0\n  | n + 1 => layers n + (2 * n + 1)',
-    statement: '∀ n : Nat, layers n = n * n',
-    hint: {
-      zh: '在归纳步把 (n+1)·(n+1) 按两个因子依次展开，找出 n·n。',
-      en: 'Expand both successor factors of (n+1)·(n+1) to recover n·n in the induction step.',
-    },
-  },
   {
     id: 'P033',
     difficulty: 1800,
@@ -1903,126 +1451,6 @@ const lessons: PracticeProblem[] = [
     },
   },
   {
-    id: 'P037',
-    difficulty: 1000,
-    topic: numberTheory,
-    title: { zh: '公因数整除和', en: 'A common divisor divides the sum' },
-    description: {
-      zh: '一个自然数同时整除两个数。证明它也整除这两个数的和。',
-      en: 'A natural number divides each of two numbers. Show that it divides their sum.',
-    },
-    statement: '∀ d a b : Nat, d ∣ a → d ∣ b → d ∣ a + b',
-    hint: {
-      zh: '可以使用 Nat.dvd_add，也可以把两个商相加构造新商。',
-      en: 'Use Nat.dvd_add, or add the two quotients to construct a witness.',
-    },
-  },
-  {
-    id: 'P038',
-    difficulty: 1000,
-    topic: numberTheory,
-    title: { zh: '三个余数', en: 'Three possible remainders' },
-    description: {
-      zh: '一个自然数除以 3，余数只能是 0、1 或 2。',
-      en: 'Show that the remainder on division by three must be zero, one or two.',
-    },
-    statement: '∀ n : Nat, n % 3 = 0 ∨ n % 3 = 1 ∨ n % 3 = 2',
-    hint: {
-      zh: '用 Nat.mod_lt 限制余数，再用 omega 处理整数范围。',
-      en: 'Bound the remainder with Nat.mod_lt, then use omega for the small range.',
-    },
-  },
-  {
-    id: 'P039',
-    difficulty: 1200,
-    topic: numberTheory,
-    title: { zh: '还原被除数', en: 'Reconstructing the dividend' },
-    description: {
-      zh: '把 n 写成商乘除数再加余数，乘积中的商放在左边。Lean 中除数为零时等式也成立。',
-      en: 'Recover n as quotient times divisor plus remainder, in that order. The identity also holds for zero divisor in Lean.',
-    },
-    statement: '∀ n d : Nat, n / d * d + n % d = n',
-    hint: {
-      zh: '查看 Nat.mod_add_div 中两个加数和乘数的顺序。',
-      en: 'Compare the order of the summands and factors with Nat.mod_add_div.',
-    },
-  },
-  {
-    id: 'P040',
-    difficulty: 1200,
-    topic: numberTheory,
-    title: { zh: '公因数与线性组合', en: 'Divisors of a linear combination' },
-    description: {
-      zh: '若 d 是 a 和 b 的公因数，证明任意非负整数系数的线性组合也是 d 的倍数。',
-      en: 'If d divides a and b, prove it divides every linear combination of them with natural coefficients.',
-    },
-    statement: '∀ d a b x y : Nat, d ∣ a → d ∣ b → d ∣ x * a + y * b',
-    hint: {
-      zh: '分别把整除关系提升到两个乘积上，再合并。',
-      en: 'Lift each divisibility fact to a product before adding them.',
-    },
-  },
-  {
-    id: 'P041',
-    difficulty: 1400,
-    topic: numberTheory,
-    title: { zh: '奇数相乘', en: 'Multiplying odd numbers' },
-    description: {
-      zh: '给定两个奇数的显式表示，为它们的乘积构造一个奇数表示。',
-      en: 'Given explicit forms for two odd numbers, exhibit the odd form of their product.',
-    },
-    statement: '∀ a b : Nat, ∃ k : Nat, (2 * a + 1) * (2 * b + 1) = 2 * k + 1',
-    hint: {
-      zh: '只展开第一个括号，保留第二个因子作为整体。',
-      en: 'Distribute just the first parenthesis, keeping the second factor intact.',
-    },
-  },
-  {
-    id: 'P042',
-    difficulty: 1400,
-    topic: numberTheory,
-    title: { zh: '最大公因数的对称性', en: 'Symmetry of the greatest common divisor' },
-    description: {
-      zh: '证明交换两个自然数不会改变最大公因数。尝试只用整除关系说明两个方向。',
-      en: 'Show that swapping two numbers preserves their greatest common divisor. Try proving divisibility in both directions.',
-    },
-    statement: '∀ a b : Nat, Nat.gcd a b = Nat.gcd b a',
-    hint: {
-      zh: '结合 Nat.dvd_antisymm、Nat.dvd_gcd 和最大公因数的两个整除性质。',
-      en: 'Combine Nat.dvd_antisymm and Nat.dvd_gcd with the two divisibility properties of gcd.',
-    },
-  },
-  {
-    id: 'P043',
-    difficulty: 1600,
-    topic: numberTheory,
-    title: { zh: '平方模三', en: 'Squares modulo three' },
-    description: {
-      zh: '证明一个自然数的平方除以 3 不可能余 2。',
-      en: 'Show that a perfect square cannot leave remainder two on division by three.',
-    },
-    statement: '∀ n : Nat, (n * n) % 3 = 0 ∨ (n * n) % 3 = 1',
-    hint: {
-      zh: '用 Nat.mul_mod 将问题化为 n 的余数，再按余数分类。',
-      en: 'Use Nat.mul_mod to reduce to cases on the remainder of n.',
-    },
-  },
-  {
-    id: 'P044',
-    difficulty: 1600,
-    topic: numberTheory,
-    title: { zh: '四的幂减一', en: 'One less than a power of four' },
-    description: {
-      zh: '证明 4 的任意自然数次幂减 1 都是 3 的倍数。',
-      en: 'Show that subtracting one from any natural power of four gives a multiple of three.',
-    },
-    statement: '∀ n : Nat, 3 ∣ 4 ^ n - 1',
-    hint: {
-      zh: '先归纳证明 4ⁿ 除以 3 余 1，再把整除改写成余数为零。',
-      en: 'First show by induction that 4ⁿ has remainder one modulo three. Then express divisibility via a zero remainder.',
-    },
-  },
-  {
     id: 'P045',
     difficulty: 1800,
     topic: numberTheory,
@@ -2081,129 +1509,6 @@ const lessons: PracticeProblem[] = [
     hint: {
       zh: '比较第一项的三倍与第二项的两倍。它们相差多少？',
       en: 'Compare three times the first term with twice the second. How far apart are they?',
-    },
-  },
-  {
-    id: 'P049',
-    difficulty: 1000,
-    topic: combinatorics,
-    title: { zh: '两种标签', en: 'Two labels per entry' },
-    description: {
-      zh: '给列表中每个位置分别加上真、假两种标签，拼接两份结果。证明总长度翻倍。',
-      en: 'Label each list entry once with true and once with false. Prove the combined list has twice the length.',
-    },
-    statement: '∀ xs : List Nat, (xs.map (fun x => (x, true)) ++ xs.map (fun x => (x, false))).length = 2 * xs.length',
-    hint: {
-      zh: '映射不改变长度。用 simp 化简长度，再处理系数 2。',
-      en: 'Mapping preserves length. Simplify the lengths with simp, then handle the factor of two.',
-    },
-  },
-  {
-    id: 'P050',
-    difficulty: 1000,
-    topic: combinatorics,
-    title: { zh: '二进制串的末位', en: 'The last bit' },
-    description: {
-      zh: '按末位是 0 还是 1，将长度为 n+1 的二进制串总数写成两个相等的部分。',
-      en: 'Split the count of binary strings of length n+1 into two equal parts according to their last bit.',
-    },
-    statement: '∀ n : Nat, 2 ^ (n + 1) = 2 ^ n + 2 ^ n',
-    hint: { zh: '用 Nat.pow_succ 拆出最后一个因子。', en: 'Separate the last factor with Nat.pow_succ.' },
-  },
-  {
-    id: 'P051',
-    difficulty: 1200,
-    topic: combinatorics,
-    title: { zh: '选出一个元素', en: 'Choosing one element' },
-    description: {
-      zh: '用杨辉三角的递推定义，证明从 n 个元素中选出一个共有 n 种方法。',
-      en: 'Using the Pascal recurrence, prove there are n ways to choose one of n elements.',
-    },
-    prelude: pascalPrelude,
-    statement: '∀ n : Nat, choose n 1 = n',
-    hint: {
-      zh: '对 n 归纳。每次添加一个元素时，新增的选择数是 choose n 0。',
-      en: 'Induct on n. Adding an element contributes choose n 0 new choices.',
-    },
-  },
-  {
-    id: 'P052',
-    difficulty: 1200,
-    topic: combinatorics,
-    title: { zh: '成对搭配', en: 'Counting pairs' },
-    description: {
-      zh: '对第一个列表中的每一项，依次配上第二个列表的所有项。证明搭配总数等于两个列表的长度之积，重复项按位置计数。',
-      en: 'Pair each entry of the first list with every entry of the second. Count pairs by position, including repeats.',
-    },
-    statement: '∀ xs ys : List Nat, (xs.flatMap (fun x => ys.map (fun y => (x, y)))).length = xs.length * ys.length',
-    hint: {
-      zh: '对第一个列表归纳，拆出第一组搭配，比较 Nat.succ_mul。',
-      en: 'Induct on the first list, split off the first group, and compare with Nat.succ_mul.',
-    },
-  },
-  {
-    id: 'P053',
-    difficulty: 1400,
-    topic: combinatorics,
-    title: { zh: '越界的组合数', en: 'Beyond the Pascal triangle' },
-    description: {
-      zh: '证明从 n 个不同元素中选出超过 n 个元素的方法数为零。',
-      en: 'Prove that there is no way to choose more than n elements from n distinct elements.',
-    },
-    prelude: pascalPrelude,
-    statement: '∀ n k : Nat, n < k → choose n k = 0',
-    hint: {
-      zh: '对 n 归纳时不要固定 k。递推式会用到上一行的两个位置。',
-      en: 'Keep k general when inducting on n. The recurrence needs two entries of the previous row.',
-    },
-  },
-  {
-    id: 'P054',
-    difficulty: 1400,
-    topic: combinatorics,
-    title: { zh: '枚举所有子序列', en: 'Enumerating subsequences' },
-    description: {
-      zh: '对每个位置选择保留或跳过。证明递归枚举得到 2ⁿ 个子序列，值相同但位置不同的结果分别计数。',
-      en: 'Keep or skip each position. Show that recursive enumeration produces 2ⁿ subsequences, counting choices at distinct positions separately.',
-    },
-    prelude:
-      'def selections : List Nat → List (List Nat)\n  | [] => [[]]\n  | x :: xs => selections xs ++ (selections xs).map (fun ys => x :: ys)',
-    statement: '∀ xs : List Nat, (selections xs).length = 2 ^ xs.length',
-    hint: {
-      zh: '对列表归纳。比较拼接前两组子序列的长度。',
-      en: 'Induct on the list. Compare the lengths of the two groups before concatenation.',
-    },
-  },
-  {
-    id: 'P055',
-    difficulty: 1600,
-    topic: combinatorics,
-    title: { zh: '握手次数', en: 'Counting handshakes' },
-    description: {
-      zh: 'n+1 个人两两握手一次。用组合数递推证明握手总数的两倍是 n(n+1)。',
-      en: 'Each pair among n+1 people shakes hands once. Use the Pascal recurrence to show that twice the number of handshakes is n(n+1).',
-    },
-    prelude: pascalPrelude,
-    statement: '∀ n : Nat, 2 * choose (n + 1) 2 = n * (n + 1)',
-    hint: {
-      zh: '先证明 choose m 1 = m。新来一人会与之前的每个人握手一次。',
-      en: 'First prove choose m 1 = m. A newcomer shakes hands with everyone already present.',
-    },
-  },
-  {
-    id: 'P056',
-    difficulty: 1600,
-    topic: combinatorics,
-    title: { zh: '按条件分组计数', en: 'Counting complementary filters' },
-    description: {
-      zh: '用任意布尔条件将列表分成满足与不满足条件的两组。证明两组长度之和等于原长度。',
-      en: 'Partition a list into entries passing and failing a Boolean test. Prove that the two lengths add up to the original length.',
-    },
-    statement:
-      '∀ (test : Nat → Bool) (xs : List Nat), (xs.filter test).length + (xs.filter (fun x => !(test x))).length = xs.length',
-    hint: {
-      zh: '拆出表头后，对 test 的结果分类。每种情况下只有一个列表增长。',
-      en: 'After exposing the head, split on the test result. Exactly one list grows in each case.',
     },
   },
   {
@@ -2270,7 +1575,14 @@ const lessons: PracticeProblem[] = [
       en: 'Express a prefix of length k+1 in the next row as two current prefixes of lengths k and k+1. Then handle the zero beyond the edge.',
     },
   },
+  ...competitionPractice,
+  ...olympiadPractice,
+  ...mathlibPractice,
+  ...workbookPractice,
+  ...derivationPractice,
 ];
+// Include titles, hints and topics in cache invalidation, independently of the frozen Lean digests.
+const catalogVersion = mathDigest(JSON.stringify(lessons));
 function buildExercise(problem: PracticeProblem, owner?: string) {
   const environment = problem.environment ?? 'standard';
   const goal = communityTaskModule(problem.id, environment, problem.prelude ?? '', problem.statement);
@@ -2283,6 +1595,7 @@ function buildExercise(problem: PracticeProblem, owner?: string) {
   };
 }
 const exercises = lessons.map(problem => buildExercise(problem));
+const builtInExercises = new Map(exercises.map(exercise => [exercise.problem.id, exercise]));
 type FirstAttempts = {
   accounts: Map<string, { order: string; passed: boolean }>;
   firstPasses: number;
@@ -2300,22 +1613,16 @@ function calibratedDifficulty(exercise: ReturnType<typeof buildExercise>, attemp
   const difficulty = practiceDifficulties[practiceDifficulties.indexOf(baseline) + shift] ?? baseline;
   return { difficulty, calibration };
 }
-const trainingTracks: PracticeTraining['tracks'] = [
-  { id: 'logic', taskIds: ['P001', 'P002', 'P005', 'P006', 'P010', 'P013', 'P015', 'P020'] },
-  { id: 'equality', taskIds: ['P004', 'P008'] },
-  { id: 'functions', taskIds: ['P003', 'P009', 'P012'] },
-  { id: 'naturals', taskIds: ['P007', 'P011', 'P019', 'P022'] },
-  { id: 'lists', taskIds: ['P014', 'P017', 'P018'] },
-  { id: 'induction', taskIds: ['P016', 'P021', 'P023', 'P024'] },
-  { id: 'algebra', taskIds: lessons.filter(problem => problem.topic === algebra).map(problem => problem.id) },
-  { id: 'numbertheory', taskIds: lessons.filter(problem => problem.topic === numberTheory).map(problem => problem.id) },
-  {
-    id: 'combinatorics',
-    taskIds: lessons.filter(problem => problem.topic === combinatorics).map(problem => problem.id),
-  },
-];
+const trainingTracks: PracticeTraining['tracks'] = Object.entries(practiceTopics).map(([id, topic]) => ({
+  id,
+  taskIds: lessons.filter(problem => problem.topic === topic).map(problem => problem.id),
+}));
 const trainingDay = (time: number) => Math.floor((time + 8 * 3_600_000) / 86_400_000);
 const trainingDate = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
+// Advancing by 11 visits the entire catalog when the step and catalog size are coprime.
+export function dailyPracticeId(now: number) {
+  return lessons[(trainingDay(now) * 11) % lessons.length]!.id;
+}
 function practiceProgress(
   problems: PracticeOverview['problems'],
   attempts: CommunitySubmission[],
@@ -2324,7 +1631,7 @@ function practiceProgress(
   stored?: StoredPlan,
 ): Pick<PracticeOverview, 'training' | 'review' | 'insights' | 'plan'> {
   const today = trainingDay(now);
-  const daily = lessons[(today * 7) % lessons.length]!.id;
+  const daily = dailyPracticeId(now);
   const catalog = new Map(problems.filter(problem => !problem.contribution).map(problem => [problem.id, problem]));
   const tracks = trainingTracks.map(({ id, taskIds }) => ({
     id,
@@ -2372,10 +1679,9 @@ function practiceProgress(
     .filter(problem => failed.has(problem.id))
     .sort((left, right) => failed.get(right.id)!.localeCompare(failed.get(left.id)!))[0];
   const previous = latest && catalog.get(latest.taskId);
-  const topic = previous && tracks.find(track => track.taskIds.includes(previous.id));
   const related =
     previous &&
-    remaining.find(problem => topic?.taskIds.includes(problem.id) && problem.difficulty <= previous.difficulty + 200);
+    remaining.find(problem => problem.topic === previous.topic && problem.difficulty <= previous.difficulty + 200);
   const easiest = remaining[0];
   if (retry) result.next = { taskId: retry.id, reason: 'resume' };
   else if (related) result.next = { taskId: related.id, reason: 'topic' };
@@ -2410,7 +1716,8 @@ function practiceProgress(
     days,
     active,
     revision: stored?.revision ?? 0,
-    target: stored?.target ?? (peak ? Math.min(practiceDifficulties.at(-1)!, peak + 200) : 1200),
+    target:
+      stored?.target ?? (peak ? Math.min(practiceDifficulties.at(-1)!, peak + 200) : insights.levels[0]!.difficulty),
     daily: stored?.daily ?? 2,
   };
   return { training: result, review, insights, plan };
@@ -3349,7 +2656,8 @@ export class WebCommunity {
     const existing = this.contributions();
     if (existing.filter(record => record.owner === actor.key && record.status === 'draft').length >= 20)
       fail(429, '最多保留 20 份草稿。');
-    const next = existing.reduce((highest, record) => Math.max(highest, Number(record.id.slice(1))), 1000) + 1;
+    let next = existing.reduce((highest, record) => Math.max(highest, Number(record.id.slice(1))), 1000) + 1;
+    while (builtInExercises.has(`P${next}`)) next++;
     const record: Contribution = {
       ...fields,
       id: `P${next}`,
@@ -6254,7 +5562,9 @@ export class WebCommunity {
     if (actor && !result.mine) result.following = this.followedIds(actor).includes(id);
     if (player) result.rating = { player, history: this.ratingHistories.get(key)! };
     if (profile.showSolved) {
+      const recorded = new Set(this.storage.listRecords(['community', 'practice']));
       result.solved = exercises
+        .filter(exercise => recorded.has(exercise.problem.id))
         .filter(exercise => this.storage.getRecord([...solvedPath(exercise), `${key}.json`]))
         .map(exercise => exercise.problem.id);
     }
@@ -6313,13 +5623,14 @@ export class WebCommunity {
         });
       }
     }
+    const discussions = new Set(this.storage.listRecords(['community', 'discussions']));
     for (const exercise of this.publicExercises()) {
       const { id: taskId, contribution } = exercise.problem;
       const authorId = exercise.owner && authors.get(exercise.owner);
       if (authorId && contribution) {
         activity.push({ kind: 'problem', authorId, taskId, createdAt: contribution.publishedAt });
       }
-      for (const post of this.threadRecords(exercise)) {
+      for (const post of this.threadRecords(exercise, discussions)) {
         if (post.kind !== 'solution' || post.parentId || !post.body) continue;
         const writer = authors.get(post.owner);
         if (writer)
@@ -6598,7 +5909,7 @@ export class WebCommunity {
         ? exercise
         : undefined;
     }
-    const lesson = exercises.find(entry => entry.problem.id === id);
+    const lesson = builtInExercises.get(id);
     if (lesson) return lesson;
     const record = this.contribution(id);
     if (
@@ -6635,7 +5946,8 @@ export class WebCommunity {
       });
     return [...exercises, ...community];
   }
-  private threadRecords(exercise: ReturnType<typeof buildExercise>) {
+  private threadRecords(exercise: ReturnType<typeof buildExercise>, discussions?: Set<string>) {
+    if (discussions && !discussions.has(exercise.problem.id)) return [];
     const path = discussionPath(exercise);
     return this.storage
       .listRecords(path)
@@ -6661,6 +5973,8 @@ export class WebCommunity {
       author.tasks.add(taskId);
       return author.name;
     };
+    const discussions = new Set(this.storage.listRecords(['community', 'discussions']));
+    const recorded = new Set(this.storage.listRecords(['community', 'practice']));
     for (const exercise of this.publicExercises()) {
       const { id: taskId, contribution } = exercise.problem;
       if (contribution && exercise.owner && recent(contribution.publishedAt)) {
@@ -6671,7 +5985,7 @@ export class WebCommunity {
           createdAt: contribution.publishedAt,
         });
       }
-      for (const post of this.threadRecords(exercise)) {
+      for (const post of this.threadRecords(exercise, discussions)) {
         if (!post.body || !recent(post.createdAt)) continue;
         activity.push({
           taskId,
@@ -6682,6 +5996,7 @@ export class WebCommunity {
           createdAt: post.createdAt,
         });
       }
+      if (!recorded.has(taskId)) continue;
       const path = solvedPath(exercise);
       let solvers = 0;
       for (const file of this.storage.listRecords(path)) {
@@ -6844,9 +6159,10 @@ export class WebCommunity {
   ): Pick<PracticeLibrary, 'counts' | 'posts'> {
     const counts = { published: 0, discussions: 0, solutions: 0, likes: 0 };
     const posts: PracticeLibrary['posts'] = [];
+    const discussions = new Set(this.storage.listRecords(['community', 'discussions']));
     for (const exercise of exercises) {
       if (exercise.owner === key) counts.published++;
-      for (const item of this.threadRecords(exercise)) {
+      for (const item of this.threadRecords(exercise, discussions)) {
         if (!item.body || item.owner !== key) continue;
         const { id, kind, parentId, body, createdAt, likes } = item;
         if (kind === 'solution' && !parentId) counts.solutions++;
@@ -7070,7 +6386,9 @@ export class WebCommunity {
   standings(actor?: CommunityActor): PracticeStandings {
     const totals = new Map<string, { playerId: string; name: string; all: number; week: number; mine: boolean }>();
     const since = this.now() - 7 * 86_400_000;
+    const recorded = new Set(this.storage.listRecords(['community', 'practice']));
     for (const exercise of this.publicExercises()) {
+      if (!recorded.has(exercise.problem.id)) continue;
       if (exercise.problem.contribution && !exercise.problem.contribution.featured) continue;
       const path = solvedPath(exercise);
       for (const file of this.storage.listRecords(path)) {
@@ -7126,22 +6444,29 @@ export class WebCommunity {
           return contest && !contest.hosted && this.now() >= Date.parse(contest.endsAt);
         })
       : [];
+    // Only a small fraction of a large catalog has stored solves. List the parent once.
+    const recorded = new Set(this.storage.listRecords(['community', 'practice']));
+    const lastAttempts = new Map<string, string>();
+    for (const attempt of attempts) {
+      const key = `${attempt.taskId}:${attempt.practice!.digest}`;
+      if (!lastAttempts.has(key)) lastAttempts.set(key, attempt.submittedAt);
+    }
     const problems = this.publicExercises(actor).map(exercise => {
-      const solves = this.storage.listRecords(solvedPath(exercise));
+      const solves = recorded.has(exercise.problem.id) ? this.storage.listRecords(solvedPath(exercise)) : [];
+      const key = `${exercise.problem.id}:${exercise.digest}`;
       return {
         ...exercise.problem,
-        ...calibratedDifficulty(exercise, this.practiceSamples.get(`${exercise.problem.id}:${exercise.digest}`)),
+        ...calibratedDifficulty(exercise, this.practiceSamples.get(key)),
         digest: exercise.digest,
         solvers: solves.length,
         solved: Boolean(actor && solves.includes(`${actor.key}.json`)),
-        lastAttemptAt: attempts.find(
-          item => item.taskId === exercise.problem.id && item.practice?.digest === exercise.digest,
-        )?.submittedAt,
+        lastAttemptAt: lastAttempts.get(key),
       };
     });
     const now = this.now();
     const handle = actor && this.profile(actor.key)?.handle;
     return {
+      catalogVersion,
       members: true,
       following: true,
       hostedContests: true,
@@ -7170,6 +6495,27 @@ export class WebCommunity {
         .filter((item, index) => index < 50 || item.status === 'queued' || item.status === 'checking')
         .map(attemptSummary),
     };
+  }
+  refreshPractice(
+    actor: CommunityActor | undefined,
+    version: string,
+    includeTraining: boolean,
+  ): PracticeOverview | PracticeRefresh {
+    const current = this.practice(actor, includeTraining);
+    if (version !== catalogVersion) return current;
+    const { problems, ...overview } = current;
+    const progress: PracticeRefresh['progress'] = [];
+    const published: PracticeRefresh['published'] = [];
+    for (const problem of problems) {
+      if (problem.contribution) {
+        published.push(problem);
+        continue;
+      }
+      const { id, difficulty, calibration, solvers, solved, lastAttemptAt } = problem;
+      if (solvers || lastAttemptAt || calibration?.sample)
+        progress.push({ id, difficulty, calibration, solvers, solved, lastAttemptAt });
+    }
+    return { ...overview, progress, published };
   }
   private checkCapacity(actor: CommunityActor, now: number) {
     const mine = this.ownSubmissions(actor.key);
@@ -7591,6 +6937,8 @@ export async function handleCommunityRequest(
   }
   if (method === 'GET' && path === '/api/community/practice')
     return { status: 200, body: community.practice(actor, !context.viaToken) };
+  if (method === 'GET' && (found = match(/^\/api\/community\/practice\/updates\/([a-f0-9]{64})$/u)))
+    return { status: 200, body: community.refreshPractice(actor, found[1]!, !context.viaToken) };
   if (method === 'POST' && path === '/api/community/practice/plan')
     return { status: 200, body: community.savePlan(browser(), await context.body()) };
   if (method === 'GET' && path === '/api/community/practice/home') return { status: 200, body: community.home() };

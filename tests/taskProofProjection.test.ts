@@ -6,7 +6,7 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_EXAMPLE_PROOF } from '../src/math/localExample';
+import { residueProof } from './helpers/residueFixture';
 import * as leanSource from '../src/math/leanSource';
 import type { MathematicsVerifierBatchRequest } from '../src/math/verifier';
 import {
@@ -79,13 +79,13 @@ describe('task proof projection', () => {
     ({ directory, workspace, problem } = example);
     project = example.receipt.projectRoot;
     const file = path.join(project, 'Submission.lean');
-    fs.writeFileSync(file, LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(file, residueProof);
     seedCommit = commitSolverSources(problem, workspace);
     fs.writeFileSync(
       file,
-      LOCAL_EXAMPLE_PROOF.replace(
-        'theorem add_zero',
-        'lemma first : True := by trivial\nlemma second : True := by trivial\n\ntheorem add_zero',
+      residueProof.replace(
+        'theorem cube_mod_six',
+        'lemma first : True := by trivial\nlemma second : True := by trivial\n\ntheorem cube_mod_six',
       ),
     );
     commit = commitSolverSources(problem, workspace);

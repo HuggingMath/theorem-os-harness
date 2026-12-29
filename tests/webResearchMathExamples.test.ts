@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebStorage } from '../apps/web/storage';
 import { WebResearchAssets, type ResolvedResearchMathematics } from '../apps/web/researchAssets';
@@ -14,29 +15,31 @@ const owner = 'account:math-examples',
 const material: ResolvedResearchMathematics = {
   environment: 'standard',
   environmentDigest: getLeanTaskEnvironment('standard').dependencyDigest,
-  declarations: [{ name: 'Shared.zero', type: '(n : Nat) : n + 0 = n', file: 'Submission/Library/Shared.lean' }],
+  declarations: [
+    { name: 'Shared.cube_mod_six', type: '(n : Nat) : n ^ 3 % 6 = n % 6', file: 'Submission/Library/Shared.lean' },
+  ],
   pack: {
     schema: 'theorem-os.library-pack.v1',
     modules: [
       {
         file: 'Submission/Library/Shared.lean',
-        source: 'namespace Shared\ntheorem zero (n : Nat) : n + 0 = n := by simp\nend Shared\n',
+        source: `namespace Shared\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\nend Shared\n`,
         origin: { kind: 'run', runId: 'publication-fixture', commit, file: 'Main.lean' },
       },
     ],
   },
 };
 const example: ResearchMathExample = {
-  id: 'addition',
-  title: 'Quantified addition identity',
-  declaration: 'Shared.zero',
-  type: '∀ n : Nat, n + 0 = n',
-  proof: 'by\n  intro n\n  exact Shared.zero n',
+  id: 'congruence',
+  title: 'Quantified congruence',
+  declaration: 'Shared.cube_mod_six',
+  type: '∀ n : Nat, n ^ 3 % 6 = n % 6',
+  proof: 'by\n  intro n\n  exact Shared.cube_mod_six n',
   argumentNotes: 'n is an arbitrary natural number.',
 };
 const usage: ResearchMathUsage = {
   conditions: 'For $n \\in \\mathbb{N}$.',
-  result: 'Conclude $n + 0 = n$.',
+  result: 'Conclude $n ^ 3 \\equiv n \\pmod{6}$.',
   examples: [example],
 };
 const services: WebResearchAssets[] = [];
@@ -87,7 +90,7 @@ function create(fixture: ReturnType<typeof setup>, value = usage, requestId = 'c
   return fixture.assets.create(owner, {
     requestId,
     type: 'mathematics',
-    name: 'Addition identity',
+    name: 'Cubic congruence',
     content: { source: { kind: 'run', runId: 'publication-fixture', commit }, usage: value },
   });
 }
@@ -111,8 +114,8 @@ describe('published mathematical invocation examples', () => {
         ...example,
         id: 'specific',
         title: 'A specific number',
-        type: '7 + 0 = 7',
-        proof: 'by\n  exact Shared.zero 7',
+        type: '7 ^ 3 % 6 = 7 % 6',
+        proof: 'by\n  exact Shared.cube_mod_six 7',
       };
     const asset = create(fixture, { ...usage, examples: [example, second] }),
       preview = await fixture.assets.preview(owner, asset.id);
@@ -220,7 +223,7 @@ describe('published mathematical invocation examples', () => {
     { proof: 'by admit' },
     { proof: 'by trivial\naxiom extra : False' },
     { proof: 'by trivial\ntheorem extra : True := by trivial' },
-    { proof: 'by\n  -- Shared.zero\n  simp' },
+    { proof: 'by\n  -- Shared.cube_mod_six\n  simp' },
     { proof: 'by simp' },
     { declaration: 'Other.zero' },
   ])(
@@ -251,7 +254,7 @@ describe('published mathematical invocation examples', () => {
     const asset2 = unavailable.create(owner, {
       requestId: 'missing-validator',
       type: 'mathematics',
-      name: 'Addition',
+      name: 'Congruence',
       content: { source: { kind: 'run', runId: 'publication-fixture', commit }, usage },
     });
     const preview = await unavailable.preview(owner, asset2.id),

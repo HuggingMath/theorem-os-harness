@@ -9,14 +9,6 @@
   "timeout": null,
   "checks": [
     {
-      "case": "valid",
-      "expectedExitCode": 0,
-      "exitCode": 0,
-      "durationSeconds": 0.582,
-      "stdout": "'VerificationSmoke.addZero' depends on axioms: [propext]\n",
-      "stderr": ""
-    },
-    {
       "case": "invalid",
       "expectedExitCode": 1,
       "exitCode": 1,

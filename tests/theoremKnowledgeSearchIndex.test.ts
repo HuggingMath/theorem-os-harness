@@ -98,7 +98,9 @@ describe('reusable theorem knowledge search index', () => {
         },
       }),
       entry('Saved.natural_reflexivity', 'forall (n : Nat), n = n'),
-      entry('Saved.source_header', 'lemma Saved.source_header (n : Nat) : n + 0 = n', { typeKind: 'source-header' }),
+      entry('Saved.source_header', 'lemma Saved.source_header (n : Nat) : n ^ 3 % 6 = n % 6', {
+        typeKind: 'source-header',
+      }),
     ]);
     const requests = Object.freeze([
       { query: 'root norm' },
@@ -106,7 +108,7 @@ describe('reusable theorem knowledge search index', () => {
       { query: '_root_.Saved.paper_root_number_norm' },
       { query: '', goal },
       { query: '', goal: 'forall (value : Nat), value = value' },
-      { query: '', goal: 'forall (n : Nat), n + 0 = n' },
+      { query: '', goal: 'forall (n : Nat), n ^ 3 % 6 = n % 6' },
       { query: 'unavailableproofkeyword', goal },
       { query: 'partial derivative' },
     ]);
@@ -150,7 +152,7 @@ describe('reusable theorem knowledge search index', () => {
     const base = catalog([noise, desired, general]);
     const requests = [
       { query: '', goal: 'forall (matrix : Matrix Ω Ω Real) (h : RowStochastic matrix) (row : Ω), IsDistribution _' },
-      { query: '', goal: 'forall (n : Nat), n + 0 = n' },
+      { query: '', goal: 'forall (n : Nat), n ^ 3 % 6 = n % 6' },
     ];
     const result = compare(base, requests, { limit: 3, displayGrouping: 'exact-interface' });
     expect(result.map(row => row.hits[0]?.id)).toEqual([desired.id, general.id]);

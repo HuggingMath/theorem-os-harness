@@ -23,7 +23,9 @@ vi.mock('../src/math/verifier', () => ({
 }));
 const lean = newestLeanBinary();
 
-const problem = { declarations: { 'Submission.lean': [{ name: 'Tutorial.add_zero' }] } } as unknown as SolverProblem;
+const problem = {
+  declarations: { 'Submission.lean': [{ name: 'Tutorial.cube_mod_six' }] },
+} as unknown as SolverProblem;
 const task = (theoremName = 'Tutorial.helper', type = 'True'): CooperativeTask => ({
   id: 'helper',
   kind: 'lemma',
@@ -35,8 +37,9 @@ const task = (theoremName = 'Tutorial.helper', type = 'True'): CooperativeTask =
   type,
 });
 const proof = tacticBatteryProof(false);
-const original = 'namespace Tutorial\n\ntheorem add_zero (n : Nat) : n + 0 = n := by sorry\n\nend Tutorial\n';
-const place = (source: string, theoremName?: string, anchor = 'Tutorial.add_zero') =>
+const original =
+  'namespace Tutorial\n\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n\nend Tutorial\n';
+const place = (source: string, theoremName?: string, anchor = 'Tutorial.cube_mod_six') =>
   tacticBatterySource(problem, source, task(theoremName), anchor, proof);
 const theorems = (source: string) => inspectScopedLeanDeclarations(source).map(item => item.qualifiedName);
 
@@ -90,53 +93,67 @@ describe('tactic battery placement', () => {
     expect(edited).toBe(
       'namespace Tutorial\n\ntheorem helper : True\n  := ' +
         proof +
-        '\n\ntheorem add_zero (n : Nat) : n + 0 = n := by sorry\n\nend Tutorial\n',
+        '\n\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\n\nend Tutorial\n',
     );
-    expect(theorems(edited)).toEqual(['Tutorial.helper', 'Tutorial.add_zero']);
+    expect(theorems(edited)).toEqual(['Tutorial.helper', 'Tutorial.cube_mod_six']);
   });
 
   it('keeps the anchor doc comment attached to the anchor and preserves indentation', () => {
     const source =
-      'namespace Tutorial\n  /-- Original documentation. -/\n  theorem add_zero (n : Nat) : n + 0 = n := by sorry\nend Tutorial\n';
+      'namespace Tutorial\n  /-- Original documentation. -/\n  theorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry\nend Tutorial\n';
     const edited = place(source)!;
     expect(edited).toContain(
-      `\n  theorem helper : True\n    := ${proof}\n\n  /-- Original documentation. -/\n  theorem add_zero`,
+      `\n  theorem helper : True\n    := ${proof}\n\n  /-- Original documentation. -/\n  theorem cube_mod_six`,
     );
-    const scoped = original.replace('theorem add_zero', 'variable (m : Nat)\n\ntheorem add_zero');
-    expect(place(scoped)).toContain(`variable (m : Nat)\n\ntheorem helper : True\n  := ${proof}\n\ntheorem add_zero`);
-    expect(place(original.replace('theorem add_zero', '/-- Doc. -/\n@[simp]\ntheorem add_zero'))).toBeUndefined();
+    const scoped = original.replace('theorem cube_mod_six', 'variable (m : Nat)\n\ntheorem cube_mod_six');
+    expect(place(scoped)).toContain(
+      `variable (m : Nat)\n\ntheorem helper : True\n  := ${proof}\n\ntheorem cube_mod_six`,
+    );
+    expect(
+      place(original.replace('theorem cube_mod_six', '/-- Doc. -/\n@[simp]\ntheorem cube_mod_six')),
+    ).toBeUndefined();
   });
 
   it('fills an existing admitted helper body without changing its statement', () => {
     for (const body of ['by sorry', 'by\n  admit']) {
-      const source = original.replace('theorem add_zero', `theorem helper : True := ${body}\n\ntheorem add_zero`);
+      const source = original.replace(
+        'theorem cube_mod_six',
+        `theorem helper : True := ${body}\n\ntheorem cube_mod_six`,
+      );
       const edited = place(source)!;
       expect(edited).toContain(
-        `theorem helper : True := ${proof}\n\ntheorem add_zero (n : Nat) : n + 0 = n := by sorry`,
+        `theorem helper : True := ${proof}\n\ntheorem cube_mod_six (n : Nat) : n ^ 3 % 6 = n % 6 := by sorry`,
       );
-      expect(theorems(edited)).toEqual(['Tutorial.helper', 'Tutorial.add_zero']);
+      expect(theorems(edited)).toEqual(['Tutorial.helper', 'Tutorial.cube_mod_six']);
     }
   });
 
   it.each([
-    ['an attribute', original.replace('theorem add_zero', '@[simp]\ntheorem add_zero')],
-    ['an open-in scope', original.replace('theorem add_zero', 'open Nat in\ntheorem add_zero')],
-    ['a modifier line', original.replace('theorem add_zero', 'private\ntheorem add_zero')],
-    ['several modifiers', original.replace('theorem add_zero', 'protected noncomputable -- note\ntheorem add_zero')],
-    ['a same-line attribute', original.replace('theorem add_zero', '@[simp] theorem add_zero')],
-    ['a multi-line attribute', original.replace('theorem add_zero', '@[simp,\n  norm_cast]\ntheorem add_zero')],
-    ['an option scope', original.replace('theorem add_zero', 'set_option maxHeartbeats 400000 in\ntheorem add_zero')],
+    ['an attribute', original.replace('theorem cube_mod_six', '@[simp]\ntheorem cube_mod_six')],
+    ['an open-in scope', original.replace('theorem cube_mod_six', 'open Nat in\ntheorem cube_mod_six')],
+    ['a modifier line', original.replace('theorem cube_mod_six', 'private\ntheorem cube_mod_six')],
+    [
+      'several modifiers',
+      original.replace('theorem cube_mod_six', 'protected noncomputable -- note\ntheorem cube_mod_six'),
+    ],
+    ['a same-line attribute', original.replace('theorem cube_mod_six', '@[simp] theorem cube_mod_six')],
+    ['a multi-line attribute', original.replace('theorem cube_mod_six', '@[simp,\n  norm_cast]\ntheorem cube_mod_six')],
+    [
+      'an option scope',
+      original.replace('theorem cube_mod_six', 'set_option maxHeartbeats 400000 in\ntheorem cube_mod_six'),
+    ],
   ])('refuses to insert where %s binds to the anchor', (_, source) => {
     expect(place(source)).toBeUndefined();
   });
 
   it('refuses ambiguous, original, proved, or out-of-namespace placements', () => {
-    const helper = (declaration: string) => original.replace('theorem add_zero', `${declaration}\n\ntheorem add_zero`);
+    const helper = (declaration: string) =>
+      original.replace('theorem cube_mod_six', `${declaration}\n\ntheorem cube_mod_six`);
     expect(place(helper('theorem Other.helper : True := by sorry'))).toBeUndefined();
     expect(place(helper('theorem helper : True := by sorry\ntheorem Other.helper : True := by sorry'))).toBeUndefined();
     expect(place(helper('theorem helper : True := by trivial'))).toBeUndefined();
     expect(place(helper('def helper : True := by sorry'))).toBeUndefined();
-    expect(place(original, 'Tutorial.add_zero')).toBeUndefined();
+    expect(place(original, 'Tutorial.cube_mod_six')).toBeUndefined();
     expect(place(original, 'Other.helper')).toBeUndefined();
     expect(place(original, 'Tutorial.helper', 'Tutorial.missing')).toBeUndefined();
   });
@@ -167,20 +184,21 @@ describe.skipIf(!lean)('local Lean tactic battery elaboration', () => {
     checkLeanType({
       projectRoot: root,
       file: 'Submission.lean',
-      context: 'Tutorial.add_zero',
+      context: 'Tutorial.cube_mod_six',
       type,
       expression,
       timeoutMs: 60_000,
     });
 
-  it.each(['True', '2 + 2 = 4', '∀ n : Nat, n + 0 = n', '∀ a b : Nat, a + b = b + a'])(
-    'closes the easy closed type %s with the core battery',
-    async type => {
-      const result = await check(type);
-      expect(result.status, result.stdout + result.stderr).toBe('elaborated');
-      expect(result.constants).not.toContain('sorryAx');
-    },
-  );
+  it.each([
+    '∀ r : Fin 6, r.val ^ 3 % 6 = r.val',
+    '∀ a b : Nat, 3 * a + 2 * b ≤ 21 → b ≥ 6 → a ≤ 3',
+    '∀ n : Nat, n % 6 + 6 * (n / 6) = n',
+  ])('closes the type %s with the core battery', async type => {
+    const result = await check(type);
+    expect(result.status, result.stdout + result.stderr).toBe('elaborated');
+    expect(result.constants).not.toContain('sorryAx');
+  });
 
   it.each(['∀ n : Nat, n = n + 1', 'False'])('fails without admitting a proof for %s', async type => {
     const result = await check(type);
@@ -198,7 +216,7 @@ describe.skipIf(!lean)('local Lean tactic battery elaboration', () => {
   );
 
   it.each([
-    '∀ n : Nat, n + 0 = n',
+    '∀ n : Nat, n ^ 3 % 6 = n % 6',
     '∀ n : Nat, n = 0 → n + 1 = 1',
     '∀ n : Nat, n < 0 → False',
     'False',

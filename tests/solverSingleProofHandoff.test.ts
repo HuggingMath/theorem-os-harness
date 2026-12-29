@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_EXAMPLE_PROOF } from '../src/math/localExample';
+import { residueProof } from './helpers/residueFixture';
 import { mathDigest } from '../src/math/mathRuntimeIo';
 import type { MathAgentOptions, MathAgentSession } from '../src/runtime/codexSession';
 import { directSolverModules, type SolverModules } from '../src/solver/modules';
@@ -173,7 +173,7 @@ describe('single solver early proof submission', () => {
     const current = fixture();
     await current.started();
     const before = git(current.workspace, ['rev-parse', 'HEAD']);
-    fs.writeFileSync(current.source, LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(current.source, residueProof);
     current.submit();
     await current.wait(current.stopping.promise);
     expect(host.verify).not.toHaveBeenCalled();
@@ -181,7 +181,7 @@ describe('single solver early proof submission', () => {
     expect(current.events).toContain('proof_ready_checkpoint_requested');
     // A tool already in flight may finish after readiness. Verify the bytes frozen after
     // writer shutdown, rather than trusting the earlier diagnostic or its source hash.
-    const settledSource = LOCAL_EXAMPLE_PROOF + '\n-- final in-flight tool completed\n';
+    const settledSource = residueProof + '\n-- final in-flight tool completed\n';
     fs.writeFileSync(current.source, settledSource);
     current.stopped.resolve({ status: 'stopped' });
     const result = await current.completion;
@@ -201,7 +201,7 @@ describe('single solver early proof submission', () => {
   it('keeps the checkpoint status when the diagnostic is overwritten before the writer stops', async () => {
     const current = fixture();
     await current.started();
-    fs.writeFileSync(current.source, LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(current.source, residueProof);
     current.submit();
     await current.wait(current.stopping.promise);
     fs.writeFileSync(current.sessions[0].options.completedOutput!.file, '{}');
@@ -216,7 +216,7 @@ describe('single solver early proof submission', () => {
       const current = fixture(stop);
       await current.started();
       const before = git(current.workspace, ['rev-parse', 'HEAD']);
-      fs.writeFileSync(current.source, LOCAL_EXAMPLE_PROOF);
+      fs.writeFileSync(current.source, residueProof);
       current.submit();
       await expect(current.completion).rejects.toThrow('math_writer_stop_unconfirmed');
       expect(host.verify).not.toHaveBeenCalled();
@@ -234,7 +234,7 @@ describe('single solver early proof submission', () => {
     );
     const current = fixture();
     await current.started();
-    fs.writeFileSync(current.source, LOCAL_EXAMPLE_PROOF);
+    fs.writeFileSync(current.source, residueProof);
     current.submit();
     current.stopped.resolve({ status: 'stopped' });
     await current.started(2);

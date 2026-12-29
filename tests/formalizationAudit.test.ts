@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -145,7 +146,7 @@ function objection(): FormalizationAuditReview {
     issues: [
       {
         aspect: 'conclusions',
-        originalFragment: 'prove n + 0 = n',
+        originalFragment: 'prove n ^ 3 % 6 = n % 6',
         leanFragment: 'forall (n : Nat)',
         explanation: 'Synthetic objection locates a target-type quotation to exercise the host contract.',
       },
@@ -270,7 +271,7 @@ describe('fixed Lean draft audit', () => {
   it('reviews the statement alone and binds the opinion to the complete submitted draft', async () => {
     const f = fixture();
     const { request, candidate, sourceSha256, targets, snapshot, snapshotDigest, compilation } = f.evidence;
-    const draft = candidate.source.replace('by sorry', 'by\n  -- private proof note\n  exact Nat.add_zero n');
+    const draft = candidate.source.replace('by sorry', `by\n  -- private proof note\n  ${cubeTactic}`);
     const evidence = fixedDraftEvidenceSchema.parse({
       schema: 'theorem-os.fixed-draft.v1',
       request: { ...request, execution: 'model' },
@@ -296,7 +297,10 @@ describe('fixed Lean draft audit', () => {
       required: expect.arrayContaining(['questions']),
       properties: { issues: { items: { required: expect.arrayContaining(['replacement']) } } },
     });
-    const suggested = { ...output, issues: [{ ...output.issues[0], leanFragment: 'n + 0', replacement: '0 + n' }] };
+    const suggested = {
+      ...output,
+      issues: [{ ...output.issues[0], leanFragment: 'n ^ 3 % 6', replacement: 'n ^ 5 % 30' }],
+    };
     expect(assertFormalizationAuditReview(evidence, suggested)).toEqual(suggested);
     expect(
       assertFormalizationAuditReview(evidence, {
@@ -310,7 +314,7 @@ describe('fixed Lean draft audit', () => {
       assertFormalizationAuditResult({ ...evidence, draft: draft.replace('private', 'edited') }, result),
     ).toThrow('formalization_audit_evidence_mismatch');
     expect(() =>
-      assertFormalizationAuditResult({ ...evidence, draft: draft.replace('n + 0', 'n + 1') }, result),
+      assertFormalizationAuditResult({ ...evidence, draft: draft.replace('n ^ 3 % 6', 'n + 1') }, result),
     ).toThrow('formalization_fixed_draft_mismatch');
   });
 });

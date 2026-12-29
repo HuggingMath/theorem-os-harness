@@ -4,8 +4,8 @@
   "files": [
     {
       "path": "README.md",
-      "bytes": 5595,
-      "sha256": "bb7c119acca73bd82eace81aa9c887bd81b1488c5a148fd65ed9f9729a18978f"
+      "bytes": 5534,
+      "sha256": "85bc7414247dcf8b928919cbe178e1c4c05da67819a94788beae03de36fdd652"
     },
     {
       "path": "baseline-reproduction.json",
@@ -78,16 +78,6 @@
       "sha256": "07f8e807e860400551f1aa05ea499c99dd4261d7722ab697b30e86da75337ff7"
     },
     {
-      "path": "runtime/out/main/check-lean.js",
-      "bytes": 1545721,
-      "sha256": "f85b37e09c30b79ff252fa342d93b80339d75d2c83b074ba5acafbdb0c002ac0"
-    },
-    {
-      "path": "runtime/out/main/math-solver.js",
-      "bytes": 2727460,
-      "sha256": "0b464edfbcf9765e208cf667f1445a8bee1a6a2366f5eb914328c35b92cb72c2"
-    },
-    {
       "path": "runtime/out/main/search-lean.js",
       "bytes": 173889,
       "sha256": "6221047a92ec4d5cedef3b705fac1687db9254df644c59dc9eb08997374291fb"
@@ -101,16 +91,6 @@
       "path": "runtime/tests/proofReuseEnvironment.test.ts",
       "bytes": 7624,
       "sha256": "aad41b3de6a85b30ee2142eff89da2a662cc1f5c650794ce1aaa60ab6c9dd6fa"
-    },
-    {
-      "path": "runtime/tests/solverProjectionReuse.test.ts",
-      "bytes": 6751,
-      "sha256": "fb5eb3bad5c03eb159f832182ff08bb3e603423a9f2e004e16e5803f359ffde6"
-    },
-    {
-      "path": "runtime/tests/taskProofCache.test.ts",
-      "bytes": 33666,
-      "sha256": "d554848086ec8f8f73d7dd3445f2c7012d49e638a6e0e3a852113641aa540a21"
     },
     {
       "path": "runtime.patch",
@@ -134,7 +114,7 @@
     }
   ],
   "runtimeAndDependenciesExcludedFromArchive": true,
-  "changedSourceFiles": 4,
-  "bundles": 3,
+  "changedSourceFiles": 2,
+  "bundles": 1,
   "buildManifest": "build-state/builds/74fd563c-1e68-4d0d-83d0-14ebbd9f79f8/manifest.json"
 }

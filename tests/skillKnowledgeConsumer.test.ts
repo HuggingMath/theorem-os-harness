@@ -1,3 +1,4 @@
+import { cubeTactic } from './helpers/residueFixture';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,8 +23,8 @@ describe('independent skill artifacts consumed in a different real Lean project'
   let root: string, catalogFile: string, catalogDigest: string, producerCommit: string;
   let env: NodeJS.ProcessEnv;
   const observations: Record<string, unknown>[] = [];
-  const helperName = 'Artifact.reflexive_under_positive';
-  const consumerSource = 'theorem Consumer.target (n : Nat) (h : 0 < n) : n + 0 = n := by sorry\n';
+  const helperName = 'Artifact.cube_mod_six_of_positive';
+  const consumerSource = 'theorem Consumer.target (n : Nat) (h : 0 < n) : n ^ 3 % 6 = n % 6 := by sorry\n';
 
   beforeAll(async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'skill-knowledge-consumer-')));
@@ -49,7 +50,7 @@ describe('independent skill artifacts consumed in a different real Lean project'
         .readFileSync(sourceFile, 'utf8')
         .replace(
           'end Artifact',
-          'theorem reflexive_under_positive (n : Nat) (h : 0 < n) : n + 0 = n := by rfl\nend Artifact',
+          `theorem cube_mod_six_of_positive (n : Nat) (h : 0 < n) : n ^ 3 % 6 = n % 6 := by ${cubeTactic}\nend Artifact`,
         ),
     );
     producerCommit = commitSolverSources(problem, producer.workspaceRoot);
@@ -66,7 +67,7 @@ describe('independent skill artifacts consumed in a different real Lean project'
         {
           file: 'Submission.lean',
           name: helperName,
-          type: '∀ (n : Nat), 0 < n → n + 0 = n',
+          type: '∀ (n : Nat), 0 < n → n ^ 3 % 6 = n % 6',
           premises: ['The explicit argument h proves 0 < n.'],
         },
       ],
@@ -118,7 +119,7 @@ describe('independent skill artifacts consumed in a different real Lean project'
   function consumer(label: string, complete = false) {
     const snapshot = readKnowledgeCatalog(catalogFile, catalogDigest);
     const search = searchTheoremKnowledge(snapshot.base, helperName, {
-      goal: 'n : Nat, h : 0 < n ⊢ n + 0 = n',
+      goal: 'n : Nat, h : 0 < n ⊢ n ^ 3 % 6 = n % 6',
       environmentDigest: mathDigest('consumer-frozen-environment'),
     });
     const hit = search.hits.find(item => item.name === helperName);
@@ -138,7 +139,7 @@ describe('independent skill artifacts consumed in a different real Lean project'
     fs.writeFileSync(
       path.join(receipt.projectRoot, 'Submission.lean'),
       helper +
-        consumerSource.replace('by sorry', complete ? 'by exact Artifact.reflexive_under_positive n h' : 'by sorry'),
+        consumerSource.replace('by sorry', complete ? 'by exact Artifact.cube_mod_six_of_positive n h' : 'by sorry'),
     );
     const commit = commitSolverSources(problem, receipt.workspaceRoot);
     const task: CooperativeTask = {
@@ -149,7 +150,7 @@ describe('independent skill artifacts consumed in a different real Lean project'
       dependsOn: [],
       proofPath: 'Submission.lean',
       theoremName: 'Consumer.target',
-      type: 'n + 0 = n',
+      type: 'n ^ 3 % 6 = n % 6',
     };
     const use: KnowledgeUse = {
       source: 'catalog',
@@ -161,7 +162,7 @@ describe('independent skill artifacts consumed in a different real Lean project'
       attribution: 'model-reported-origin',
       application: {
         expression: `fun (n : Nat) (h : 0 < n) => ${helperName} n h`,
-        expectedType: '∀ (n : Nat), 0 < n → n + 0 = n',
+        expectedType: '∀ (n : Nat), 0 < n → n ^ 3 % 6 = n % 6',
         context: { file: 'Submission.lean', declaration: 'Consumer.target' },
         additionalPremises: ['Use the consumer hypothesis h : 0 < n.'],
       },
@@ -226,7 +227,7 @@ describe('independent skill artifacts consumed in a different real Lean project'
       application: {
         ...current.use.application!,
         expression: `fun (n : Nat) => ${helperName} n`,
-        expectedType: '∀ (n : Nat), n + 0 = n',
+        expectedType: '∀ (n : Nat), n ^ 3 % 6 = n % 6',
       },
     };
     const [result] = await checkKnowledgeApplications([missing], current.input);

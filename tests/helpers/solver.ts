@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { bootstrapLocalExample, type LocalExampleReceipt } from '../../src/math/localExample';
+import type { LeanTaskReceipt } from '../../src/math/leanTask';
+import { bootstrapResidueTask } from './residueFixture';
 import type { SolverRunState } from '../../src/solver/archive';
 import type { ResearchWorker } from '../../src/solver/modules/organization';
 import { git, readSolverProblem, type SolverProblem } from '../../src/solver/problem';
@@ -8,15 +9,15 @@ import { temporaryDirectory } from './files';
 export type LocalExample = {
   directory: string;
   workspace: string;
-  receipt: LocalExampleReceipt;
+  receipt: LeanTaskReceipt;
   problem: SolverProblem;
 };
 
-/** Bootstraps the local example into `<fresh temporary directory>/<name>` and reads its solver problem. */
+/** Bootstraps a two-target congruence problem into `<fresh temporary directory>/<name>` and reads its solver problem. */
 export function localExample(prefix: string, name = 'workspace'): LocalExample {
   const directory = temporaryDirectory(prefix);
   const workspace = path.join(directory, name);
-  const receipt = bootstrapLocalExample(workspace);
+  const receipt = bootstrapResidueTask(workspace);
   return { directory, workspace, receipt, problem: readSolverProblem(workspace, receipt.activeProblemPath) };
 }
 

@@ -16,6 +16,7 @@ import type {
 } from './communityTypes';
 import type { WebFormalizationBackgroundReview } from './formalizationTypes';
 import type { ResearchLibraryProposalOrigin } from './researchLibraryProposalOrigin';
+import { cantorExample, cauchyExample } from './problemExamples';
 import { webTaskEnvironment } from './environment';
 import {
   readHuggingMathProblem,
@@ -494,7 +495,7 @@ export type WebRunInput = {
 };
 /**
  * A version recorded in one of the account's runs that a new run starts from: its code reaches every Agent as an
- * advisory attachment, never as the problem or as evidence. `label` names it for people (「zero_add · 第 2 次」).
+ * advisory attachment, never as the problem or as evidence. `label` names it for people (「no_injection · 第 2 次」).
  */
 export type WebContinuation = {
   runId: string;
@@ -1496,7 +1497,7 @@ export function workbenchReturn(search: string): string {
     }
   } else if (params.get('entry') === 'statement' || params.get('entry') === 'lean') {
     const entry = params.get('entry')!,
-      template = entry === 'statement' ? 'add-zero' : 'polynomial',
+      template = entry === 'statement' ? cantorExample.id : cauchyExample.id,
       environment = webTaskEnvironment;
     if (
       (!params.has('template') || params.get('template') === template) &&
