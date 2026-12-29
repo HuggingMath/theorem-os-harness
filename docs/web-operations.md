@@ -130,6 +130,10 @@ bun scripts/web-operations-monitor.ts --container theorem-os-web-1 \
 
 定时备份每 24 小时到期，每小时检查一次。已有任务或人工维护时顺延。空闲时脚本开启维护、再次排空，并短暂暂停同一容器复制数据。恢复服务后，脚本在隔离目录中恢复副本，核对文件清单、大小、SHA-256、账号和任务记录。校验通过才发布 `scheduled-…/verification.json`，随后清理自动备份目录中满六天的快照。[调度脚本](../scripts/web-operations-scheduled.ts)
 
+定时备份默认在目标 Web 容器内执行 `status` 和 `wait-drained`。多套部署共用主机且存在无标签的旧研究容器时，用 `bun "$OPS_RELEASE/scripts/web-operations-scheduled.ts" --help` 和 `docker exec CONTAINER bun scripts/web-operations.ts --help` 核对两端是否支持 `--legacy-worker-peer`。若均支持，可在备份服务的 `ExecStart` 中为每个相关的其他工作台追加一次 `--legacy-worker-peer 容器名`。归属不明的活动容器会使备份顺延。
+
+升级前若需用新版脚本检查队列，给 `backup` 追加 `--operations-image sha256:完整镜像ID`，指定已在本机验证的工作台镜像。两次检查都会在该镜像中运行，通过只读挂载访问原容器的数据和 Docker 套接字。套接字可控制宿主机 Docker，请使用与生产工作台同等可信的镜像。维护、暂停、复制、恢复操作仍针对原容器。
+
 `backup-lease.json` 记录维护发起者和容器 ID。进程中断后，备份服务的 `ExecStopPost` 调用 `recover` 恢复原容器，并保留后来人工开启的维护状态。若容器已更换，先检查原容器和租约。`backup-work.json` 指向待清理的临时副本，下次备份或恢复时处理。
 
 ### 安装用户定时器
