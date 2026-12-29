@@ -164,6 +164,10 @@ docker compose -f apps/web/compose.yml up -d web
 
 预先设置 `THEOREMOS_WEB_SMTP_URL`。本机调试可用 `log:` 在服务日志中读取验证码。默认从环境变量和数据目录下的 `allowlist.txt` 读取白名单。开放注册时设 `THEOREMOS_WEB_SIGNUP=open`，并核对条款和隐私页的版本。管理员可以管理白名单、暂停或恢复账号。
 
+管理员邮箱由 `THEOREMOS_WEB_ADMINS` 指定，可直接登录。管理员可在「账号与权限」中查看白名单条目的来源，在线增删 `allowlist.txt` 中的邮箱。由环境变量指定的邮箱需在部署配置中修改。
+
+登录用户提交新题时，默认勾选允许管理员只读查看原题、后续提问和回答。可以在发送前取消勾选，浏览器按账号记住选择。已有对话保留原权限。通过「历史 → … → 共享给管理员」手动共享时，管理员只能看到共享当时的内容。选择「停止共享给管理员」、删除对话或删除账号均可撤销访问。管理员可在「账号与权限」筛选「有共享对话」，展开账号后点击「查看对话」。
+
 通过邮箱验证码登录后，可在账号窗口设置密码和结束邮件偏好。已有用户名账号可用密码登录。密码至少 12 个字符、最多 256 字节。删除账号前请下载需要的记录。删除会终止活动任务，服务在当前额度窗口保留用量摘要。
 
 对接 HuggingMath 时，配置 `THEOREMOS_WEB_HUGGINGMATH_CALLBACK_URL` 和 `THEOREMOS_WEB_HUGGINGMATH_CLIENT_SECRET`。贡献者名单使用 `THEOREMOS_WEB_HUGGINGMATH_ALLOWLIST` 或 `THEOREMOS_WEB_HUGGINGMATH_ALLOWLIST_FILE`。[HuggingMath 集成](huggingmath.md)
