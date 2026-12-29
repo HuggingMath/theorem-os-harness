@@ -50,6 +50,7 @@ import { olympiadPractice } from './olympiadPractice';
 import { mathlibPractice } from './mathlibPractice';
 import { workbookPractice } from './workbookPractice';
 import { derivationPractice } from './derivationPractice';
+import { practiceRewards, trainingDay } from './practiceRewards';
 
 /**
  * Community open solving: an administrator publishes a frozen Lean goal, signed-in people (or their agents, with a
@@ -1617,7 +1618,6 @@ const trainingTracks: PracticeTraining['tracks'] = Object.entries(practiceTopics
   id,
   taskIds: lessons.filter(problem => problem.topic === topic).map(problem => problem.id),
 }));
-const trainingDay = (time: number) => Math.floor((time + 8 * 3_600_000) / 86_400_000);
 const trainingDate = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
 // Advancing by 11 visits the entire catalog when the step and catalog size are coprime.
 export function dailyPracticeId(now: number) {
@@ -6465,6 +6465,9 @@ export class WebCommunity {
     });
     const now = this.now();
     const handle = actor && this.profile(actor.key)?.handle;
+    const recent = attempts
+      .filter((item, index) => index < 50 || item.status === 'queued' || item.status === 'checking')
+      .map(attemptSummary);
     return {
       catalogVersion,
       members: true,
@@ -6491,9 +6494,8 @@ export class WebCommunity {
       handle,
       admin: !!actor?.admin,
       problems,
-      attempts: attempts
-        .filter((item, index) => index < 50 || item.status === 'queued' || item.status === 'checking')
-        .map(attemptSummary),
+      attempts: recent,
+      rewards: actor && includeTraining ? practiceRewards(attempts, builtInExercises, recent, now) : undefined,
     };
   }
   refreshPractice(

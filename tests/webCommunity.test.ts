@@ -2450,6 +2450,50 @@ describe('community service', () => {
     });
   });
 
+  it('grants first solves and badges once, using the UTC+8 submission day across retries and restarts', async () => {
+    let now = Date.parse('2026-12-14T15:59:58Z');
+    const storage = new WebStorage();
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(storage, runner, { now: () => now });
+    const publicView = service.practice();
+    const submit = (taskId: string, proof = 'trivial') => {
+      const { digest } = publicView.problems.find(problem => problem.id === taskId)!;
+      return service.submitPractice(alice, { taskId, digest, proof }).submission.id;
+    };
+    expect(publicView.rewards).toBeUndefined();
+    submit('P033', 'simp');
+    await service.settled();
+    expect(service.practice(alice).rewards).toMatchObject({ xp: 0, level: 1, bonusClaimed: false, recent: {} });
+    now += 1000;
+    const first = submit('P033');
+    now += 2000;
+    await service.settled();
+    const earned = service.practice(alice).rewards!;
+    expect(earned).toMatchObject({ xp: 30, level: 1, nextLevel: 50, bonusClaimed: false });
+    expect(earned.recent[first]).toEqual({ xp: 30, dailyBonus: true, badges: ['first', 'comeback'] });
+    const repeat = submit('P033');
+    await service.settled();
+    expect(service.practice(alice).rewards).toEqual(earned);
+    now++;
+    const advanced = submit('P060');
+    await service.settled();
+    now++;
+    const third = submit('P045');
+    await service.settled();
+    const refresh = service.refreshPractice(alice, publicView.catalogVersion!, true);
+    const rewards = refresh.rewards!;
+    expect(rewards).toMatchObject({ xp: 90, level: 2, levelStart: 50, nextLevel: 150, bonusClaimed: true });
+    expect(rewards.recent[repeat]).toBeUndefined();
+    expect(service.practice(alice).rewards).toEqual(rewards);
+    expect(rewards.recent[advanced]).toEqual({ xp: 40, dailyBonus: true, levelUp: 2, badges: ['advanced'] });
+    expect(rewards.recent[third]).toEqual({ xp: 20, dailyBonus: false, badges: ['explorer'] });
+    expect(rewards.progress).toMatchObject({ explorer: 3, specialist: 1, sevenDays: 2, ten: 3 });
+    expect(service.practice(alice, false).rewards).toBeUndefined();
+    expect(service.practice(bob).rewards).toMatchObject({ xp: 0, recent: {} });
+    expect(new WebCommunity(storage, runner, { now: () => now }).practice(alice).rewards).toEqual(rewards);
+    expect(service.ratings().players).toEqual([]);
+  });
+
   it('covers every built-in exercise once and keeps training personal and independent of featured contributions', async () => {
     const { community } = setup();
     const { problems, training } = community.practice();
@@ -2542,6 +2586,7 @@ describe('community service', () => {
     community.submitPractice(bob, problem);
     await community.settled();
     const personal = community.practice(bob).training!;
+    expect(community.practice(bob).rewards?.xp).toBe(0);
     expect(personal.tracks).toEqual(training?.tracks);
     expect(personal.stats?.streak).toBe(0);
     expect(personal.next).toEqual(training?.next);
@@ -2607,6 +2652,8 @@ describe('community service', () => {
     }
     await service.settled();
     expect(current()).toMatchObject({ digest: version.digest, difficulty: 2000, solvers: 7 });
+    expect(service.practice(participant(19)).rewards).toMatchObject({ xp: 30, progress: { advanced: 0 } });
+    expect(service.practice(participant(20)).rewards?.xp).toBe(0);
     expect(current().calibration).toEqual({ baseline: 1800, sample: { participants: 20, firstPasses: 5 } });
     const replay = new WebCommunity(storage, runner);
     expect(replay.practice().problems.find(task => task.id === 'P045')).toEqual(current());
@@ -3020,6 +3067,7 @@ describe('community service', () => {
     for (let index = 0; index < 51; index++) await send('P034', 'trivial');
     const result = service.practice(alice);
     expect(result.attempts).toHaveLength(50);
+    expect(result.rewards).toMatchObject({ xp: 30, recent: {}, progress: { first: 1, ten: 1 } });
     expect(result.attempts.every(item => item.taskId === 'P034')).toBe(true);
     expect(result.insights?.days.at(-1)?.solved).toBe(1);
     expect(result.insights?.tracks[0]).toMatchObject({ attempted: 2, solved: 1, due: 1 });
@@ -3122,6 +3170,7 @@ describe('community service', () => {
     expect(next()).toEqual({ taskId: 'P033', reason: 'level' });
     expect(service.practice(bob).training?.stats?.streak).toBe(0);
     expect(service.practice(alice).training?.stats?.days.at(-1)?.solved).toBe(track.taskIds.length);
+    expect(service.practice(alice).rewards?.progress).toMatchObject({ specialist: 5, ten: 10 });
     expect(service.ratings().players).toEqual([]);
   });
 
