@@ -149,25 +149,29 @@ export type PracticeDraft = PracticeFields & {
   check?: PracticeAttempt;
 };
 export type PracticeRank = { rank: number; name: string; solved: number; mine: boolean; playerId?: string };
-export type PracticeContributor = {
-  rank: number;
+export type PracticeContributionCategory = 'solutions' | 'discussions' | 'published';
+export type PracticeContributionFilter = PracticeContributionCategory | 'liked';
+export type PracticeContributionScore = {
   playerId: string;
   name: string;
   mine: boolean;
   problems: number;
-  published: number;
-  solutions: number;
-  discussions: number;
-  ahead?: { rank: number; problems: number };
   supporters?: number;
+} & (
+  | { published: number; solutions: number; discussions: number; latest?: never }
+  | { latest: { taskId: string; postId?: string } }
+);
+export type PracticeContributor = PracticeContributionScore & {
+  rank: number;
+  ahead?: { rank: number; problems: number };
 };
 export type PracticeContributionTarget = { taskId: string } & (
   { kind: 'solution' | 'challenge' } | { kind: 'reply'; postId: string }
 );
-export type PracticeContributors = PracticeStandings<PracticeContributor> & {
-  liked: PracticeStandings<PracticeContributor>;
+type ContributionStandings = PracticeStandings<PracticeContributor> & {
   next?: { week?: PracticeContributionTarget; all?: PracticeContributionTarget };
 };
+export type PracticeContributors = ContributionStandings & Record<PracticeContributionFilter, ContributionStandings>;
 export type PracticeContributionDetail = {
   taskId: string;
   createdAt: string;
@@ -293,13 +297,16 @@ export type PracticePost = {
   reported: boolean;
   reports?: number;
 };
+type WeeklyPlacement = { rank: number; previous?: number; problems: number };
 export type PracticeThread = {
   posts: PracticePost[];
   bookmarked: boolean;
   canExplain: boolean;
   /** Only a successful public post returns its effect on the rolling seven-day problem count. */
   weeklyCredit?: 'new' | 'counted';
-  weeklyRank?: { rank: number; previous?: number; problems: number };
+  weeklyRank?: WeeklyPlacement;
+  /** A new category can earn a place even when participation on this problem already counted. */
+  weeklyCategoryRank?: WeeklyPlacement & { category: 'solutions' | 'discussions' };
 };
 export type PracticeActivity = {
   taskId: string;

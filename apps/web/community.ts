@@ -104,8 +104,11 @@ import type {
   PracticeActivity,
   PracticeAttempt,
   PracticeCalibration,
+  PracticeContributionCategory,
   PracticeContributionDetail,
+  PracticeContributionFilter,
   PracticeContributionPage,
+  PracticeContributionScore,
   PracticeContributors,
   PracticeContributionTarget,
   PracticeContributor,
@@ -2087,6 +2090,7 @@ type ContributorTotals = Map<
     solutions: Set<string>;
     discussions: Set<string>;
     supporters?: Set<string>;
+    latest: Partial<Record<PracticeContributionCategory, PracticeActivity>>;
   }
 >;
 
@@ -2097,9 +2101,12 @@ function activityInRange(at: string, since: number, now: number) {
   return time >= since && time <= now;
 }
 
+function postCategory(kind: PracticePost['kind'], reply: boolean) {
+  return kind === 'solution' && !reply ? 'solutions' : 'discussions';
+}
+
 function contributionCategory(event: PracticeActivity) {
-  if (event.kind === 'problem') return 'published';
-  return event.kind === 'solution' && !event.reply ? 'solutions' : 'discussions';
+  return event.kind === 'problem' ? 'published' : postCategory(event.kind, event.reply);
 }
 
 function recentActivity(left: PracticeActivity, right: PracticeActivity) {
@@ -2117,11 +2124,15 @@ function creditContribution(totals: ContributorTotals, owner: string, event: Pra
       published: new Set(),
       solutions: new Set(),
       discussions: new Set(),
+      latest: {},
     };
     totals.set(owner, row);
   }
   row.problems.add(event.taskId);
-  row[contributionCategory(event)].add(event.taskId);
+  const category = contributionCategory(event);
+  row[category].add(event.taskId);
+  const latest = row.latest[category];
+  if (!latest || recentActivity(event, latest) < 0) row.latest[category] = event;
   if (likedBy) {
     row.supporters ??= new Set();
     for (const key of likedBy) row.supporters.add(key);
@@ -2140,17 +2151,31 @@ function practiceRanks<T extends { name: string; mine: boolean }>(rows: T[], sco
 
 const visibleRank = (row: { rank: number; mine: boolean }) => row.rank <= 50 || row.mine;
 
-function contributionRanks(totals: ContributorTotals, actor?: CommunityActor): PracticeContributor[] {
-  const rows = [...totals].map(([owner, row]) => ({
-    playerId: ratingPlayerId(owner),
-    name: row.name,
-    mine: actor?.key === owner,
-    problems: row.problems.size,
-    published: row.published.size,
-    solutions: row.solutions.size,
-    discussions: row.discussions.size,
-    ...(row.supporters && { supporters: row.supporters.size }),
-  }));
+function contributionRanks(
+  totals: ContributorTotals,
+  actor?: CommunityActor,
+  category?: PracticeContributionCategory,
+): PracticeContributor[] {
+  const rows: PracticeContributionScore[] = [];
+  for (const [owner, row] of totals) {
+    const latest = category && row.latest[category];
+    if (category && !latest) continue;
+    const player = { playerId: ratingPlayerId(owner), name: row.name, mine: actor?.key === owner };
+    if (category && latest) {
+      const link =
+        latest.kind === 'problem' ? { taskId: latest.taskId } : { taskId: latest.taskId, postId: latest.postId };
+      rows.push({ ...player, problems: row[category].size, latest: link });
+    } else {
+      rows.push({
+        ...player,
+        problems: row.problems.size,
+        published: row.published.size,
+        solutions: row.solutions.size,
+        discussions: row.discussions.size,
+        ...(row.supporters && { supporters: row.supporters.size }),
+      });
+    }
+  }
   const ranked: PracticeContributor[] = practiceRanks(rows, row => row.problems);
   const me = ranked.find(row => row.mine);
   if (me) {
@@ -6103,26 +6128,47 @@ export class WebCommunity {
       else if (event.kind === 'solution') explained.add(event.taskId);
       else if (event.kind === 'discussion' && owner !== actor.key) questions.push(event);
     }
+    // Rank the complete field for each category before applying the public cutoff.
+    const standings = (category?: PracticeContributionCategory) => ({
+      all: contributionRanks(all, actor, category),
+      week: contributionRanks(week, actor, category),
+    });
     const board: PracticeContributors = {
-      all: contributionRanks(all, actor),
-      week: contributionRanks(week, actor),
+      ...standings(),
       liked: { all: contributionRanks(likedAll, actor), week: contributionRanks(likedWeek, actor) },
+      solutions: standings('solutions'),
+      discussions: standings('discussions'),
+      published: standings('published'),
     };
     if (!actor) return board;
 
     const recorded = new Set(this.storage.listRecords(['community', 'practice']));
     questions.sort(recentActivity);
-    const suggest = (covered?: Set<string>): PracticeContributionTarget | undefined => {
+    const solution = (covered?: Set<string>): PracticeContributionTarget | undefined => {
       const exercise = catalog.find(item => {
         const id = item.problem.id;
         if (covered?.has(id) || explained.has(id)) return false;
         return (item.owner === actor.key || recorded.has(id)) && this.canExplain(item, actor);
       });
       if (exercise) return { kind: 'solution', taskId: exercise.problem.id };
+    };
+    const reply = (covered?: Set<string>): PracticeContributionTarget | undefined => {
       const question = questions.find(post => !answered.has(post.postId) && !covered?.has(post.taskId));
       if (question) return { kind: 'reply', taskId: question.taskId, postId: question.postId };
-      const daily = dailyPracticeId(now);
-      if (!covered?.has(daily) && !explained.has(daily)) return { kind: 'challenge', taskId: daily };
+    };
+    const daily = dailyPracticeId(now);
+    const challenge = explained.has(daily) ? undefined : { kind: 'challenge' as const, taskId: daily };
+    // A problem with no solution is eligible on both solution boards, even if the viewer discussed it.
+    const first = solution();
+    const writing = first ?? challenge;
+    if (writing) board.solutions.next = { week: writing, all: writing };
+    board.discussions.next = {
+      week: reply(week.get(actor.key)?.discussions),
+      all: reply(all.get(actor.key)?.discussions),
+    };
+    const suggest = (covered?: Set<string>) => {
+      const eligible = first && covered?.has(first.taskId) ? solution(covered) : first;
+      return eligible ?? reply(covered) ?? (covered?.has(daily) ? undefined : challenge);
     };
     const weekly = suggest(week.get(actor.key)?.problems);
     // All-time eligibility is a subset of weekly eligibility. Reuse the first match when possible.
@@ -6131,14 +6177,20 @@ export class WebCommunity {
     if (weekly) board.next = { week: weekly, all: lifetime };
     return board;
   }
-  contributorDetails(id: string, period: 'week' | 'all', page: number, likedOnly = false): PracticeContributionPage {
+  contributorDetails(
+    id: string,
+    period: 'week' | 'all',
+    page: number,
+    filter?: PracticeContributionFilter,
+  ): PracticeContributionPage {
     const key = this.memberKeys.get(id) ?? fail(404, '未找到社区成员。');
     const now = this.now();
     const since = period === 'week' ? now - contributionWeek : 0;
     const events: (PracticeActivity & { likes: number })[] = [];
     for (const { event, likedBy } of this.publicPracticeActivity(this.publicExercises(), since, now, key)) {
       const likes = likedBy?.length ?? 0;
-      if (!likedOnly || likes) events.push({ ...event, likes });
+      if (filter && (filter === 'liked' ? !likes : contributionCategory(event) !== filter)) continue;
+      events.push({ ...event, likes });
     }
     const problems = new Map<string, PracticeContributionDetail>();
     for (const event of events.sort(recentActivity)) {
@@ -6149,7 +6201,7 @@ export class WebCommunity {
       else if (event.kind !== 'problem') {
         // Use the most liked post in each category on the likes board, preferring the latest on ties.
         const best = row.likes?.[category] ?? 0;
-        if (!row[category] || (likedOnly && event.likes > best)) {
+        if (!row[category] || (filter === 'liked' && event.likes > best)) {
           row[category] = event.postId;
           if (event.likes) (row.likes ??= {})[category] = event.likes;
         }
@@ -6502,22 +6554,30 @@ export class WebCommunity {
   private weeklyContribution(
     actor: CommunityActor,
     taskId: string,
-    at: number,
-  ): Pick<PracticeThread, 'weeklyCredit' | 'weeklyRank'> {
+    post: StoredPost,
+  ): Pick<PracticeThread, 'weeklyCredit' | 'weeklyRank' | 'weeklyCategoryRank'> {
+    const at = Date.parse(post.createdAt);
+    const category = postCategory(post.kind, !!post.parentId);
     const totals: ContributorTotals = new Map();
     for (const { owner, event } of this.publicPracticeActivity(this.publicExercises(), at - contributionWeek, at)) {
-      if (owner === actor.key && event.taskId === taskId) return { weeklyCredit: 'counted' };
+      if (owner === actor.key && event.taskId === taskId && contributionCategory(event) === category)
+        return { weeklyCredit: 'counted' };
       creditContribution(totals, owner, event);
     }
-    // Compare the two scores against the same uncapped field, including everyone tied at the new score.
-    const problems = (totals.get(actor.key)?.problems.size ?? 0) + 1;
+    // Show one placement. If the problem already counted overall, reward the new category instead.
+    const mine = totals.get(actor.key);
+    const metric = mine?.problems.has(taskId) ? category : 'problems';
+    const problems = (mine?.[metric].size ?? 0) + 1;
     let rank = 1;
     let previous = 1;
     for (const row of totals.values()) {
-      if (row.problems.size > problems) rank++;
-      if (row.problems.size >= problems) previous++;
+      if (row[metric].size > problems) rank++;
+      if (row[metric].size >= problems) previous++;
     }
-    return { weeklyCredit: 'new', weeklyRank: { problems, rank, previous: problems > 1 ? previous : undefined } };
+    const placement = { problems, rank, previous: problems > 1 ? previous : undefined };
+    return metric === 'problems'
+      ? { weeklyCredit: 'new', weeklyRank: placement }
+      : { weeklyCredit: 'counted', weeklyCategoryRank: { category: metric, ...placement } };
   }
   interact(actor: CommunityActor, id: string, raw: unknown): PracticeThread {
     const exercise = this.findExercise(id) ?? fail(404, '社区题目不存在。');
@@ -6555,7 +6615,7 @@ export class WebCommunity {
         likes: [],
         reports: [],
       };
-      const credit = this.weeklyContribution(actor, id, Date.parse(item.createdAt));
+      const credit = this.weeklyContribution(actor, id, item);
       this.storage.saveRecord([...path, `${item.id}.json`], item);
       this.storage.saveRecord(quota, [...recent, now]);
       if (parent) this.notify(parent.owner, actor.key, exercise, item.id, 'reply');
@@ -7181,11 +7241,18 @@ export async function handleCommunityRequest(
     return { status: 200, body: community.contributors(context.viaToken ? undefined : actor) };
   if (
     method === 'GET' &&
-    (found = match(/^\/api\/community\/practice\/contributors\/([a-f0-9]{24})\/(week|all)\/([1-9]\d{0,5})(\/liked)?$/u))
+    (found = match(
+      /^\/api\/community\/practice\/contributors\/([a-f0-9]{24})\/(week|all)\/([1-9]\d{0,5})(?:\/(liked|solutions|discussions|published))?$/u,
+    ))
   ) {
     return {
       status: 200,
-      body: community.contributorDetails(found[1]!, found[2] as 'week' | 'all', Number(found[3]), !!found[4]),
+      body: community.contributorDetails(
+        found[1]!,
+        found[2] as 'week' | 'all',
+        Number(found[3]),
+        found[4] as PracticeContributionFilter | undefined,
+      ),
     };
   }
   if (method === 'GET' && path === '/api/community/practice/standings')
