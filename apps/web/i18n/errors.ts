@@ -18,6 +18,7 @@ export const errors: Record<string, string> = {
   '私信序号无效。': 'Invalid message sequence number.',
   '找不到该请求。': 'Request not found.',
   '请附上手稿。': 'Attach your manuscript.',
+  '请检查复核步骤与依据。': 'Check the step and source for reconsideration.',
   '请检查验证包的语言和随包说明。': 'Check the verification kit language and notes.',
   '请等待草稿复核完成后再下载验证包。': 'Wait for the draft review to finish before downloading the verification kit.',
   '修订范围与原稿不符。请重新载入原稿。': 'The revision range does not match the original draft. Reload the draft.',
