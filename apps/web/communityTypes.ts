@@ -57,6 +57,36 @@ export type CommunitySubmission = {
 };
 export const practiceDifficulties: readonly number[] = [800, 1000, 1200, 1400, 1600, 1800, 2000];
 export const practiceCalibrationRules = { minimum: 20, raiseAt: 25, lowerAt: 75 } as const;
+export const practiceRewardRules = {
+  regular: 20,
+  advanced: 30,
+  advancedFrom: 2000,
+  dailyBonus: 10,
+  levelStep: 50,
+} as const;
+export function firstSolveXp(baseline: number) {
+  return baseline >= practiceRewardRules.advancedFrom ? practiceRewardRules.advanced : practiceRewardRules.regular;
+}
+export const practiceBadgeGoals = {
+  first: 1,
+  comeback: 1,
+  advanced: 1,
+  explorer: 3,
+  specialist: 5,
+  ten: 10,
+  sevenDays: 7,
+  hundred: 100,
+} as const;
+export type PracticeBadge = keyof typeof practiceBadgeGoals;
+export type PracticeRewards = {
+  xp: number;
+  level: number;
+  levelStart: number;
+  nextLevel: number;
+  bonusClaimed: boolean;
+  progress: Record<PracticeBadge, number>;
+  recent: Record<string, { xp: number; dailyBonus: boolean; levelUp?: number; badges: PracticeBadge[] }>;
+};
 export type PracticeCalibration = {
   baseline: number;
   sample?: { participants: number; firstPasses: number };
@@ -184,6 +214,7 @@ export type PracticeOverview = {
   listActions?: true;
   virtualContests?: true;
   training?: PracticeTraining;
+  rewards?: PracticeRewards;
   review?: PracticeReview;
   insights?: PracticeInsights;
   plan?: PracticePlan;
