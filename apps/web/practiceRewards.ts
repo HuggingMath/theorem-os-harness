@@ -5,11 +5,55 @@ import {
   type CommunitySubmission,
   type PracticeAttempt,
   type PracticeBadge,
+  type PracticeCalibration,
   type PracticeProblem,
+  type PracticeReceipt,
   type PracticeRewards,
 } from './communityTypes';
 
 export const trainingDay = (time: number) => Math.floor((time + 8 * 3_600_000) / 86_400_000);
+
+export const trainingDate = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
+
+// The editor previews the same first solve that the service settles from verified attempts.
+export function projectFirstSolve(
+  rewards: PracticeRewards,
+  problem: PracticeProblem & { calibration?: PracticeCalibration },
+  solvedToday = rewards.today.solved,
+  retry = rewards.retries.includes(problem.id),
+) {
+  const { dailyGoal, dailyBonus, goalBonus, advancedFrom } = practiceRewardRules;
+  const baseline = problem.calibration?.baseline ?? problem.difficulty;
+  const first = solvedToday === 0;
+  const goal = solvedToday + 1 === dailyGoal;
+  const xp = firstSolveXp(baseline) + (first ? dailyBonus : 0) + (goal ? goalBonus : 0);
+  // Use the catalog’s unique English topic name across locales and JSON round trips.
+  const depth = (rewards.topicSolves[problem.topic.en] ?? 0) + 1;
+  const progress = { ...rewards.progress };
+  const badges: PracticeBadge[] = [];
+  const advance = (key: PracticeBadge, amount = progress[key] + 1) => {
+    const target = practiceBadgeGoals[key];
+    if (progress[key] >= target) return;
+    progress[key] = Math.min(target, Math.max(progress[key], amount));
+    if (progress[key] === target) badges.push(key);
+  };
+  advance('first');
+  if (retry) advance('comeback');
+  if (baseline >= advancedFrom) advance('advanced');
+  if (depth === 1) advance('explorer');
+  advance('specialist', depth);
+  advance('ten');
+  if (first) advance('sevenDays');
+  advance('hundred');
+  const receipt: PracticeReceipt = {
+    xp,
+    dailyBonus: first,
+    goalBonus: goal || undefined,
+    levelUp: rewards.xp + xp >= rewards.nextLevel ? rewards.level + 1 : undefined,
+    badges,
+  };
+  return { receipt, progress, depth };
+}
 
 // Rebuild from the user's private verdicts. The first successful check earns the credit even
 // if retries finish out of order. Its submission date determines the UTC+8 daily bonus.
@@ -39,23 +83,21 @@ export function practiceRewards(
   const visible = new Set(recent.map(item => item.id));
   const solved = new Set<string>();
   const failed = new Set<string>();
-  const days = new Set<number>();
-  const topics = new Map<PracticeProblem['topic'], number>();
-  const progress: PracticeRewards['progress'] = {
-    first: 0,
-    comeback: 0,
-    advanced: 0,
-    explorer: 0,
-    specialist: 0,
-    ten: 0,
-    sevenDays: 0,
-    hundred: 0,
+  const days = new Map<number, number>();
+  const today = trainingDay(now);
+  const rewards: PracticeRewards = {
+    xp: 0,
+    level: 1,
+    levelStart: 0,
+    nextLevel: practiceRewardRules.levelStep,
+    bonusClaimed: false,
+    today: { solved: 0, xp: 0 },
+    progress: { first: 0, comeback: 0, advanced: 0, explorer: 0, specialist: 0, ten: 0, sevenDays: 0, hundred: 0 },
+    unlocked: {},
+    topicSolves: {},
+    retries: [],
+    recent: {},
   };
-  const receipts: PracticeRewards['recent'] = {};
-  let xp = 0;
-  let level = 1;
-  let levelStart = 0;
-  let nextLevel: number = practiceRewardRules.levelStep;
   for (const event of events) {
     const { taskId, id } = event;
     if (solved.has(taskId)) continue;
@@ -63,39 +105,28 @@ export function practiceRewards(
       failed.add(taskId);
       continue;
     }
-    const { topic, difficulty } = exercises.get(taskId)!.problem;
+    const { problem } = exercises.get(taskId)!;
     const day = trainingDay(Date.parse(event.submittedAt));
-    const dailyBonus = !days.has(day);
-    const earned = firstSolveXp(difficulty) + (dailyBonus ? practiceRewardRules.dailyBonus : 0);
-    days.add(day);
+    const count = days.get(day) ?? 0;
+    const { receipt, progress, depth } = projectFirstSolve(rewards, problem, count, failed.has(taskId));
     solved.add(taskId);
-    const depth = (topics.get(topic) ?? 0) + 1;
-    topics.set(topic, depth);
-    const badges: PracticeBadge[] = [];
-    const advance = (key: PracticeBadge, amount: number) => {
-      const goal = practiceBadgeGoals[key];
-      if (progress[key] >= goal) return;
-      progress[key] = Math.min(goal, Math.max(progress[key], amount));
-      if (progress[key] === goal) badges.push(key);
-    };
-    advance('first', solved.size);
-    if (failed.has(taskId)) advance('comeback', 1);
-    if (difficulty >= practiceRewardRules.advancedFrom) advance('advanced', 1);
-    advance('explorer', topics.size);
-    advance('specialist', depth);
-    advance('ten', solved.size);
-    advance('sevenDays', days.size);
-    advance('hundred', solved.size);
-    xp += earned;
-    const previousLevel = level;
-    while (xp >= nextLevel) {
-      levelStart = nextLevel;
-      level++;
-      nextLevel += practiceRewardRules.levelStep * level;
+    days.set(day, count + 1);
+    if (day === today) {
+      rewards.today.solved++;
+      rewards.today.xp += receipt.xp;
     }
-    if (visible.has(id)) {
-      receipts[id] = { xp: earned, dailyBonus, levelUp: level > previousLevel ? level : undefined, badges };
+    rewards.topicSolves[problem.topic.en] = depth;
+    rewards.progress = progress;
+    for (const badge of receipt.badges) rewards.unlocked[badge] = { taskId, date: trainingDate(day) };
+    rewards.xp += receipt.xp;
+    if (receipt.levelUp) {
+      rewards.level = receipt.levelUp;
+      rewards.levelStart = rewards.nextLevel;
+      rewards.nextLevel += practiceRewardRules.levelStep * rewards.level;
     }
+    if (visible.has(id)) rewards.recent[id] = receipt;
   }
-  return { xp, level, levelStart, nextLevel, bonusClaimed: days.has(trainingDay(now)), progress, recent: receipts };
+  rewards.bonusClaimed = days.has(today);
+  if (!rewards.progress.comeback) rewards.retries = [...failed];
+  return rewards;
 }
