@@ -196,4 +196,27 @@ describe('static workbench files', () => {
     );
     expect(htmlRes.headers.get('cache-control')).toBe('no-cache, no-transform');
   });
+
+  it('localizes the initial practice.html shell when lang=en is requested', async () => {
+    const file = path.join(directory, 'practice.html');
+    fs.writeFileSync(
+      file,
+      '<!doctype html><html lang="zh-CN"><head><title>研究演练 · TheoremOS</title></head>' +
+        '<body><a class="skip-link" href="#main">跳到主要内容</a>' +
+        '<a href="practice.html?lang=en" class="locale-switch" data-practice-language>English</a>' +
+        '<a href="./" class="button" data-practice-home>打开工作台</a></body></html>',
+    );
+    const english = await get('practice.html?lang=en');
+    expect(english.status).toBe(200);
+    expect(english.headers['cache-control']).toBe('private, no-store');
+    const englishHtml = english.body.toString();
+    expect(englishHtml).toContain('<html lang="en">');
+    expect(englishHtml).toContain('<title>Research exercise · TheoremOS</title>');
+    expect(englishHtml).toContain('Skip to main content');
+    expect(englishHtml).toContain('href="practice.html?lang=zh" class="locale-switch" data-practice-language>中文</a>');
+    expect(englishHtml).toContain('href="./?lang=en" class="button" data-practice-home>Open the workbench</a>');
+    const chinese = await get('practice.html?lang=zh');
+    expect(chinese.body.toString()).toContain('<title>研究演练 · TheoremOS</title>');
+    expect(chinese.headers['cache-control']).toBe('no-cache, no-transform');
+  });
 });

@@ -158,6 +158,23 @@ function communityPage(file: string, relative: string, queryString: string) {
   return html;
 }
 
+function localizedPracticePage(file: string, queryString: string) {
+  if (new URLSearchParams(queryString).get('lang') !== 'en') return;
+  return entry(file, '.html')
+    .identity.toString('utf8')
+    .replace('<html lang="zh-CN"', '<html lang="en"')
+    .replace('<title>研究演练 · TheoremOS</title>', '<title>Research exercise · TheoremOS</title>')
+    .replace('跳到主要内容', 'Skip to main content')
+    .replace(
+      'href="practice.html?lang=en" class="locale-switch" data-practice-language>English</a>',
+      'href="practice.html?lang=zh" class="locale-switch" data-practice-language>中文</a>',
+    )
+    .replace(
+      'href="./" class="button" data-practice-home>打开工作台</a>',
+      'href="./?lang=en" class="button" data-practice-home>Open the workbench</a>',
+    );
+}
+
 export function createStaticResponder(root: string) {
   return (request: http.IncomingMessage, response: http.ServerResponse, relative: string) => {
     const file = path.resolve(root, relative);
@@ -188,8 +205,12 @@ export function createStaticResponder(root: string) {
           : undefined);
     const contentType = allowed[extension] || archiveType;
     if (!contentType) return '文件不存在。';
-    if (/^(?:login|guide|terms|privacy)(?:\.en)?\.html$/u.test(relative) && request.url?.includes('?')) {
-      const html = communityPage(file, relative, request.url.slice(request.url.indexOf('?') + 1));
+    if (/^(?:login|guide|terms|privacy|practice)(?:\.en)?\.html$/u.test(relative) && request.url?.includes('?')) {
+      const queryString = request.url.slice(request.url.indexOf('?') + 1);
+      const html =
+        relative === 'practice.html'
+          ? localizedPracticePage(file, queryString)
+          : communityPage(file, relative, queryString);
       if (html !== undefined) {
         response.writeHead(200, {
           'Content-Type': contentType,
