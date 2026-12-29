@@ -62,6 +62,8 @@ export const practiceRewardRules = {
   advanced: 30,
   advancedFrom: 2000,
   dailyBonus: 10,
+  dailyGoal: 3,
+  goalBonus: 20,
   levelStep: 50,
 } as const;
 export function firstSolveXp(baseline: number) {
@@ -78,14 +80,25 @@ export const practiceBadgeGoals = {
   hundred: 100,
 } as const;
 export type PracticeBadge = keyof typeof practiceBadgeGoals;
+export type PracticeReceipt = {
+  xp: number;
+  dailyBonus: boolean;
+  goalBonus?: boolean;
+  levelUp?: number;
+  badges: PracticeBadge[];
+};
 export type PracticeRewards = {
   xp: number;
   level: number;
   levelStart: number;
   nextLevel: number;
   bonusClaimed: boolean;
+  today: { solved: number; xp: number };
   progress: Record<PracticeBadge, number>;
-  recent: Record<string, { xp: number; dailyBonus: boolean; levelUp?: number; badges: PracticeBadge[] }>;
+  unlocked: Partial<Record<PracticeBadge, { taskId: string; date: string }>>;
+  topicSolves: Record<string, number>;
+  retries: string[];
+  recent: Record<string, PracticeReceipt>;
 };
 export type PracticeCalibration = {
   baseline: number;

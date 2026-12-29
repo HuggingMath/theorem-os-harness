@@ -50,7 +50,7 @@ import { olympiadPractice } from './olympiadPractice';
 import { mathlibPractice } from './mathlibPractice';
 import { workbookPractice } from './workbookPractice';
 import { derivationPractice } from './derivationPractice';
-import { practiceRewards, trainingDay } from './practiceRewards';
+import { practiceRewards, trainingDate, trainingDay } from './practiceRewards';
 
 /**
  * Community open solving: an administrator publishes a frozen Lean goal, signed-in people (or their agents, with a
@@ -1618,7 +1618,6 @@ const trainingTracks: PracticeTraining['tracks'] = Object.entries(practiceTopics
   id,
   taskIds: lessons.filter(problem => problem.topic === topic).map(problem => problem.id),
 }));
-const trainingDate = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
 // Advancing by 11 visits the entire catalog when the step and catalog size are coprime.
 export function dailyPracticeId(now: number) {
   return lessons[(trainingDay(now) * 11) % lessons.length]!.id;

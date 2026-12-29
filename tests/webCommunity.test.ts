@@ -16,6 +16,7 @@ import {
 } from '../apps/web/community';
 import { createWebService } from '../apps/web/server';
 import { readWebConfig } from '../apps/web/config';
+import { projectFirstSolve } from '../apps/web/practiceRewards';
 import { WebStorage } from '../apps/web/storage';
 import type { WebPrecheckRunner } from '../apps/web/precheck';
 import type { WebRunner } from '../apps/web/runner';
@@ -2450,6 +2451,54 @@ describe('community service', () => {
     });
   });
 
+  it('previews and settles the daily goal once, including a late third solve and simultaneous badge unlocks', async () => {
+    let now = Date.parse('2026-12-14T15:59:50Z');
+    const storage = new WebStorage();
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(storage, runner, { now: () => now });
+    const catalog = service.practice();
+    const submit = (taskId: string, proof = 'trivial') => {
+      const { digest } = catalog.problems.find(problem => problem.id === taskId)!;
+      now += 1000;
+      return service.submitPractice(alice, { taskId, digest, proof }).submission.id;
+    };
+    submit('P033');
+    await service.settled();
+    submit('P033');
+    await service.settled();
+    submit('P045');
+    await service.settled();
+    submit('P060', 'simp');
+    await service.settled();
+    const before = service.practice(alice).rewards!;
+    expect(before.today).toEqual({ solved: 2, xp: 50 });
+    const third = catalog.problems.find(problem => problem.id === 'P060')!;
+    const preview = projectFirstSolve(before, { ...third, difficulty: 1800 }).receipt;
+    expect(preview).toMatchObject({
+      xp: 50,
+      goalBonus: true,
+      dailyBonus: false,
+      badges: ['comeback', 'advanced', 'explorer'],
+    });
+    expect(before.progress.comeback).toBe(0);
+    const id = submit('P060');
+    now = Date.parse('2026-12-14T16:00:00Z');
+    await service.settled();
+    const after = service.refreshPractice(alice, catalog.catalogVersion!, true).rewards!;
+    expect(after.recent[id]).toEqual(preview);
+    expect(after.unlocked.explorer).toEqual({ taskId: 'P060', date: '2026-12-14' });
+    expect(after).toMatchObject({ today: { solved: 0, xp: 0 }, xp: 100, retries: [] });
+    for (const task of ['P060', 'P034', 'P046', 'P035', 'P036']) {
+      submit(task);
+      await service.settled();
+    }
+    const restored = new WebCommunity(storage, runner, { now: () => now }).practice(alice).rewards!;
+    expect(restored).toMatchObject({ today: { solved: 4, xp: 130 }, xp: 230, level: 3 });
+    expect(Object.values(restored.recent).filter(item => item.goalBonus)).toHaveLength(2);
+    expect(restored.unlocked.explorer).toEqual(after.unlocked.explorer);
+    expect(service.practice(bob).rewards).toMatchObject({ today: { solved: 0, xp: 0 }, unlocked: {} });
+  });
+
   it('grants first solves and badges once, using the UTC+8 submission day across retries and restarts', async () => {
     let now = Date.parse('2026-12-14T15:59:58Z');
     const storage = new WebStorage();
@@ -2572,6 +2621,7 @@ describe('community service', () => {
       ['order', 243],
       ['foundations', 54],
     ]);
+    expect(new Set(problems.map(problem => problem.topic.en)).size).toBe(training!.tracks.length);
     expect(training?.tracks.flatMap(track => track.taskIds).sort()).toEqual(problems.map(problem => problem.id));
     for (const track of training!.tracks) {
       const tasks = track.taskIds.map(id => problems.find(problem => problem.id === id)!);
@@ -3068,6 +3118,8 @@ describe('community service', () => {
     const result = service.practice(alice);
     expect(result.attempts).toHaveLength(50);
     expect(result.rewards).toMatchObject({ xp: 30, recent: {}, progress: { first: 1, ten: 1 } });
+    expect(result.rewards?.unlocked.first?.taskId).toBe('P034');
+    expect(result.rewards?.retries).toContain('P033');
     expect(result.attempts.every(item => item.taskId === 'P034')).toBe(true);
     expect(result.insights?.days.at(-1)?.solved).toBe(1);
     expect(result.insights?.tracks[0]).toMatchObject({ attempted: 2, solved: 1, due: 1 });
