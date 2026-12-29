@@ -161,7 +161,7 @@ function inspectFormalizationSource(source: string) {
       );
     }
   }
-  return { statement, targets, theoremRegions };
+  return { statement, targets, theoremRegions, declarations, regions };
 }
 
 /**
@@ -179,6 +179,28 @@ export function formalizationTargets(source: string): { name: string; declaratio
   }));
 }
 
+/** Preserve the position of definitions and instances that can carry proof dependencies. */
+export function formalizationDeclarationLines(source: string) {
+  const { declarations, regions } = inspectFormalizationSource(source);
+  const masked = admissionText(source);
+  const lineAt = (offset: number) => source.slice(0, offset).split('\n').length;
+  return declarations.map(({ qualifiedName: name, kind, startOffset }, index) => {
+    const region = regions[index]!;
+    if (region.startOffset !== startOffset) throw new Error('formalization_unsupported_declaration');
+    const token = keywords('sorry|admit').exec(masked.slice(region.bodyOffset, region.endOffset));
+    const offset = token && region.bodyOffset + token.index;
+    // Lean reports columns in Unicode code points. Source offsets are UTF-16 indices.
+    const placeholder =
+      offset == null
+        ? undefined
+        : {
+            line: lineAt(offset),
+            column: Array.from(source.slice(source.lastIndexOf('\n', offset - 1) + 1, offset)).length + 1,
+          };
+    return { name, kind, line: lineAt(startOffset), endLine: lineAt(region.endOffset - 1), placeholder };
+  });
+}
+
 /** UTF-16 offsets into the submitted file, including its original comments and line endings. */
 export function formalizationHeaderRanges(source: string) {
   const { statement, targets, theoremRegions } = inspectFormalizationSource(source);
@@ -189,6 +211,19 @@ export function formalizationHeaderRanges(source: string) {
       throw new Error('formalization_unsupported_declaration');
     const end = start + statement.slice(start, bodyOffset - 2).trimEnd().length;
     return { name: target.qualifiedName, start, end };
+  });
+}
+
+/** UTF-16 proof spans leave surrounding comments, indentation and line endings in place. */
+export function formalizationProofRanges(source: string) {
+  const { statement, targets, theoremRegions } = inspectFormalizationSource(source);
+  return theoremRegions.flatMap(({ startOffset, bodyOffset, endOffset }, index) => {
+    const target = targets[index]!;
+    if (target.startOffset !== startOffset || statement.slice(bodyOffset - 2, bodyOffset) !== ':=') return [];
+    const text = statement.slice(bodyOffset, endOffset);
+    const start = bodyOffset + text.length - text.trimStart().length;
+    const end = bodyOffset + text.trimEnd().length;
+    return start < end ? [{ name: target.qualifiedName, start, end }] : [];
   });
 }
 

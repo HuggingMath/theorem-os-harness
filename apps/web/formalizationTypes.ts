@@ -8,6 +8,7 @@ import {
   type WebProvider,
   type WebWorkerProvider,
 } from './shared';
+import type { DraftDiagnosis, DraftImpact, ImpactProof } from '../../src/math/formalizationImpactProtocol';
 import type { HuggingMathProblemSource } from './huggingMathProblem';
 import type { LeanStatementContextProtocol } from '../../src/math/leanStatementSemantic';
 import type { FormalizationAuditResult, FixedDraftReview } from '../../src/math/formalizationAuditProtocol';
@@ -69,7 +70,29 @@ export type DraftSearch = {
     kind?: 'zero_error_converse' | 'unit_subdivision';
   })[];
 };
-export type WebDraftRevision = { baseId: string; targets: string[] };
+/** Recheck the exact negated declaration and print its transitive axiom dependencies. */
+export function refutationCode(hit: DraftSearch['refutations'][number], snapshot: string, index: number) {
+  const name = 'TheoremOSCounterexample.check_' + snapshot.slice(0, 12) + '_' + index;
+  const opens = hit.opens.length ? 'open ' + hit.opens.join(' ') + ' in\n' : '';
+  return opens + 'theorem ' + name + ' : ¬ type_of% @' + hit.target + ' := ' + hit.proof + '\n\n#print axioms ' + name;
+}
+
+/** Follow a verified blocking dependency back to the first unresolved declaration. */
+export function proofDependencyPath(
+  rows: { name: string; proof?: ImpactProof }[],
+  row: { name: string; proof?: ImpactProof },
+) {
+  const path = [row.name];
+  let next = row.proof?.blockedBy;
+  while (next !== undefined && rows[next] && path.length < rows.length) {
+    const parent = rows[next]!;
+    path.push(parent.name);
+    next = parent.proof?.blockedBy;
+  }
+  return path.reverse();
+}
+
+export type WebDraftRevision = { baseId: string; targets: string[]; repairSha256?: string };
 export type WebFormalization = {
   id: string;
   original: string;
@@ -90,6 +113,8 @@ export type WebFormalization = {
   report?: WebFormalizationReport;
   /** Returned on the record detail only, after validating the saved audit. */
   draftReview?: FixedDraftReview;
+  draftDiagnosis?: DraftDiagnosis;
+  draftImpact?: DraftImpact & { changes?: { name: string; before: string; after: string; proof?: true }[] };
   draftSearch?: DraftSearch & { statement?: string };
   /** Detail only. Offsets use UTF-16 in fixedDraft or the generated statement. */
   revisionTargets?: { name: string; start: number; end: number }[];
@@ -166,6 +191,7 @@ export type WebFormalizationRequest = {
 export type WorkerFormalizationInput = Omit<
   WebFormalizationRequest,
   | 'communitySource'
+  | 'revision'
   | 'solve'
   | 'humanReview'
   | 'requestId'
@@ -175,6 +201,8 @@ export type WorkerFormalizationInput = Omit<
   | 'autoExplain'
   | 'explanationLanguage'
 > & {
+  /** Looked up by the supervisor after checking the owner and selected ranges. */
+  revisionBase?: Pick<WebDraftRevision, 'baseId' | 'targets'> & { source: string };
   id: string;
   model: string;
   provider: WebWorkerProvider;
@@ -260,7 +288,15 @@ export type WorkerFormalizationMessage =
   | { type: 'compiled'; candidate: unknown }
   | { type: 'activity'; activity: WebFormalizationActivityBody }
   | { type: 'result'; status: 'approved'; evidence: unknown }
-  | { type: 'result'; status: 'audited'; evidence: unknown; result: FormalizationAuditResult; search?: DraftSearch }
+  | {
+      type: 'result';
+      status: 'audited';
+      evidence: unknown;
+      result: FormalizationAuditResult;
+      search?: DraftSearch;
+      diagnosis?: DraftDiagnosis;
+      impact?: DraftImpact;
+    }
   | { type: 'result'; status: 'exhausted' | 'error'; reason: string };
 /** Generations before 2026-11-05 ran under a 200,000-token budget; their evidence stays valid. */
 export const webFormalizationTokenBudgets: readonly number[] = [0, 200_000];
