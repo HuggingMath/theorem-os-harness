@@ -49,6 +49,7 @@ import { competitionPractice, practiceTopics } from './competitionPractice';
 import { olympiadPractice } from './olympiadPractice';
 import { mathlibPractice } from './mathlibPractice';
 import { workbookPractice } from './workbookPractice';
+import { derivationPractice } from './derivationPractice';
 
 /**
  * Community open solving: an administrator publishes a frozen Lean goal, signed-in people (or their agents, with a
@@ -111,6 +112,7 @@ import type {
   PracticeList,
   PracticeNotification,
   PracticeOverview,
+  PracticeRefresh,
   PracticePlan,
   PracticePlanItem,
   PracticePost,
@@ -1577,7 +1579,10 @@ const lessons: PracticeProblem[] = [
   ...olympiadPractice,
   ...mathlibPractice,
   ...workbookPractice,
+  ...derivationPractice,
 ];
+// Include titles, hints and topics in cache invalidation, independently of the frozen Lean digests.
+const catalogVersion = mathDigest(JSON.stringify(lessons));
 function buildExercise(problem: PracticeProblem, owner?: string) {
   const environment = problem.environment ?? 'standard';
   const goal = communityTaskModule(problem.id, environment, problem.prelude ?? '', problem.statement);
@@ -1674,10 +1679,9 @@ function practiceProgress(
     .filter(problem => failed.has(problem.id))
     .sort((left, right) => failed.get(right.id)!.localeCompare(failed.get(left.id)!))[0];
   const previous = latest && catalog.get(latest.taskId);
-  const topic = previous && tracks.find(track => track.taskIds.includes(previous.id));
   const related =
     previous &&
-    remaining.find(problem => topic?.taskIds.includes(problem.id) && problem.difficulty <= previous.difficulty + 200);
+    remaining.find(problem => problem.topic === previous.topic && problem.difficulty <= previous.difficulty + 200);
   const easiest = remaining[0];
   if (retry) result.next = { taskId: retry.id, reason: 'resume' };
   else if (related) result.next = { taskId: related.id, reason: 'topic' };
@@ -5558,7 +5562,9 @@ export class WebCommunity {
     if (actor && !result.mine) result.following = this.followedIds(actor).includes(id);
     if (player) result.rating = { player, history: this.ratingHistories.get(key)! };
     if (profile.showSolved) {
+      const recorded = new Set(this.storage.listRecords(['community', 'practice']));
       result.solved = exercises
+        .filter(exercise => recorded.has(exercise.problem.id))
         .filter(exercise => this.storage.getRecord([...solvedPath(exercise), `${key}.json`]))
         .map(exercise => exercise.problem.id);
     }
@@ -5617,13 +5623,14 @@ export class WebCommunity {
         });
       }
     }
+    const discussions = new Set(this.storage.listRecords(['community', 'discussions']));
     for (const exercise of this.publicExercises()) {
       const { id: taskId, contribution } = exercise.problem;
       const authorId = exercise.owner && authors.get(exercise.owner);
       if (authorId && contribution) {
         activity.push({ kind: 'problem', authorId, taskId, createdAt: contribution.publishedAt });
       }
-      for (const post of this.threadRecords(exercise)) {
+      for (const post of this.threadRecords(exercise, discussions)) {
         if (post.kind !== 'solution' || post.parentId || !post.body) continue;
         const writer = authors.get(post.owner);
         if (writer)
@@ -5939,7 +5946,8 @@ export class WebCommunity {
       });
     return [...exercises, ...community];
   }
-  private threadRecords(exercise: ReturnType<typeof buildExercise>) {
+  private threadRecords(exercise: ReturnType<typeof buildExercise>, discussions?: Set<string>) {
+    if (discussions && !discussions.has(exercise.problem.id)) return [];
     const path = discussionPath(exercise);
     return this.storage
       .listRecords(path)
@@ -5965,6 +5973,8 @@ export class WebCommunity {
       author.tasks.add(taskId);
       return author.name;
     };
+    const discussions = new Set(this.storage.listRecords(['community', 'discussions']));
+    const recorded = new Set(this.storage.listRecords(['community', 'practice']));
     for (const exercise of this.publicExercises()) {
       const { id: taskId, contribution } = exercise.problem;
       if (contribution && exercise.owner && recent(contribution.publishedAt)) {
@@ -5975,7 +5985,7 @@ export class WebCommunity {
           createdAt: contribution.publishedAt,
         });
       }
-      for (const post of this.threadRecords(exercise)) {
+      for (const post of this.threadRecords(exercise, discussions)) {
         if (!post.body || !recent(post.createdAt)) continue;
         activity.push({
           taskId,
@@ -5986,6 +5996,7 @@ export class WebCommunity {
           createdAt: post.createdAt,
         });
       }
+      if (!recorded.has(taskId)) continue;
       const path = solvedPath(exercise);
       let solvers = 0;
       for (const file of this.storage.listRecords(path)) {
@@ -6148,9 +6159,10 @@ export class WebCommunity {
   ): Pick<PracticeLibrary, 'counts' | 'posts'> {
     const counts = { published: 0, discussions: 0, solutions: 0, likes: 0 };
     const posts: PracticeLibrary['posts'] = [];
+    const discussions = new Set(this.storage.listRecords(['community', 'discussions']));
     for (const exercise of exercises) {
       if (exercise.owner === key) counts.published++;
-      for (const item of this.threadRecords(exercise)) {
+      for (const item of this.threadRecords(exercise, discussions)) {
         if (!item.body || item.owner !== key) continue;
         const { id, kind, parentId, body, createdAt, likes } = item;
         if (kind === 'solution' && !parentId) counts.solutions++;
@@ -6374,7 +6386,9 @@ export class WebCommunity {
   standings(actor?: CommunityActor): PracticeStandings {
     const totals = new Map<string, { playerId: string; name: string; all: number; week: number; mine: boolean }>();
     const since = this.now() - 7 * 86_400_000;
+    const recorded = new Set(this.storage.listRecords(['community', 'practice']));
     for (const exercise of this.publicExercises()) {
+      if (!recorded.has(exercise.problem.id)) continue;
       if (exercise.problem.contribution && !exercise.problem.contribution.featured) continue;
       const path = solvedPath(exercise);
       for (const file of this.storage.listRecords(path)) {
@@ -6430,22 +6444,29 @@ export class WebCommunity {
           return contest && !contest.hosted && this.now() >= Date.parse(contest.endsAt);
         })
       : [];
+    // Only a small fraction of a large catalog has stored solves. List the parent once.
+    const recorded = new Set(this.storage.listRecords(['community', 'practice']));
+    const lastAttempts = new Map<string, string>();
+    for (const attempt of attempts) {
+      const key = `${attempt.taskId}:${attempt.practice!.digest}`;
+      if (!lastAttempts.has(key)) lastAttempts.set(key, attempt.submittedAt);
+    }
     const problems = this.publicExercises(actor).map(exercise => {
-      const solves = this.storage.listRecords(solvedPath(exercise));
+      const solves = recorded.has(exercise.problem.id) ? this.storage.listRecords(solvedPath(exercise)) : [];
+      const key = `${exercise.problem.id}:${exercise.digest}`;
       return {
         ...exercise.problem,
-        ...calibratedDifficulty(exercise, this.practiceSamples.get(`${exercise.problem.id}:${exercise.digest}`)),
+        ...calibratedDifficulty(exercise, this.practiceSamples.get(key)),
         digest: exercise.digest,
         solvers: solves.length,
         solved: Boolean(actor && solves.includes(`${actor.key}.json`)),
-        lastAttemptAt: attempts.find(
-          item => item.taskId === exercise.problem.id && item.practice?.digest === exercise.digest,
-        )?.submittedAt,
+        lastAttemptAt: lastAttempts.get(key),
       };
     });
     const now = this.now();
     const handle = actor && this.profile(actor.key)?.handle;
     return {
+      catalogVersion,
       members: true,
       following: true,
       hostedContests: true,
@@ -6474,6 +6495,27 @@ export class WebCommunity {
         .filter((item, index) => index < 50 || item.status === 'queued' || item.status === 'checking')
         .map(attemptSummary),
     };
+  }
+  refreshPractice(
+    actor: CommunityActor | undefined,
+    version: string,
+    includeTraining: boolean,
+  ): PracticeOverview | PracticeRefresh {
+    const current = this.practice(actor, includeTraining);
+    if (version !== catalogVersion) return current;
+    const { problems, ...overview } = current;
+    const progress: PracticeRefresh['progress'] = [];
+    const published: PracticeRefresh['published'] = [];
+    for (const problem of problems) {
+      if (problem.contribution) {
+        published.push(problem);
+        continue;
+      }
+      const { id, difficulty, calibration, solvers, solved, lastAttemptAt } = problem;
+      if (solvers || lastAttemptAt || calibration?.sample)
+        progress.push({ id, difficulty, calibration, solvers, solved, lastAttemptAt });
+    }
+    return { ...overview, progress, published };
   }
   private checkCapacity(actor: CommunityActor, now: number) {
     const mine = this.ownSubmissions(actor.key);
@@ -6895,6 +6937,8 @@ export async function handleCommunityRequest(
   }
   if (method === 'GET' && path === '/api/community/practice')
     return { status: 200, body: community.practice(actor, !context.viaToken) };
+  if (method === 'GET' && (found = match(/^\/api\/community\/practice\/updates\/([a-f0-9]{64})$/u)))
+    return { status: 200, body: community.refreshPractice(actor, found[1]!, !context.viaToken) };
   if (method === 'POST' && path === '/api/community/practice/plan')
     return { status: 200, body: community.savePlan(browser(), await context.body()) };
   if (method === 'GET' && path === '/api/community/practice/home') return { status: 200, body: community.home() };

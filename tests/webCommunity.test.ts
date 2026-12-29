@@ -2478,6 +2478,55 @@ describe('community service', () => {
       ['permutations', 16],
       ['linear', 44],
       ['measure', 15],
+      ['differentiation', 258],
+      ['convex', 204],
+      ['holomorphic', 316],
+      ['special', 479],
+      ['operators', 242],
+      ['fourier', 69],
+      ['normed', 338],
+      ['integral', 317],
+      ['functionspaces', 302],
+      ['measures', 467],
+      ['measuremaps', 159],
+      ['kernels', 136],
+      ['processes', 126],
+      ['distributions', 131],
+      ['metric', 236],
+      ['topgroups', 175],
+      ['compact', 147],
+      ['topology', 405],
+      ['dynamical', 68],
+      ['incidence', 202],
+      ['manifolds', 88],
+      ['schemes', 62],
+      ['homotopy', 29],
+      ['categories', 15],
+      ['matrices', 157],
+      ['multilinear', 89],
+      ['affine', 109],
+      ['modules', 307],
+      ['polynomials', 411],
+      ['formalseries', 276],
+      ['ideals', 311],
+      ['integers', 225],
+      ['commutative', 432],
+      ['extensions', 201],
+      ['lie', 141],
+      ['ordered', 173],
+      ['sums', 72],
+      ['algebraic', 181],
+      ['symmetries', 188],
+      ['groups', 118],
+      ['arithmetic', 172],
+      ['algnumbers', 155],
+      ['sequencesnat', 333],
+      ['simplegraphs', 181],
+      ['extremal', 198],
+      ['finitesets', 156],
+      ['discrete', 146],
+      ['order', 243],
+      ['foundations', 54],
     ]);
     expect(training?.tracks.flatMap(track => track.taskIds).sort()).toEqual(problems.map(problem => problem.id));
     for (const track of training!.tracks) {
@@ -2655,8 +2704,8 @@ describe('community service', () => {
     const { plan, insights } = service.practice(alice);
     expect(plan?.target).toBe(2000);
     expect(insights?.levels.slice(-2)).toEqual([
-      { difficulty: 1800, total: 174, attempted: 1, solved: 1 },
-      { difficulty: 2000, total: 898, attempted: 1, solved: 1 },
+      { difficulty: 1800, total: 3334, attempted: 1, solved: 1 },
+      { difficulty: 2000, total: 7738, attempted: 1, solved: 1 },
     ]);
     await send('P060', 'simp');
     const settings = { date: plan!.date, daily: 1 };
@@ -2820,8 +2869,8 @@ describe('community service', () => {
       { date: '2026-12-15', added: 2, solved: 3 },
     ]);
     expect(insights().levels).toEqual([
-      { difficulty: 1800, total: 174, attempted: 3, solved: 3 },
-      { difficulty: 2000, total: 898, attempted: 0, solved: 0 },
+      { difficulty: 1800, total: 3334, attempted: 3, solved: 3 },
+      { difficulty: 2000, total: 7738, attempted: 0, solved: 0 },
     ]);
     expect(insights().tracks[0]).toMatchObject({ id: 'algebra', total: 40, attempted: 2, solved: 2, peak: 1800 });
     now += 29 * 86_400_000;
@@ -3042,9 +3091,10 @@ describe('community service', () => {
       async input => (input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input)),
       { now: () => now },
     );
+    const catalog = new Map(service.practice().problems.map(problem => [problem.id, problem]));
     const attempt = (taskId: string, proof: string) => {
       now++;
-      const problem = service.practice().problems.find(item => item.id === taskId)!;
+      const problem = catalog.get(taskId)!;
       service.submitPractice(alice, { taskId, proof, digest: problem.digest });
     };
     const next = () => service.practice(alice).training?.next;
@@ -3606,7 +3656,7 @@ describe('community service', () => {
     const { id } = draft;
     const publishInput = { revision: 1, acknowledged: true };
     expect(community.drafts(bob).drafts).toEqual([]);
-    expect(community.practice(alice).problems).toHaveLength(1072);
+    expect(community.practice(alice).problems).toHaveLength(11072);
     expect(() => community.checkDraft(bob, id, { revision: 1 })).toThrow();
     expect(() => community.publishDraft(alice, id, publishInput)).toThrow(/校验/u);
     community.checkDraft(alice, id, { revision: 1 });
@@ -3716,7 +3766,36 @@ describe('community service', () => {
     expect(draft.id).toBe('P1001');
     const initial = storage.getRecord<object>(['community', 'contributions', 'P1001.json']);
     storage.saveRecord(['community', 'contributions', 'P900000.json'], { ...initial, id: 'P900000' });
-    expect(community.saveDraft(bob, contribution).draft.id).toBe('P901001');
+    expect(community.saveDraft(bob, contribution).draft.id).toBe('P911001');
+  });
+
+  it('sends only progress and current publications on a matching catalog refresh', async () => {
+    const { community } = setup();
+    const { catalogVersion, problems } = community.practice();
+    const exercise = problems.at(-1)!;
+    expect(exercise.id).toBe('P911000');
+    const request = {
+      method: 'GET',
+      path: `/api/community/practice/updates/${catalogVersion}`,
+      writable: false,
+      body: async () => undefined,
+    };
+    const initial = await handleCommunityRequest(community, request);
+    expect(initial.body).toMatchObject({ catalogVersion, progress: [], published: [] });
+    expect(initial.body).not.toHaveProperty('problems');
+    community.submitPractice(alice, { taskId: exercise.id, digest: exercise.digest, proof: 'trivial' });
+    await community.settled();
+    const publicTask = await contribute(community, bob);
+    const mine = await handleCommunityRequest(community, { ...request, actor: alice });
+    expect(mine.body).toMatchObject({
+      progress: [{ id: exercise.id, solved: true, solvers: 1 }],
+      published: [{ id: publicTask.taskId }],
+    });
+    const other = await handleCommunityRequest(community, request);
+    expect(other.body).toMatchObject({ progress: [{ id: exercise.id, solved: false, solvers: 1 }], attempts: [] });
+    expect(JSON.stringify(other.body)).not.toContain(exercise.statement);
+    const stale = community.refreshPractice(undefined, '0'.repeat(64), true);
+    expect('problems' in stale && stale.problems.length).toBe(11072 + 1);
   });
 
   it('checks a fixed practice goal for each solver and keeps all practice sources private', async () => {
@@ -3739,16 +3818,16 @@ describe('community service', () => {
       'P059',
       'P060',
       ...Array.from({ length: 60 }, (_, index) => 'P' + String(61 + index).padStart(3, '0')),
-      ...Array.from({ length: 1000 }, (_, index) => 'P' + (900001 + index)),
+      ...Array.from({ length: 11000 }, (_, index) => 'P' + (900001 + index)),
     ]);
     const sourced = lessons.slice(12);
     expect(sourced.every(lesson => lesson.environment === 'mathlib')).toBe(true);
-    expect(new Set(sourced.map(lesson => lesson.source)).size).toBe(1060);
+    expect(new Set(sourced.map(lesson => lesson.source)).size).toBe(11060);
     expect(new Set(lessons.map(lesson => lesson.statement)).size).toBe(lessons.length);
     expect(sourced.filter(lesson => lesson.source?.startsWith('IMO '))).toHaveLength(136);
     expect(sourced.filter(lesson => lesson.source?.startsWith('Putnam '))).toHaveLength(8);
     expect(sourced.filter(lesson => lesson.source?.startsWith('USAMO '))).toHaveLength(94);
-    expect(sourced.filter(lesson => lesson.source?.startsWith('Mathlib · '))).toHaveLength(305);
+    expect(sourced.filter(lesson => lesson.source?.startsWith('Mathlib · '))).toHaveLength(10305);
     expect(sourced.filter(lesson => lesson.source?.startsWith('Lean Workbook '))).toHaveLength(517);
     for (const lesson of lessons) {
       for (const field of [lesson.title, lesson.description, lesson.hint, lesson.topic]) {

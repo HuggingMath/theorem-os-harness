@@ -165,7 +165,16 @@ export type PracticeList = {
   author?: string;
   mine: boolean;
 };
+/** A refresh replaces all mutable state, including any newly published or withdrawn exercises. */
+export type PracticeRefresh = Omit<PracticeOverview, 'problems'> & {
+  published: PracticeOverview['problems'];
+  progress: Pick<
+    PracticeOverview['problems'][number],
+    'id' | 'difficulty' | 'calibration' | 'solvers' | 'solved' | 'lastAttemptAt'
+  >[];
+};
 export type PracticeOverview = {
+  catalogVersion?: string;
   studyGroups?: true;
   hostedContests?: true;
   members?: true;

@@ -1,4 +1,5 @@
 import { advancedPracticeProofs } from './advancedPracticeProofs';
+import derivationPracticeProofs from './derivationPracticeProofs.json';
 
 export const practiceProofs: Record<string, string> = {
   P033: `intro q n
@@ -419,4 +420,5 @@ exact Theorems100.erdos_szekeres (by simpa using hn) hf`,
   P119: 'exact @Usa2002P3.usa2002_p3',
   P120: 'exact @Usa2025P2.usa2025_p2',
   ...advancedPracticeProofs,
+  ...derivationPracticeProofs,
 };
