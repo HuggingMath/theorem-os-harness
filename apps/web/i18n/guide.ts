@@ -7,6 +7,7 @@ export const guide: Record<string, string> = {
   跳到正文: 'Skip to content',
   打开工作台: 'Open the workbench',
   本页目录: 'On this page',
+  '加入中文 QQ 交流群': 'Join the Chinese QQ group',
   '选择你想做的事，直接进入工作台。': 'Choose a task to open it in the workbench.',
   解题: 'Solve',
   '有一道题想证明？写下条件和结论，让 TheoremOS 尝试证明并用 Lean 检查结果。':
