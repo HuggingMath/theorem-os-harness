@@ -104,6 +104,7 @@ import type {
   PracticeActivity,
   PracticeAttempt,
   PracticeCalibration,
+  PracticeContributor,
   PracticeDraft,
   PracticeFields,
   PracticeHome,
@@ -2071,6 +2072,60 @@ function rateContest(
     histories.set(player.key, history);
   }
   return { state: 'settled', changes };
+}
+
+type ContributorTotals = Map<
+  string,
+  {
+    name: string;
+    problems: Set<string>;
+    published: Set<string>;
+    solutions: Set<string>;
+    discussions: Set<string>;
+  }
+>;
+
+// A problem can appear under several kinds of contribution but earns just one place in the total.
+function creditContribution(totals: ContributorTotals, owner: string, event: PracticeActivity) {
+  let row = totals.get(owner);
+  if (!row) {
+    row = {
+      name: event.author,
+      problems: new Set(),
+      published: new Set(),
+      solutions: new Set(),
+      discussions: new Set(),
+    };
+    totals.set(owner, row);
+  }
+  row.problems.add(event.taskId);
+  if (event.kind === 'problem') row.published.add(event.taskId);
+  else if (event.kind === 'solution' && !event.reply) row.solutions.add(event.taskId);
+  else row.discussions.add(event.taskId);
+}
+
+function practiceRanks<T extends { name: string; mine: boolean }>(rows: T[], score: (row: T) => number) {
+  let place = 0;
+  return rows
+    .sort((left, right) => score(right) - score(left) || left.name.localeCompare(right.name))
+    .map((row, index) => {
+      if (!index || score(rows[index - 1]!) !== score(row)) place = index + 1;
+      return { ...row, rank: place };
+    })
+    .filter(row => row.rank <= 50 || row.mine);
+}
+
+function contributionRanks(totals: ContributorTotals, actor?: CommunityActor): PracticeContributor[] {
+  const rows = [...totals].map(([owner, row]) => ({
+    playerId: ratingPlayerId(owner),
+    name: row.name,
+    mine: actor?.key === owner,
+    problems: row.problems.size,
+    published: row.published.size,
+    solutions: row.solutions.size,
+    discussions: row.discussions.size,
+  }));
+  return practiceRanks(rows, row => row.problems);
 }
 
 export class WebCommunity {
@@ -5953,55 +6008,80 @@ export class WebCommunity {
       .map(file => this.storage.getRecord<StoredPost>([...path, file]))
       .filter((item): item is StoredPost => !!item);
   }
-  home(): PracticeHome {
-    const now = this.now();
-    const since = now - 7 * 86_400_000;
-    const recent = (at: string) => {
+  private *publicPracticeActivity(catalog: typeof exercises, since: number, now: number) {
+    const visible = (at: string) => {
       const time = Date.parse(at);
       return time >= since && time <= now;
     };
-    const hot: PracticeHome['hot'] = [];
-    const activity: PracticeActivity[] = [];
-    const authors = new Map<string, { name: string; tasks: Set<string> }>();
-    const credit = (key: string, taskId: string) => {
-      let author = authors.get(key);
-      if (!author) {
-        author = { name: this.who(key)!, tasks: new Set() };
-        authors.set(key, author);
-      }
-      author.tasks.add(taskId);
-      return author.name;
-    };
     const discussions = new Set(this.storage.listRecords(['community', 'discussions']));
-    const recorded = new Set(this.storage.listRecords(['community', 'practice']));
-    for (const exercise of this.publicExercises()) {
+    const names = new Map<string, string>();
+    const author = (owner: string) => {
+      const name = names.get(owner) ?? this.profile(owner)?.handle;
+      if (name) names.set(owner, name);
+      return name;
+    };
+    for (const exercise of catalog) {
       const { id: taskId, contribution } = exercise.problem;
-      if (contribution && exercise.owner && recent(contribution.publishedAt)) {
-        activity.push({
-          taskId,
-          kind: 'problem',
-          author: credit(exercise.owner, taskId),
-          createdAt: contribution.publishedAt,
-        });
+      if (contribution && exercise.owner && visible(contribution.publishedAt)) {
+        const name = author(exercise.owner);
+        if (name)
+          yield {
+            owner: exercise.owner,
+            event: { taskId, kind: 'problem' as const, author: name, createdAt: contribution.publishedAt },
+          };
       }
       for (const post of this.threadRecords(exercise, discussions)) {
-        if (!post.body || !recent(post.createdAt)) continue;
-        activity.push({
-          taskId,
-          kind: post.kind,
-          postId: post.id,
-          reply: !!post.parentId,
-          author: credit(post.owner, taskId),
-          createdAt: post.createdAt,
-        });
+        if (!post.body || !visible(post.createdAt)) continue;
+        const name = author(post.owner);
+        if (name)
+          yield {
+            owner: post.owner,
+            event: {
+              taskId,
+              kind: post.kind,
+              postId: post.id,
+              reply: !!post.parentId,
+              author: name,
+              createdAt: post.createdAt,
+            },
+          };
       }
+    }
+  }
+  contributors(actor?: CommunityActor): PracticeStandings<PracticeContributor> {
+    const now = this.now();
+    const since = now - 7 * 86_400_000;
+    const all: ContributorTotals = new Map();
+    const week: ContributorTotals = new Map();
+    for (const { owner, event } of this.publicPracticeActivity(this.publicExercises(), 0, now)) {
+      creditContribution(all, owner, event);
+      if (Date.parse(event.createdAt) >= since) creditContribution(week, owner, event);
+    }
+    return { all: contributionRanks(all, actor), week: contributionRanks(week, actor) };
+  }
+  home(): PracticeHome {
+    const now = this.now();
+    const since = now - 7 * 86_400_000;
+    const hot: PracticeHome['hot'] = [];
+    const activity: PracticeActivity[] = [];
+    const authors: ContributorTotals = new Map();
+    const catalog = this.publicExercises();
+    for (const { owner, event } of this.publicPracticeActivity(catalog, since, now)) {
+      activity.push(event);
+      creditContribution(authors, owner, event);
+    }
+    const recorded = new Set(this.storage.listRecords(['community', 'practice']));
+    for (const exercise of catalog) {
+      const taskId = exercise.problem.id;
       if (!recorded.has(taskId)) continue;
       const path = solvedPath(exercise);
       let solvers = 0;
       for (const file of this.storage.listRecords(path)) {
         if (file === `${exercise.owner}.json`) continue;
         const solve = this.storage.getRecord<{ checkedAt: string }>([...path, file]);
-        if (solve && recent(solve.checkedAt)) solvers++;
+        if (!solve) continue;
+        const time = Date.parse(solve.checkedAt);
+        if (time >= since && time <= now) solvers++;
       }
       if (solvers) hot.push({ taskId, solvers });
     }
@@ -6015,10 +6095,9 @@ export class WebCommunity {
       hot: hot
         .sort((left, right) => right.solvers - left.solvers || left.taskId.localeCompare(right.taskId))
         .slice(0, 5),
-      contributors: [...authors.values()]
-        .map(({ name, tasks }) => ({ name, problems: tasks.size }))
-        .sort((left, right) => right.problems - left.problems || left.name.localeCompare(right.name))
-        .slice(0, 5),
+      contributors: contributionRanks(authors)
+        .slice(0, 5)
+        .map(({ name, problems }) => ({ name, problems })),
       contests: this.listContests().contests.slice(0, 3),
     };
   }
@@ -6410,15 +6489,10 @@ export class WebCommunity {
       }
     }
     const rank = (period: 'all' | 'week') => {
-      let place = 0;
-      return [...totals.values()]
+      const rows = [...totals.values()]
         .filter(row => row[period] > 0)
-        .sort((left, right) => right[period] - left[period] || left.name.localeCompare(right.name))
-        .map((row, index, rows) => {
-          if (rows[index - 1]?.[period] !== row[period]) place = index + 1;
-          return { playerId: row.playerId, name: row.name, solved: row[period], mine: row.mine, rank: place };
-        })
-        .filter(row => row.rank <= 50 || row.mine);
+        .map(row => ({ playerId: row.playerId, name: row.name, solved: row[period], mine: row.mine }));
+      return practiceRanks(rows, row => row.solved);
     };
     return { all: rank('all'), week: rank('week') };
   }
@@ -6486,6 +6560,7 @@ export class WebCommunity {
           actor && this.storage.getRecord<StoredPlan>(planPath(actor.key)),
         )),
       home: true,
+      contributors: true,
       contributions: true,
       contests: true,
       ratings: true,
@@ -6981,6 +7056,8 @@ export async function handleCommunityRequest(
       return { status: 200, body: community.interact(who, id, await context.body()) };
     }
   }
+  if (method === 'GET' && path === '/api/community/practice/contributors')
+    return { status: 200, body: community.contributors(context.viaToken ? undefined : actor) };
   if (method === 'GET' && path === '/api/community/practice/standings')
     return { status: 200, body: community.standings(actor) };
   if (method === 'GET' && path === '/api/community/practice/drafts') {

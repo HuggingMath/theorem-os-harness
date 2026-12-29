@@ -3558,6 +3558,133 @@ describe('community service', () => {
     expect(service.home()).toEqual({ activity: [], hot: [], contributors: [], contests: [] });
   });
 
+  it('ranks public contributors once per problem across posts, replies and publications', async () => {
+    let now = clock;
+    const storage = new WebStorage();
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(storage, runner, { now: () => now });
+    service.setProfile(alice, { handle: 'alice' });
+    service.setProfile(bob, { handle: 'bob' });
+    service.setProfile(admin, { handle: 'charlie' });
+    const route = {
+      method: 'GET',
+      path: '/api/community/practice/contributors',
+      writable: false,
+      body: async () => ({}),
+    };
+    service.saveDraft(bob, contribution);
+    expect(service.contributors()).toEqual({ all: [], week: [] });
+    const { taskId, digest } = await contribute(service);
+    const featured = service.practice().problems[0]!;
+    const solution = { action: 'post', kind: 'solution', digest, body: 'solution text' };
+    const root = service.interact(alice, taskId, solution).posts[0]!;
+    now += 1;
+    for (const body of ['question', 'another reply']) {
+      service.interact(bob, taskId, { ...solution, parentId: root.id, body });
+    }
+    service.interact(admin, taskId, { action: 'like', id: root.id, enabled: true, digest });
+    const discussion = { action: 'post', kind: 'discussion', digest: featured.digest, body: 'public discussion' };
+    service.interact(admin, featured.id, discussion);
+    service.interact(alice, featured.id, discussion);
+    service.setProfile(bob, { handle: 'robert' });
+    const board = service.contributors(bob);
+    expect(board.week).toEqual(board.all);
+    expect(board.week).toEqual([
+      {
+        name: 'alice',
+        rank: 1,
+        problems: 2,
+        published: 1,
+        solutions: 1,
+        discussions: 1,
+        mine: false,
+        playerId: service.practice(alice).memberId,
+      },
+      {
+        name: 'charlie',
+        rank: 2,
+        problems: 1,
+        published: 0,
+        solutions: 0,
+        discussions: 1,
+        mine: false,
+        playerId: service.practice(admin).memberId,
+      },
+      {
+        name: 'robert',
+        rank: 2,
+        problems: 1,
+        published: 0,
+        solutions: 0,
+        discussions: 1,
+        mine: true,
+        playerId: service.practice(bob).memberId,
+      },
+    ]);
+    expect(service.home().contributors).toEqual(board.week.map(({ name, problems }) => ({ name, problems })));
+    await expect(handleCommunityRequest(service, { ...route, actor: bob })).resolves.toEqual({
+      status: 200,
+      body: board,
+    });
+    for (const viewer of [{}, { actor: bob, viaToken: true }]) {
+      await expect(handleCommunityRequest(service, { ...route, ...viewer })).resolves.toEqual({
+        status: 200,
+        body: service.contributors(),
+      });
+    }
+    expect(service.contributors().all.every(row => !row.mine)).toBe(true);
+    expect(new WebCommunity(storage, runner, { now: () => now }).contributors(bob)).toEqual(board);
+    now = clock + 7 * 86_400_000;
+    expect(service.contributors(bob)).toEqual(board);
+    now++;
+    expect(service.contributors().week).toMatchObject([
+      { name: 'alice', rank: 1, problems: 1, published: 0, solutions: 0 },
+      { name: 'charlie', rank: 1, problems: 1 },
+      { name: 'robert', rank: 1, problems: 1 },
+    ]);
+    expect(service.contributors(bob).all).toEqual(board.all);
+    service.interact(alice, taskId, { action: 'delete', digest, id: root.id });
+    expect(service.contributors().all).toMatchObject([
+      { name: 'alice', solutions: 0, problems: 2 },
+      { name: 'charlie' },
+      { name: 'robert', discussions: 1 },
+    ]);
+    service.moderate(alice, taskId, 'withdraw', {});
+    expect(service.contributors().all).toMatchObject([
+      { name: 'alice', problems: 1 },
+      { name: 'charlie', problems: 1 },
+    ]);
+    now++;
+    expect(service.contributors().week).toEqual([]);
+  });
+
+  it('keeps ties and the viewer beyond the first fifty contributor places', () => {
+    const { community } = setup();
+    const [first, second] = community.practice().problems;
+    const discuss = (actor: typeof alice, problem: NonNullable<typeof first>) =>
+      community.interact(actor, problem.id, {
+        action: 'post',
+        kind: 'discussion',
+        digest: problem.digest,
+        body: 'Can the bound be improved?',
+      });
+    for (let i = 0; i < 51; i++) {
+      const actor = { key: i.toString(16).padStart(64, '0') };
+      community.setProfile(actor, { handle: `author${i}` });
+      discuss(actor, first!);
+      discuss(actor, second!);
+    }
+    discuss(alice, first!);
+    expect(community.contributors().week).toHaveLength(51);
+    expect(community.contributors(alice).week.at(-1)).toMatchObject({
+      name: 'alice',
+      rank: 52,
+      mine: true,
+      problems: 1,
+    });
+    expect(community.home().contributors).toHaveLength(5);
+  });
+
   it('limits each feed category independently and orders ties consistently across restarts', async () => {
     const { community, storage, runner } = setup();
     const { taskId, digest } = await contribute(community);

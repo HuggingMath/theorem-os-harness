@@ -149,7 +149,17 @@ export type PracticeDraft = PracticeFields & {
   check?: PracticeAttempt;
 };
 export type PracticeRank = { rank: number; name: string; solved: number; mine: boolean; playerId?: string };
-export type PracticeStandings = { all: PracticeRank[]; week: PracticeRank[] };
+export type PracticeContributor = {
+  rank: number;
+  playerId: string;
+  name: string;
+  mine: boolean;
+  problems: number;
+  published: number;
+  solutions: number;
+  discussions: number;
+};
+export type PracticeStandings<Row = PracticeRank> = { all: Row[]; week: Row[] };
 export type PracticeAttempt = Pick<CommunitySubmission, 'id' | 'taskId' | 'submittedAt' | 'status' | 'reason'> & {
   line?: number;
   interrupted?: boolean;
@@ -232,6 +242,7 @@ export type PracticeOverview = {
   insights?: PracticeInsights;
   plan?: PracticePlan;
   home?: true;
+  contributors?: true;
   social?: true;
   contributions?: true;
   contests?: true;
