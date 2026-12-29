@@ -3573,7 +3573,7 @@ describe('community service', () => {
       body: async () => ({}),
     };
     service.saveDraft(bob, contribution);
-    expect(service.contributors()).toEqual({ all: [], week: [] });
+    expect(service.contributors()).toEqual({ all: [], week: [], liked: { all: [], week: [] } });
     const { taskId, digest } = await contribute(service);
     const featured = service.practice().problems[0]!;
     const solution = { action: 'post', kind: 'solution', digest, body: 'solution text' };
@@ -3752,6 +3752,111 @@ describe('community service', () => {
     expect(service.contributors(bob).next?.week).toEqual(answer);
     service.moderate(alice, taskId, 'withdraw', {});
     expect(service.contributors(bob).next?.week).toEqual({ kind: 'challenge', taskId: dailyPracticeId(now) });
+  });
+
+  it('ranks distinct problems with live peer likes and links to the most liked post per category', async () => {
+    let now = clock;
+    const storage = new WebStorage();
+    const { runner } = fakeRunner();
+    const service = new WebCommunity(storage, runner, { now: () => now });
+    service.setProfile(alice, { handle: 'alice' });
+    service.setProfile(bob, { handle: 'bob' });
+    const { taskId, digest } = await contribute(service);
+    const { memberId, problems } = service.practice(alice);
+    const post = { action: 'post', digest, kind: 'solution', body: 'A public explanation' };
+    const solution = service.interact(alice, taskId, post).posts[0]!;
+    const like = (id: string, actor = bob, enabled = true) =>
+      service.interact(actor, taskId, { action: 'like', id, enabled, digest });
+    like(solution.id);
+    like(solution.id, admin);
+    now++;
+    const second = service.interact(alice, taskId, post).posts.at(-1)!;
+    like(second.id);
+    now++;
+    const reply = service.interact(alice, taskId, { ...post, parentId: solution.id }).posts.at(-1)!;
+    like(reply.id);
+    now++;
+    service.interact(alice, taskId, { ...post, kind: 'discussion' });
+    const other = problems[0]!;
+    service.interact(alice, other.id, { ...post, digest: other.digest, kind: 'discussion' });
+    const board = service.contributors(alice);
+    expect(board.week[0]?.problems).toBe(2);
+    expect(board.liked.week).toEqual([
+      {
+        name: 'alice',
+        mine: true,
+        rank: 1,
+        playerId: memberId,
+        problems: 1,
+        supporters: 2,
+        published: 0,
+        discussions: 1,
+        solutions: 1,
+      },
+    ]);
+    const route = {
+      method: 'GET',
+      path: `/api/community/practice/contributors/${memberId}/week/1/liked`,
+      writable: false,
+      body: async () => ({}),
+    };
+    await expect(handleCommunityRequest(service, route)).resolves.toEqual({
+      status: 200,
+      body: {
+        page: 1,
+        pages: 1,
+        items: [
+          {
+            taskId,
+            createdAt: reply.createdAt,
+            solutions: solution.id,
+            discussions: reply.id,
+            likes: { solutions: 2, discussions: 1 },
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(service.contributors())).not.toContain(bob.key);
+    expect(service.contributorDetails(memberId!, 'week', 1).items.find(item => item.taskId === taskId)?.solutions).toBe(
+      second.id,
+    );
+    like(solution.id, admin, false);
+    expect(service.contributorDetails(memberId!, 'week', 1, true).items[0]?.solutions).toBe(second.id);
+    expect(service.contributors().liked.week[0]?.supporters).toBe(1);
+    expect(new WebCommunity(storage, runner, { now: () => now }).contributors()).toEqual(service.contributors());
+    now = clock + 7 * 86_400_000 + 2;
+    like(solution.id, admin);
+    expect(service.contributors().liked.week[0]).toMatchObject({ solutions: 0, discussions: 1, supporters: 1 });
+    expect(service.contributors().liked.all[0]).toMatchObject({ solutions: 1, discussions: 1, supporters: 2 });
+    service.interact(alice, taskId, { action: 'delete', id: reply.id, digest });
+    expect(service.contributors().liked.week).toEqual([]);
+    expect(service.contributorDetails(memberId!, 'week', 1, true).items).toEqual([]);
+    service.moderate(alice, taskId, 'withdraw', {});
+    expect(service.contributors().liked.all).toEqual([]);
+  });
+
+  it('reports first entry, a climb across a tie and a steady rank for a new public problem', () => {
+    const { community } = setup();
+    community.setProfile(admin, { handle: 'third' });
+    const problems = community.practice().problems;
+    const post = (actor: typeof alice, index: number) => {
+      const { id, digest } = problems[index]!;
+      return community.interact(actor, id, {
+        action: 'post',
+        kind: 'discussion',
+        digest,
+        body: 'What about the converse?',
+      });
+    };
+    for (const actor of [alice, admin]) {
+      post(actor, 0);
+      post(actor, 1);
+    }
+    expect(post(bob, 0).weeklyRank).toEqual({ rank: 3, problems: 1 });
+    expect(post(bob, 0).weeklyRank).toBeUndefined();
+    expect(post(bob, 1).weeklyRank).toEqual({ previous: 3, rank: 1, problems: 2 });
+    expect(post(bob, 2).weeklyRank).toEqual({ previous: 1, rank: 1, problems: 3 });
+    expect(community.contributors(bob).week[0]).toMatchObject({ mine: true, problems: 3, rank: 1 });
   });
 
   it('keeps ties and the viewer beyond the first fifty contributor places', () => {
