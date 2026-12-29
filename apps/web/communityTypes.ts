@@ -158,6 +158,25 @@ export type PracticeContributor = {
   published: number;
   solutions: number;
   discussions: number;
+  ahead?: { rank: number; problems: number };
+};
+export type PracticeContributionTarget = { taskId: string } & (
+  { kind: 'solution' | 'challenge' } | { kind: 'reply'; postId: string }
+);
+export type PracticeContributors = PracticeStandings<PracticeContributor> & {
+  next?: { week?: PracticeContributionTarget; all?: PracticeContributionTarget };
+};
+export type PracticeContributionDetail = {
+  taskId: string;
+  createdAt: string;
+  published?: true;
+  solutions?: string;
+  discussions?: string;
+};
+export type PracticeContributionPage = {
+  items: PracticeContributionDetail[];
+  page: number;
+  pages: number;
 };
 export type PracticeStandings<Row = PracticeRank> = { all: Row[]; week: Row[] };
 export type PracticeAttempt = Pick<CommunitySubmission, 'id' | 'taskId' | 'submittedAt' | 'status' | 'reason'> & {
@@ -271,7 +290,13 @@ export type PracticePost = {
   reported: boolean;
   reports?: number;
 };
-export type PracticeThread = { posts: PracticePost[]; bookmarked: boolean; canExplain: boolean };
+export type PracticeThread = {
+  posts: PracticePost[];
+  bookmarked: boolean;
+  canExplain: boolean;
+  /** Only a successful public post returns its effect on the rolling seven-day problem count. */
+  weeklyCredit?: 'new' | 'counted';
+};
 export type PracticeActivity = {
   taskId: string;
   author: string;
