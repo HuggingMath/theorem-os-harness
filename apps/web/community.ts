@@ -1,6 +1,8 @@
 import {
   branchCitationLimit,
   branchSources,
+  communityRanks,
+  researchCategory,
   checkMatrix,
   impactNetwork,
   jointSourceCurrent,
@@ -94,6 +96,8 @@ import type {
   StudyGroup,
   PublicResearcher,
   ResearchRecord,
+  ResearchContributors,
+  ResearchCredit,
   CommunityMember,
   CommunityOverview,
   CommunityPublicTask,
@@ -2139,18 +2143,6 @@ function creditContribution(totals: ContributorTotals, owner: string, event: Pra
   }
 }
 
-function practiceRanks<T extends { name: string; mine: boolean }>(rows: T[], score: (row: T) => number) {
-  let place = 0;
-  return rows
-    .sort((left, right) => score(right) - score(left) || left.name.localeCompare(right.name))
-    .map((row, index) => {
-      if (!index || score(rows[index - 1]!) !== score(row)) place = index + 1;
-      return { ...row, rank: place };
-    });
-}
-
-const visibleRank = (row: { rank: number; mine: boolean }) => row.rank <= 50 || row.mine;
-
 function contributionRanks(
   totals: ContributorTotals,
   actor?: CommunityActor,
@@ -2176,13 +2168,7 @@ function contributionRanks(
       });
     }
   }
-  const ranked: PracticeContributor[] = practiceRanks(rows, row => row.problems);
-  const me = ranked.find(row => row.mine);
-  if (me) {
-    const ahead = ranked.findLast(row => row.problems > me.problems);
-    if (ahead) me.ahead = { rank: ahead.rank, problems: ahead.problems };
-  }
-  return ranked.filter(visibleRank);
+  return communityRanks(rows, row => row.problems);
 }
 
 export class WebCommunity {
@@ -2420,6 +2406,7 @@ export class WebCommunity {
       researchGroups: true,
       publicProofs: true,
       researchDesk: true,
+      researchContributors: true,
     };
   }
   task(id: string) {
@@ -5582,6 +5569,55 @@ export class WebCommunity {
     }
     return [...groups.values()].flat();
   }
+  researchContributors(actor?: CommunityActor): ResearchContributors {
+    const now = this.now();
+    const members = new Map<string, Map<string, ResearchCredit>>();
+    // Keep the newest public link for each scoring unit. It also determines seven-day membership.
+    const credit = (playerId: string, item: ResearchCredit) => {
+      if (!activityInRange(item.createdAt, 0, now)) return;
+      const key = item.kind === 'verified' ? item.taskId : researchCategory(item) + '/' + item.problemId;
+      const records = members.get(playerId) ?? new Map<string, ResearchCredit>();
+      const previous = records.get(key);
+      if (!previous || item.createdAt >= previous.createdAt) records.set(key, item);
+      members.set(playerId, records);
+    };
+    for (const { problemId, steps, current } of this.publicProofRecords()) {
+      for (const step of steps) {
+        if (!step.body || current.get(step.originalId ?? step.id) !== step.id) continue;
+        const target = { problemId, stepId: step.id };
+        const kind = step.joint ? 'joint' : step.checkId ? 'check' : step.kind;
+        if (kind !== 'reference') {
+          const entry = { ...target, kind, createdAt: step.createdAt } as const;
+          credit(step.author.id, entry);
+          if (step.joint) credit(step.joint.coauthor.id, entry);
+        }
+        for (const review of step.reviews ?? []) {
+          if (review.body.trim() && !proofAuthor(step, review.author.id))
+            credit(review.author.id, { ...target, kind: 'review', createdAt: review.createdAt });
+        }
+      }
+    }
+    for (const task of this.tasks()) {
+      if (!task.research || task.status !== 'solved' || !task.solvedBy || !task.solvedAt) continue;
+      credit(ratingPlayerId(task.solvedBy), {
+        problemId: task.research.problemId,
+        kind: 'verified',
+        taskId: task.id,
+        createdAt: task.solvedAt,
+        title: task.title,
+        englishTitle: task.research.english?.title,
+      });
+    }
+    const result: ResearchContributors = { since: new Date(now - contributionWeek).toISOString(), members: [] };
+    for (const [playerId, records] of members) {
+      const owner = this.memberKeys.get(playerId);
+      const name = owner && this.profile(owner)?.handle;
+      if (!name) continue;
+      const credits = [...records.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      result.members.push({ playerId, name, mine: owner === actor?.key, credits });
+    }
+    return result;
+  }
   researchProfile(id: string): PublicResearcher {
     const key = this.memberKeys.get(id) ?? fail(404, '未找到社区成员。');
     const profile = this.profile(key) ?? fail(404, '未找到社区成员。');
@@ -5596,11 +5632,7 @@ export class WebCommunity {
       return [{ id: person.id, name, role }];
     };
     const excerpt = (body: string) => (body.length <= 360 ? body : body.slice(0, 360) + '…');
-    for (const file of this.storage.listRecords(['community', 'public-proofs'])) {
-      const problemId = /^problem-([a-z0-9][a-z0-9-]{0,95})\.json$/u.exec(file)?.[1];
-      if (!problemId) continue;
-      const steps = this.storage.getRecord<StoredProofStep[]>(proofPath(problemId)) ?? [];
-      const current = currentProofSteps(steps);
+    for (const { problemId, steps, current } of this.publicProofRecords()) {
       const live = steps.filter(step => step.body && current.get(step.originalId ?? step.id) === step.id);
       const byId = new Map(live.map(step => [step.id, step]));
       const checkers = new Map<string, Map<string, ProofStep['author']>>();
@@ -6673,7 +6705,7 @@ export class WebCommunity {
       const rows = [...totals.values()]
         .filter(row => row[period] > 0)
         .map(row => ({ playerId: row.playerId, name: row.name, solved: row[period], mine: row.mine }));
-      return practiceRanks(rows, row => row.solved).filter(visibleRank);
+      return communityRanks(rows, row => row.solved);
     };
     return { all: rank('all'), week: rank('week') };
   }
@@ -7108,6 +7140,8 @@ export async function handleCommunityRequest(
   }
   if (method === 'GET' && path === '/api/community/research/lemma-impact')
     return { status: 200, body: community.lemmaImpact() };
+  if (method === 'GET' && path === '/api/community/research/contributors')
+    return { status: 200, body: community.researchContributors(context.viaToken ? undefined : actor) };
   if (method === 'GET' && path === '/api/community/research/lemmas')
     return { status: 200, body: community.lemmaIndex() };
   if (method === 'GET' && path === '/api/community/research/methods')

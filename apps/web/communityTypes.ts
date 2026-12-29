@@ -148,7 +148,26 @@ export type PracticeDraft = PracticeFields & {
   updatedAt: string;
   check?: PracticeAttempt;
 };
-export type PracticeRank = { rank: number; name: string; solved: number; mine: boolean; playerId?: string };
+export type CommunityPlace = { rank: number; ahead?: { rank: number; problems: number } };
+
+/** Resolve ties and the viewer's next place before the top-50 cutoff, for any one metric. */
+export function communityRanks<T extends { name: string; mine: boolean }>(rows: T[], score: (row: T) => number) {
+  let place = 0;
+  const ranked: (T & CommunityPlace)[] = rows
+    .sort((left, right) => score(right) - score(left) || left.name.localeCompare(right.name))
+    .map((row, index) => {
+      if (!index || score(rows[index - 1]!) !== score(row)) place = index + 1;
+      return { ...row, rank: place };
+    });
+  const me = ranked.find(row => row.mine);
+  if (me) {
+    const ahead = ranked.findLast(row => score(row) > score(me));
+    if (ahead) me.ahead = { rank: ahead.rank, problems: score(ahead) };
+  }
+  return ranked.filter(row => row.rank <= 50 || row.mine);
+}
+
+export type PracticeRank = CommunityPlace & { name: string; solved: number; mine: boolean; playerId?: string };
 export type PracticeContributionCategory = 'solutions' | 'discussions' | 'published';
 export type PracticeContributionFilter = PracticeContributionCategory | 'liked';
 export type PracticeContributionScore = {
@@ -161,10 +180,7 @@ export type PracticeContributionScore = {
   | { published: number; solutions: number; discussions: number; latest?: never }
   | { latest: { taskId: string; postId?: string } }
 );
-export type PracticeContributor = PracticeContributionScore & {
-  rank: number;
-  ahead?: { rank: number; problems: number };
-};
+export type PracticeContributor = PracticeContributionScore & CommunityPlace;
 export type PracticeContributionTarget = { taskId: string } & (
   { kind: 'solution' | 'challenge' } | { kind: 'reply'; postId: string }
 );
@@ -1171,6 +1187,18 @@ export type ResearchRecord = {
   contribution?: string;
   colleagues: { id: string; name: string; role: 'coauthor' | 'reviewed' | 'reviewer' }[];
 };
+export type ResearchCredit = { problemId: string; createdAt: string } & (
+  | { kind: Exclude<ResearchRecord['kind'], 'reference'>; stepId: string }
+  | { kind: 'verified'; taskId: string; title: string; englishTitle?: string }
+);
+export function researchCategory(credit: ResearchCredit) {
+  if (credit.kind === 'verified') return 'verified';
+  return credit.kind === 'review' || credit.kind === 'check' ? 'reviews' : 'arguments';
+}
+export type ResearchContributors = {
+  since: string;
+  members: { playerId: string; name: string; mine: boolean; credits: ResearchCredit[] }[];
+};
 export type PublicResearcher = { id: string; name: string; records: ResearchRecord[] };
 export type CommunityMember = {
   id: string;
@@ -1259,5 +1287,6 @@ export type CommunityOverview = CommunityBoards & {
   researchGroups?: true;
   publicProofs?: true;
   researchDesk?: true;
+  researchContributors?: true;
   readOnly?: true;
 };

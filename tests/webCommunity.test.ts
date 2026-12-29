@@ -265,11 +265,18 @@ describe('community service', () => {
       solver: 'alice',
     });
     expect(desk().activity[0]).toMatchObject({ kind: 'accepted', taskId: goal.id });
+    const contributors = community.researchContributors(alice);
+    const proofs = contributors.members.flatMap(member => member.credits.filter(item => item.kind === 'verified'));
+    expect(proofs).toMatchObject([{ taskId: 'L104', problemId: 'goldbach', title: goal.title }]);
+    expect(contributors.members.find(member => member.mine)?.credits).toContainEqual(proofs[0]);
+    expect(community.standings().all).toEqual([]);
+    expect(community.contributors().all).toEqual([]);
     expect(community.overview()).toMatchObject({ tasks: [], activity: [], people: [] });
     expect(community.researchDesk('twin-primes').tasks).toEqual([]);
     const replay = new WebCommunity(storage);
     expect(replay.researchDesk('goldbach').tasks.filter(task => task.id === goal.id)).toHaveLength(1);
     expect(replay.task(goal.id).solution?.source).toBe(good(goal.id));
+    expect(replay.researchContributors(alice).members).toEqual(contributors.members);
     await replay.close();
   });
 
@@ -288,6 +295,63 @@ describe('community service', () => {
     await expect(
       community.createTask(admin, { ...task, research: { ...research, dependsOn: [result.task.id] } }),
     ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('credits only current public arguments and peer reviews, once per person and problem', async () => {
+    const { community } = setup();
+    const post = { action: 'approach', title: 'Estimate', body: 'Exploratory bounds.' };
+    const first = community.changeProof(alice, 'goldbach', post).steps[0]!;
+    const second = community.changeProof(alice, 'goldbach', { ...post, title: 'Second approach' }).steps.at(-1)!;
+    const reply = { action: 'review', verdict: 'missing', body: 'Specify the constants.' };
+    for (const step of [first, second]) community.changeProof(bob, 'goldbach', { ...reply, id: step.id });
+    community.changeProof(bob, 'goldbach', {
+      action: 'reply',
+      kind: 'reference',
+      parentId: first.id,
+      body: 'A reference.',
+    });
+    const view = {
+      method: 'GET',
+      path: '/api/community/research/contributors',
+      writable: false,
+      body: async () => ({}),
+    };
+    const result = community.researchContributors(bob);
+    expect(community.overview()).toMatchObject({ researchContributors: true });
+    expect(await handleCommunityRequest(community, { ...view, actor: bob })).toEqual({ status: 200, body: result });
+    expect(result.members).toMatchObject([
+      { name: 'alice', mine: false, credits: [{ kind: 'approach', stepId: second.id }] },
+      { name: 'bob', mine: true, credits: [{ kind: 'review', stepId: second.id }] },
+    ]);
+    const publicView = community.researchContributors();
+    expect(publicView.members.every(member => !member.mine)).toBe(true);
+    for (const request of [view, { ...view, actor: bob, viaToken: true }]) {
+      expect((await handleCommunityRequest(community, request)).body).toEqual(publicView);
+    }
+    const json = JSON.stringify(publicView);
+    for (const privateValue of [alice.key, bob.key, post.body, reply.body]) expect(json).not.toContain(privateValue);
+    community.changeProof(alice, 'goldbach', { action: 'withdraw', id: second.id });
+    expect(
+      community
+        .researchContributors()
+        .members.flatMap(member => member.credits.map(item => 'stepId' in item && item.stepId)),
+    ).toEqual([first.id, first.id]);
+    const revised = community
+      .changeProof(alice, 'goldbach', {
+        action: 'revise',
+        id: first.id,
+        summary: 'With constants',
+        body: 'Bounded by five.',
+      })
+      .steps.at(-1)!;
+    expect(community.researchContributors().members).toMatchObject([
+      { name: 'alice', credits: [{ stepId: revised.id }] },
+    ]);
+    await publish(community);
+    community.submit(bob, { taskId: 'T1', source: good() });
+    await community.settled();
+    expect(community.overview().people).toHaveLength(1);
+    expect(community.researchContributors().members).toHaveLength(1);
   });
 
   it('pins a report to validated sections, scopes feedback and refuses competing decisions on an old edition', () => {
