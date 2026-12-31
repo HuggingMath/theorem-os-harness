@@ -184,6 +184,14 @@ docker compose -f apps/web/compose.yml up -d web
 | `THEOREMOS_WEB_UNLIMITED_JOB_SLOTS` | `0` | 设为 `1` 可取消证明和讲解的并发与队列名额限制 |
 | `THEOREMOS_WEB_CONCURRENCY` | `1` | 同时运行的证明研究数，1–8 |
 | `THEOREMOS_WEB_QUEUE_LIMIT` | `8` | 等待和执行中的证明总数，1–32 |
+| `THEOREMOS_WEB_FAIR_QUEUE` | `0` | 设为 `1` 并启用并发上限后，各队列按账号轮转。每账号最多同时运行 1 个证明、1 个形式化、1 个后台审核、1 个讲解和 2 个预检。证明可额外排队 1 个 |
+| `THEOREMOS_WEB_FORMALIZATION_CONCURRENCY` | `1` | 形式化生成与后台审核各自的并发数，1–8 |
+| `THEOREMOS_WEB_EXPLANATION_CONCURRENCY` | `1` | 讲解并发数，1–8，最多同时接纳 4 组讲解 |
+| `THEOREMOS_WEB_PRECHECK_CONCURRENCY` | `2` | Lean 预检并发数，1–8 |
+| `THEOREMOS_WEB_WORKER_SCRATCH_ROOT` | 空 | Worker 编译临时文件与证明日志的专用绝对目录。需提前创建并以同一路径读写挂载到 Web 容器 |
+| `THEOREMOS_WEB_WORKER_RECOVERY_ROOT` | 空 | 新证明恢复点的独立持久目录。需与临时目录分开，以同一路径读写挂载，续跑时保留原卷名 |
+| `THEOREMOS_WEB_MIN_ROOT_FREE_GIB` | `0` | Web 容器根分区的最低可用 GiB，低于此值时暂停接单 |
+| `THEOREMOS_WEB_MIN_SCRATCH_FREE_GIB` | `0` | 已指定的临时目录和恢复目录各自所在分区的最低可用 GiB，低于此值时暂停接单 |
 | `THEOREMOS_WEB_WORKER_IMAGE` | `theorem-os-worker:local` | 运行镜像；Compose 使用固定本地标签 |
 | `THEOREMOS_WEB_EXPLANATION_WORKER_IMAGE` | 跟随 `THEOREMOS_WEB_WORKER_IMAGE` | 仅新启动的证明讲解使用；求解、预检和形式化仍使用运行镜像 |
 | `THEOREMOS_WEB_TEX_IMAGE` | `theorem-os-tex:local` | 论文 PDF 编译镜像；Compose 使用固定本地标签 |

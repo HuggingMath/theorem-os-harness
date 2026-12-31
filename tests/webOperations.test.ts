@@ -5,6 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebPaperDrafts } from '../apps/web/paperDrafts';
 import { WebStorage } from '../apps/web/storage';
+import { WebOperations } from '../apps/web/operations';
+import { recoveryMount, workerScratch } from '../apps/web/workerScratch';
 import { ensureWorkerOwner, readWorkerOwner, workerOwnerLabel } from '../apps/web/workerOwner';
 import {
   backupData,
@@ -34,6 +36,48 @@ describe('operator backup, recovery and monitoring with disposable offline data'
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('isolates worker scratch directories, preserves siblings and gates admission on free space', async () => {
+    const scratchRoot = fs.realpathSync(fs.mkdtempSync(path.join(root, 'scratch-')));
+    const storage = new WebStorage(data);
+    const limits = { workerScratchRoot: scratchRoot };
+    expect(new WebOperations(storage, data, limits).writable()).toBe(true);
+    expect(new WebOperations(storage, data, { ...limits, minRootFreeGiB: 65536 }).writable()).toBe(false);
+    expect(new WebOperations(storage, data, { ...limits, minScratchFreeGiB: 65536 }).writable()).toBe(false);
+    expect(() => workerScratch('/')).toThrow();
+    expect(workerScratch().mount).toBe('type=volume,destination=/var/tmp');
+    const first = workerScratch(scratchRoot);
+    const second = workerScratch(scratchRoot);
+    const directory = first.mount.split('volume-opt=device=')[1];
+    expect(path.dirname(directory)).toBe(scratchRoot);
+    fs.writeFileSync(path.join(directory, 'lean.tmp'), 'temporary');
+    await first.dispose();
+    expect(fs.existsSync(directory)).toBe(false);
+    expect(fs.readdirSync(scratchRoot)).toHaveLength(1);
+    await second.dispose();
+    expect(fs.readdirSync(scratchRoot)).toEqual([]);
+  });
+
+  it('keeps named recovery volumes stable across resumes and separates disposable journals', async () => {
+    const id = crypto.randomUUID();
+    const legacy = recoveryMount(undefined, id, false);
+    const volumeRoot = fs.realpathSync(fs.mkdtempSync(path.join(root, 'volume-')));
+    expect(recoveryMount(volumeRoot, id, true)).toBe(legacy);
+    const mount = recoveryMount(volumeRoot, id, false);
+    expect(mount).toContain(legacy);
+    expect(mount).toContain('volume-opt=device=' + path.join(volumeRoot, id));
+    fs.writeFileSync(path.join(volumeRoot, id, 'head.json'), '{}');
+    expect(recoveryMount(volumeRoot, id, true)).toBe(mount);
+    expect(() => recoveryMount(volumeRoot, id, false)).toThrow();
+    expect(() => recoveryMount(volumeRoot, '../outside', false)).toThrow();
+    const journal = workerScratch(volumeRoot, '/var/theoremos-proof');
+    expect(journal.mount).toContain('destination=/var/theoremos-proof,');
+    await journal.dispose();
+    expect(fs.readFileSync(path.join(volumeRoot, id, 'head.json'), 'utf8')).toBe('{}');
+    expect(
+      new WebOperations(new WebStorage(data), data, { workerRecoveryRoot: path.join(root, 'absent') }).writable(),
+    ).toBe(false);
   });
 
   it('restores accounts, evidence and encrypted vault records without exposing them in output', () => {
@@ -261,6 +305,12 @@ describe('operator backup, recovery and monitoring with disposable offline data'
       ),
     ).toEqual(['disk_space_low', 'research_queue_wait_long']);
     expect(capacityEnvelope(1)).toMatchObject({ memoryLimitSumGiB: 56, cpuLimitSum: 12, suggestedFreeDiskGiB: 120 });
+    expect(capacityEnvelope(4, { formalization: 2, explanation: 2, precheck: 4 })).toMatchObject({
+      memoryLimitSumGiB: 128,
+      cpuLimitSum: 28,
+      suggestedFreeDiskGiB: 300,
+      backgroundReview: 2,
+    });
   });
 
   it('requires an explicitly offline source for file backup and a service origin for monitor', async () => {
@@ -380,6 +430,23 @@ else process.exit(23);\n`,
     const { queues } = JSON.parse(print.mock.calls[0][0]);
     expect(queues.untrackedWorkers.running).toBe(3);
     expect(queues.precheck.running).toBe(1);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ ready: true })),
+    );
+    await main([
+      'monitor',
+      '--data-root',
+      data,
+      '--container',
+      'local-fixture',
+      '--base-url',
+      'http://127.0.0.1:8787',
+      '--owned-workers-only',
+    ]);
+    const monitor = JSON.parse(print.mock.calls[1][0]);
+    expect(monitor.queues.untrackedWorkers.running).toBe(1);
+    expect(monitor.queues.precheck.running).toBe(1);
   });
 
   it('counts SMTP failures on stderr and orphan containers without printing raw logs', async () => {

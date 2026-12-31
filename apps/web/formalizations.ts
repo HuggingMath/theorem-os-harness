@@ -1,3 +1,4 @@
+import { workerLimit, type WorkerCapacity } from './workerCapacity';
 import {
   draftChanges,
   draftVerificationKit,
@@ -6,6 +7,7 @@ import {
   type DraftRevisionStep,
 } from './draftVerificationKit';
 import { queueCounts } from './queueCounts';
+import { OwnerSlots } from './ownerSlots';
 import {
   draftDiagnosisSchema,
   draftImpactSchema,
@@ -398,17 +400,28 @@ export class WebFormalizations {
   private running = 0;
   private auditJobs = new Map<string, AuditJob>();
   private auditsRunning = 0;
+  private readonly slots: OwnerSlots;
+  private readonly auditSlots: OwnerSlots;
   private closing = false;
   constructor(
     private readonly runner: WebRunner,
     private readonly storage: WebStorage,
-    private readonly limits: Pick<
-      typeof webFormalizationLimits,
-      'concurrency' | 'queueLimit' | 'perOwner'
-    > = webFormalizationLimits,
+    private readonly limits: {
+      concurrency: number;
+      queueLimit: number;
+      perOwner: number;
+      fairQueue?: boolean;
+      capacity?: WorkerCapacity;
+    } = webFormalizationLimits,
     private readonly startResearch?: StartResearch,
     private readonly backgroundResearch?: BackgroundResearch,
   ) {
+    this.slots = new OwnerSlots(limits.fairQueue ? 1 : undefined, limits.capacity?.owners, () => this.pump());
+    this.auditSlots = new OwnerSlots(limits.fairQueue ? 1 : undefined);
+    limits.capacity?.onChange(() => {
+      this.pump();
+      this.pumpAudits();
+    });
     for (const owner of storage.listRecords(['owners']))
       for (const id of storage.listRecords(['owners', owner, 'formalizations'])) {
         const stored = storage.getRecord<Record>(['owners', owner, 'formalizations', id, 'record.json']);
@@ -484,13 +497,13 @@ export class WebFormalizations {
   }
   private view(value: WebFormalization): WebFormalization {
     if (value.status !== 'queued') return value;
-    const waiting = [...this.jobs.values()].filter(job => job.record.formalization.status === 'queued');
+    const waiting = this.slots.order(this.waitingGenerations(), item => item.record.owner);
     const index = waiting.findIndex(job => job.record.formalization.id === value.id);
     return index < 0
       ? value
       : {
           ...value,
-          queue: { position: index + 1, ahead: index, running: this.running, slots: this.limits.concurrency },
+          queue: { position: index + 1, ahead: index, running: this.running, slots: workerLimit(this.limits) },
         };
   }
   private record(owner: string, id: string): Record | undefined {
@@ -1110,10 +1123,11 @@ export class WebFormalizations {
   }
   private pumpAudits() {
     // Review has its own slot. It cannot occupy a generation slot or hold up proof handoff.
-    while (!this.closing && this.auditsRunning < 1) {
-      const job = [...this.auditJobs.values()].find(
+    while (!this.closing && this.auditsRunning < workerLimit(this.limits)) {
+      const queued = [...this.auditJobs.values()].filter(
         value => value.record.formalization.backgroundReview?.status === 'queued',
       );
+      const job = this.auditSlots.next(queued, item => item.record.owner);
       if (!job) break;
       if (job.deadline !== undefined && job.deadline <= Date.now()) {
         this.stopAudit(job, 'error', 'formalization_time_limit');
@@ -1123,8 +1137,10 @@ export class WebFormalizations {
       Object.assign(job.record.formalization.backgroundReview!, { status: 'running', startedAt: now });
       job.record.formalization.updatedAt = now;
       this.save(job.record);
+      this.auditSlots.start(job.record.owner);
       this.auditsRunning++;
       void this.executeAudit(job).finally(() => {
+        this.auditSlots.finish(job.record.owner);
         this.auditsRunning--;
         this.pumpAudits();
       });
@@ -1186,16 +1202,22 @@ export class WebFormalizations {
       this.releaseAudit(job);
     }
   }
+  private waitingGenerations() {
+    const queued = [...this.jobs.values()].filter(job => job.record.formalization.status === 'queued');
+    return queued;
+  }
   private pump() {
-    while (!this.closing && this.running < this.limits.concurrency) {
-      const job = [...this.jobs.values()].find(item => item.record.formalization.status === 'queued');
+    while (!this.closing && this.running < workerLimit(this.limits)) {
+      const job = this.slots.next(this.waitingGenerations(), item => item.record.owner);
       if (!job) break;
+      this.slots.start(job.record.owner);
       this.running++;
       job.record.formalization.status = 'running';
       recordProgress(job.record.formalization, { phase: 'preparing' });
       void this.execute(job).finally(() => {
+        this.slots.finish(job.record.owner);
         this.running--;
-        this.pump();
+        queueMicrotask(() => this.pump());
       });
     }
   }

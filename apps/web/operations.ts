@@ -1,5 +1,11 @@
 import fs from 'node:fs';
 import type { WebStorage } from './storage';
+import type { WebConfig } from './config';
+
+function hasSpace(directory: string, minimumGiB: number) {
+  const stats = fs.statfsSync(directory);
+  return stats.bavail * stats.bsize >= minimumGiB * 1024 ** 3;
+}
 
 const maintenanceFile = ['operations', 'maintenance.json'];
 /** Shared with the host operations CLI so maintenance does not require impersonating a user's login. */
@@ -9,6 +15,10 @@ export class WebOperations {
   constructor(
     private readonly storage: WebStorage,
     private readonly dataRoot?: string,
+    private readonly limits: Pick<
+      WebConfig,
+      'workerScratchRoot' | 'workerRecoveryRoot' | 'minRootFreeGiB' | 'minScratchFreeGiB'
+    > = {},
   ) {}
   get maintenance() {
     return this.storage.getRecord<{ enabled: boolean }>(maintenanceFile)?.enabled === true;
@@ -31,6 +41,13 @@ export class WebOperations {
   }
   writable() {
     try {
+      const { workerScratchRoot, workerRecoveryRoot, minRootFreeGiB, minScratchFreeGiB } = this.limits;
+      if (minRootFreeGiB && !hasSpace('/', minRootFreeGiB)) return false;
+      for (const directory of [workerScratchRoot, workerRecoveryRoot]) {
+        if (!directory) continue;
+        fs.accessSync(directory, fs.constants.W_OK);
+        if (minScratchFreeGiB && !hasSpace(directory, minScratchFreeGiB)) return false;
+      }
       const disk = this.disk();
       return !disk || disk.availableBytes >= 1024 ** 3;
     } catch {

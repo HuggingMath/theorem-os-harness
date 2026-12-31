@@ -1,3 +1,5 @@
+import { WorkerCapacity } from '../apps/web/workerCapacity';
+import { OwnerSlots } from '../apps/web/ownerSlots';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebJobs } from '../apps/web/jobs';
 import { WebPrechecker, type WebPrecheckOutput, type WebPrecheckRunner } from '../apps/web/precheck';
@@ -124,14 +126,99 @@ class ControlledRunner implements WebRunner {
 
 describe('web job ownership, scheduling and secret lifetime without provider calls', () => {
   const queues: WebJobs[] = [];
-  const setup = (concurrency = 1, queueLimit = 8) => {
+  const setup = (concurrency = 1, queueLimit = 8, fairQueue = false) => {
     const runner = new ControlledRunner();
-    const jobs = new WebJobs(runner, { concurrency, queueLimit });
+    const jobs = new WebJobs(runner, { concurrency, queueLimit, fairQueue });
     queues.push(jobs);
     return { runner, jobs };
   };
   afterEach(async () => {
     await Promise.all(queues.splice(0).map(jobs => jobs.close()));
+  });
+
+  it('lends only one spare proof slot to another owner and drains it under pressure', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    let memory = 150;
+    const capacity = new WorkerCapacity({ proofSpareSlot: true, minAvailableGiB: 64, maxCpuPressure: 80 }, file =>
+      file === '/proc/meminfo' ? 'MemAvailable: ' + memory * 1024 ** 2 + ' kB' : 'some avg10=0.25 avg60=0.0',
+    );
+    capacity.start();
+    try {
+      const runner = new ControlledRunner();
+      const jobs = new WebJobs(runner, { concurrency: 1, queueLimit: 8, fairQueue: true }, { capacity });
+      queues.push(jobs);
+      const first = jobs.create('alice', { ...input(), maxRunSeconds: 0 }, provider);
+      await tick();
+      const own = jobs.create('alice', input(), provider);
+      vi.advanceTimersByTime(15 * 60_000);
+      jobs.checkWorkload();
+      expect(jobs.proofLoad()).toMatchObject({ silent: 1, slow: 0, awaitingApproval: 0, spareInUse: false });
+      expect(own.status).toBe('queued');
+      const other = jobs.create('bob', input(), provider);
+      const third = jobs.create('carol', input(), provider);
+      await tick();
+      vi.advanceTimersByTime(59_999);
+      jobs.checkWorkload();
+      expect(other.status).toBe('queued');
+      vi.advanceTimersByTime(1);
+      jobs.checkWorkload();
+      expect(other.status).toBe('running');
+      expect(first.status).toBe('running');
+      expect(jobs.proofLoad().spareInUse).toBe(true);
+      expect(third.status).toBe('queued');
+      memory = 45;
+      vi.advanceTimersByTime(2000);
+      jobs.checkWorkload();
+      expect(runner.calls.every(call => !call.signal.aborted)).toBe(true);
+      runner.calls[1].finish();
+      await tick();
+      expect(third.status).toBe('queued');
+      memory = 150;
+      vi.advanceTimersByTime(12_000);
+      jobs.checkWorkload();
+      expect(third.status).toBe('queued');
+      runner.calls[0].send({ type: 'progress', event: 'solve_started', message: 'alive' });
+      vi.advanceTimersByTime(48_000);
+      jobs.checkWorkload();
+      expect(jobs.proofLoad().silent).toBe(0);
+      expect(third.status).toBe('queued');
+      runner.calls[0].finish();
+      await tick();
+      expect(first.status).toBe('completed');
+      expect(runner.active).toBe(1);
+      expect(runner.peak).toBe(2);
+    } finally {
+      capacity.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('releases a shared owner slot after exit and lets other owners pass a blocked proof', async () => {
+    const capacity = new WorkerCapacity({ ownerWorkerLimit: 2 });
+    const runner = new ControlledRunner();
+    const jobs = new WebJobs(runner, { concurrency: 3, queueLimit: 8, fairQueue: true }, { capacity });
+    queues.push(jobs);
+    const formalize = new OwnerSlots(1, capacity.owners, () => {});
+    const explain = new OwnerSlots(1, capacity.owners, () => {});
+    formalize.start('first');
+    explain.start('first');
+    const blocked = jobs.create('first', input(), provider);
+    const other = jobs.create('second', input(), provider);
+    await tick();
+    expect([blocked.status, other.status]).toEqual(['queued', 'running']);
+    formalize.finish('first');
+    await tick();
+    expect(blocked.status).toBe('running');
+    const retries = vi.fn();
+    const more = new OwnerSlots(1, capacity.owners, retries);
+    expect(more.next(['first'], id => id)).toBeUndefined();
+    jobs.cancel('first', blocked.id);
+    expect(more.next(['first'], id => id)).toBeUndefined();
+    await tick();
+    expect(retries).toHaveBeenCalledTimes(1);
+    expect(more.next(['first'], id => id)).toBe('first');
+    explain.finish('first');
+    capacity.close();
   });
 
   const checked = (refutations: WebPrecheckOutput['refutations'] = []): WebPrecheckOutput => ({
@@ -700,6 +787,30 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
     await tick();
     expect(runner.calls[2]!.input.knowledgeCatalog?.entries).toHaveLength(1);
     runner.calls[2]!.finish();
+  });
+
+  it('shares proof slots between accounts, enforces pending limits and releases a cancelled slot', async () => {
+    const { runner, jobs } = setup(2, 4, true);
+    const first = jobs.create('a', input(), provider);
+    const second = jobs.create('a', input(), provider);
+    expect(() => jobs.create('a', input(), provider)).toThrow('每个账号');
+    const other = jobs.create('b', input(), provider);
+    const third = jobs.create('c', input(), provider);
+    expect(() => jobs.create('d', input(), provider)).toThrow('运行队列已满');
+    await tick();
+    expect([first.status, other.status]).toEqual(['running', 'running']);
+    expect([third.queue?.position, second.queue?.position]).toEqual([1, 2]);
+    jobs.cancel('a', first.id);
+    await tick();
+    expect([third.status, second.status]).toEqual(['running', 'queued']);
+    runner.calls[1].finish();
+    await tick();
+    expect(second.status).toBe('running');
+    runner.calls[2].finish();
+    runner.calls[3].finish();
+    await tick();
+    expect(runner.peak).toBe(2);
+    expect(jobs.queueState()).toEqual({ running: 0, waiting: [] });
   });
 
   it('prevents another owner from reading or cancelling a job', async () => {

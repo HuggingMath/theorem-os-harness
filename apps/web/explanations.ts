@@ -1,4 +1,6 @@
+import { workerLimit, type WorkerCapacity } from './workerCapacity';
 import { queueCounts } from './queueCounts';
+import { OwnerSlots } from './ownerSlots';
 import crypto from 'node:crypto';
 import { mathDigest } from '../../src/math/mathRuntimeIo';
 import { webExplanationLimits } from './config';
@@ -49,6 +51,7 @@ const reasonOf = (error: unknown) =>
 export class WebExplanations {
   private jobs = new Map<string, Job>();
   private running = 0;
+  private readonly slots: OwnerSlots;
   private closing = false;
 
   constructor(
@@ -59,9 +62,17 @@ export class WebExplanations {
       queueLimit: number;
       perOwner: number;
       unlimitedJobSlots?: boolean;
+      fairQueue?: boolean;
+      capacity?: WorkerCapacity;
     } = webExplanationLimits,
     private readonly beforeAutomaticStart?: (owner: string) => void,
   ) {
+    this.slots = new OwnerSlots(
+      limits.fairQueue && !limits.unlimitedJobSlots ? 1 : undefined,
+      limits.unlimitedJobSlots ? undefined : limits.capacity?.owners,
+      () => this.pump(),
+    );
+    limits.capacity?.onChange(() => this.pump());
     const runs = this.storage.loadRuns().map(({ owner, run }) => ({ owner, id: run.id }));
     for (const { owner, id } of [...runs, ...this.storage.proofReadingOwners()])
       for (const { key, explanation } of this.storage.listExplanations(owner, id))
@@ -332,7 +343,7 @@ export class WebExplanations {
   private view(job: Job): WebExplanation {
     if (this.limits.unlimitedJobSlots || job.explanation.status !== 'queued' || job.waitingReview)
       return job.explanation;
-    const queued = [...this.jobs.values()].filter(item => item.explanation.status === 'queued' && !item.waitingReview);
+    const queued = this.slots.order(this.waitingExplanations(), job => job.owner);
     const index = queued.indexOf(job);
     return { ...job.explanation, queue: { position: index + 1, ahead: this.running + index } };
   }
@@ -350,16 +361,20 @@ export class WebExplanations {
     if (outcome.status === 'approved') delete job.explanation.progress;
     this.persist(job, true);
   }
+  private waitingExplanations() {
+    const queued = [...this.jobs.values()].filter(item => item.explanation.status === 'queued' && !item.waitingReview);
+    return queued;
+  }
   private pump() {
-    while (!this.closing && (this.limits.unlimitedJobSlots || this.running < this.limits.concurrency)) {
+    while (!this.closing && this.running < workerLimit(this.limits)) {
       const jobs = [...this.jobs.values()];
-      const job = jobs.find(
-        item =>
-          item.explanation.status === 'queued' &&
-          !item.waitingReview &&
-          !jobs.some(other => other.group === item.group && other.explanation.status === 'running'),
+      const job = this.slots.next(
+        this.waitingExplanations(),
+        job => job.owner,
+        item => !jobs.some(other => other.group === item.group && other.explanation.status === 'running'),
       );
       if (!job) break;
+      this.slots.start(job.owner);
       this.running++;
       const now = new Date().toISOString();
       Object.assign(job.explanation, {
@@ -368,8 +383,9 @@ export class WebExplanations {
         progress: { phase: 'preparing', updatedAt: now },
       });
       void this.execute(job).finally(() => {
+        this.slots.finish(job.owner);
         this.running--;
-        this.pump();
+        queueMicrotask(() => this.pump());
       });
     }
   }

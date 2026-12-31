@@ -43,6 +43,18 @@ export type WebConfig = {
   /** The git commit the image was built from (Dockerfile ARG), reported by /healthz; absent when unknown. */
   sourceCommit?: string;
   unlimitedJobSlots?: boolean;
+  fairQueue?: boolean;
+  formalizationConcurrency?: number;
+  explanationConcurrency?: number;
+  precheckConcurrency?: number;
+  workerScratchRoot?: string;
+  workerRecoveryRoot?: string;
+  ownerWorkerLimit?: number;
+  proofSpareSlot?: boolean;
+  minAvailableGiB?: number;
+  maxCpuPressure?: number;
+  minRootFreeGiB?: number;
+  minScratchFreeGiB?: number;
   concurrency: number;
   queueLimit: number;
   sessionTtlMs: number;
@@ -307,6 +319,18 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
       : {}),
     unlimitedJobSlots:
       integer(env.THEOREMOS_WEB_UNLIMITED_JOB_SLOTS, 0, 0, 1, 'THEOREMOS_WEB_UNLIMITED_JOB_SLOTS') === 1,
+    fairQueue: integer(env.THEOREMOS_WEB_FAIR_QUEUE, 0, 0, 1) === 1,
+    formalizationConcurrency: integer(env.THEOREMOS_WEB_FORMALIZATION_CONCURRENCY, 1, 1, 8),
+    explanationConcurrency: integer(env.THEOREMOS_WEB_EXPLANATION_CONCURRENCY, 1, 1, 8),
+    precheckConcurrency: integer(env.THEOREMOS_WEB_PRECHECK_CONCURRENCY, 2, 1, 8),
+    workerScratchRoot: env.THEOREMOS_WEB_WORKER_SCRATCH_ROOT || undefined,
+    workerRecoveryRoot: env.THEOREMOS_WEB_WORKER_RECOVERY_ROOT || undefined,
+    ownerWorkerLimit: integer(env.THEOREMOS_WEB_OWNER_WORKER_LIMIT, 0, 0, 8, 'THEOREMOS_WEB_OWNER_WORKER_LIMIT'),
+    proofSpareSlot: integer(env.THEOREMOS_WEB_PROOF_SPARE_SLOT, 0, 0, 1, 'THEOREMOS_WEB_PROOF_SPARE_SLOT') === 1,
+    minAvailableGiB: integer(env.THEOREMOS_WEB_MIN_AVAILABLE_GIB, 0, 0, 65536, 'THEOREMOS_WEB_MIN_AVAILABLE_GIB'),
+    maxCpuPressure: integer(env.THEOREMOS_WEB_MAX_CPU_PRESSURE, 0, 0, 100, 'THEOREMOS_WEB_MAX_CPU_PRESSURE'),
+    minRootFreeGiB: integer(env.THEOREMOS_WEB_MIN_ROOT_FREE_GIB, 0, 0, 65536),
+    minScratchFreeGiB: integer(env.THEOREMOS_WEB_MIN_SCRATCH_FREE_GIB, 0, 0, 65536),
     concurrency: integer(env.THEOREMOS_WEB_CONCURRENCY, 1, 1, 8),
     queueLimit: integer(env.THEOREMOS_WEB_QUEUE_LIMIT, 8, 1, 32),
     sessionTtlMs:

@@ -63,6 +63,39 @@ main().catch(error => { if (error?.fixtureExit) process.exitCode = error.code; e
 }
 
 describe('Docker web runner', () => {
+  it('coalesces simultaneous readiness checks and rechecks a failed probe after five seconds', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-docker-readiness-'));
+    const probe = path.join(root, 'probes');
+    fs.writeFileSync(
+      path.join(root, 'docker'),
+      [
+        '#!' + process.execPath,
+        "const fs = require('node:fs');",
+        "const file = require('node:path').join(__dirname, 'probes');",
+        "fs.appendFileSync(file, 'x');",
+        'if (fs.statSync(file).size === 1) process.exit(1);',
+        "console.log('v1|v1|v1|v2|sha256:' + 'a'.repeat(64));",
+      ].join('\n'),
+      { mode: 0o700 },
+    );
+    vi.stubEnv('PATH', root);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const runner = new DockerWebRunner({ workerImage: 'test-worker' });
+      const burst = () => Promise.all(Array.from({ length: 100 }, () => runner.readiness()));
+      expect((await burst()).every(value => !value.ready)).toBe(true);
+      expect(fs.readFileSync(probe, 'utf8')).toBe('x');
+      clock.mockReturnValue(now + 5_001);
+      expect((await burst()).every(value => value.nativeTeam)).toBe(true);
+      expect(fs.readFileSync(probe, 'utf8')).toBe('xx');
+    } finally {
+      clock.mockRestore();
+      vi.unstubAllEnvs();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('requires the current native workflow capability and launches the image it checked', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-docker-native-workflow-'));
     const metadata = path.join(root, 'metadata'),
@@ -978,6 +1011,72 @@ if (args[0] === 'start') {
       }
     },
   );
+
+  it('bounds background cleanup, awaits unsuccessful checks and drains the last removal on shutdown', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-check-drain-'));
+    const file = (name: string) => path.join(root, name);
+    fs.writeFileSync(
+      file('docker'),
+      `#!${process.execPath}
+const fs = require('node:fs'), path = require('node:path');
+const args = process.argv.slice(2), file=name=>path.join(__dirname,name);
+if(args[0]==='start'){
+  process.stdin.resume();
+  process.stdin.once('end',()=>{process.exitCode=fs.existsSync(file('fail'))?1:0});
+}
+if(args[0]==='rm') {
+  const name=args.at(-1);
+  fs.writeFileSync(file(name),'waiting');
+  const poll=setInterval(()=>{
+    if(fs.existsSync(file('release'))){fs.writeFileSync(file(name),'removed');clearInterval(poll)}
+  },10);
+  setTimeout(()=>clearInterval(poll),4000).unref();
+}
+`,
+      { mode: 0o700 },
+    );
+    const runner = new DockerWebRunner(readWebConfig({}), 1);
+    const removals = () => fs.readdirSync(root).filter(n => n.startsWith('theoremos-check-'));
+    const check = () =>
+      runner.check(
+        { environment: 'standard', source: 'theorem sample : True := by trivial' },
+        new AbortController().signal,
+      );
+    vi.stubEnv('PATH', root);
+    try {
+      const first = await check();
+      expect(first.exitCode).toBe(0);
+      await vi.waitFor(() => expect(removals()).toHaveLength(1));
+      let returned = 0;
+      const second = check().then(result => {
+        returned++;
+        return result;
+      });
+      await vi.waitFor(() => expect(removals()).toHaveLength(2));
+      fs.writeFileSync(file('fail'), '1');
+      const failed = check().then(result => {
+        returned++;
+        return result;
+      });
+      await vi.waitFor(() => expect(removals()).toHaveLength(3));
+      let drained = false;
+      const drain = runner.drainChecks().then(() => {
+        drained = true;
+      });
+      await new Promise(resolve => setImmediate(resolve));
+      expect([returned, drained]).toEqual([0, false]);
+      fs.writeFileSync(file('release'), '1');
+      await drain;
+      expect((await second).exitCode).toBe(0);
+      expect((await failed).exitCode).toBe(1);
+      expect(removals().map(n => fs.readFileSync(file(n), 'utf8'))).toEqual(['removed', 'removed', 'removed']);
+    } finally {
+      fs.writeFileSync(file('release'), '1');
+      await runner.drainChecks();
+      vi.unstubAllEnvs();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it.each(['standard', 'mathlib'] as const)("covers the image's own code and build state (%s)", async environment => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-docker-check-'));

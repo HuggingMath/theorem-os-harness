@@ -14,7 +14,7 @@ import { foreignLegacyResearchWorkers } from './legacyResearchWorkers';
 const GiB = 1024 ** 3;
 type Entry = { path: string; bytes: number; sha256: string };
 type Snapshot = { schema: 'theorem-os.backup.v1'; createdAt: string; files: Entry[] };
-type Queue = { running: number; queued: number; oldestQueuedAt?: string };
+type Queue = { running: number; queued: number; oldestQueuedAt?: string; oldestActivityAt?: string };
 export type Operations = {
   maintenance: boolean;
   ready?: boolean;
@@ -33,8 +33,9 @@ const docker = (args: string[]) =>
   });
 const inside = (parent: string, candidate: string) => candidate === parent || candidate.startsWith(parent + path.sep);
 
-function runningWorkerNames(dataRoot?: string, container?: string, peers: string[] = []): string[] {
+function runningWorkerNames(dataRoot?: string, container?: string, peers: string[] = [], ownedOnly = false): string[] {
   const owner = dataRoot && readWorkerOwner(dataRoot);
+  if (ownedOnly && !owner) throw new Error('missing_worker_owner');
   const checkLegacy = Boolean(dataRoot && container && peers.length);
   const format = owner || checkLegacy ? `{{.Names}}\t{{.Label "${workerOwnerLabel}"}}` : '{{.Names}}';
   const names: string[] = [];
@@ -44,7 +45,7 @@ function runningWorkerNames(dataRoot?: string, container?: string, peers: string
   ).split('\n')) {
     const [name, label, id] = line.trim().split('\t');
     if (!name || !/^theoremos-(web|formalize|explain|check)-/.test(name)) continue;
-    if (owner && label && workerOwnerPattern.test(label) && label !== owner) continue;
+    if (owner && label !== owner && (ownedOnly || (label && workerOwnerPattern.test(label)))) continue;
     if (
       checkLegacy &&
       !label &&
@@ -62,7 +63,8 @@ function runningWorkerNames(dataRoot?: string, container?: string, peers: string
   return names;
 }
 
-function files(directory: string, prefix = ''): string[] {
+function files(directory: string, prefix = '', visitDirectory?: (directory: string) => void): string[] {
+  visitDirectory?.(directory);
   return fs
     .readdirSync(directory, { withFileTypes: true })
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -70,8 +72,34 @@ function files(directory: string, prefix = ''): string[] {
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isSymbolicLink() || (!entry.isDirectory() && !entry.isFile()))
         throw new Error('snapshot_requires_regular_files');
-      return entry.isDirectory() ? files(path.join(directory, entry.name), relative) : [relative];
+      return entry.isDirectory() ? files(path.join(directory, entry.name), relative, visitDirectory) : [relative];
     });
+}
+
+/** Compare snapshots independently of the host and container locale. Only digests leave the process. */
+export function backupContents(entries: Entry[]) {
+  const sorted = [...entries].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return sha256(Buffer.from(JSON.stringify(sorted.map(entry => [entry.path, entry.bytes, entry.sha256]))));
+}
+
+export function backupFingerprint(dataRoot: string) {
+  const root = fs.realpathSync(dataRoot);
+  const changes = crypto.createHash('sha256');
+  const track = (file: string) => {
+    const stat = fs.lstatSync(file, { bigint: true });
+    if (!stat.isFile() && !stat.isDirectory()) throw new Error('snapshot_requires_regular_files');
+    // Directory changes detect additions or removals, even if a pathname later reappears.
+    changes.update(
+      JSON.stringify([path.relative(root, file), String(stat.ino), String(stat.ctimeNs), String(stat.mtimeNs)]),
+    );
+  };
+  const entries = files(root, '', track).map(relative => {
+    const file = path.join(root, relative);
+    track(file);
+    const bytes = fs.readFileSync(file);
+    return { path: relative, bytes: bytes.length, sha256: sha256(bytes) };
+  });
+  return { generation: changes.digest('hex'), contents: backupContents(entries) };
 }
 /** A backup can contain account credentials and user proofs. Never place it in any Git checkout. */
 function destination(target: string): string {
@@ -85,6 +113,74 @@ function destination(target: string): string {
   }
   return output;
 }
+/** A verification timestamp bounds the creation time, even when an old snapshot was reverified. */
+export function latestVerifiedBackup(root: string, now: number) {
+  const candidates: { manifest: string; verifiedAt: number; files: number; manifestSha256: string }[] = [];
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith('scheduled-')) continue;
+    const directory = path.join(root, entry.name);
+    const marker = path.join(directory, 'verification.json');
+    try {
+      if (!fs.lstatSync(marker).isFile()) continue;
+      const verification = readJson(marker);
+      if (
+        verification?.schema !== 'theorem-os.backup-verification.v1' ||
+        verification.passed !== true ||
+        typeof verification.verifiedAt !== 'string' ||
+        !Number.isSafeInteger(verification.files) ||
+        verification.files < 0 ||
+        typeof verification.manifestSha256 !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(verification.manifestSha256)
+      )
+        continue;
+      const verifiedAt = Date.parse(verification.verifiedAt);
+      if (!Number.isFinite(verifiedAt) || verifiedAt > now) continue;
+      candidates.push({
+        manifest: path.join(directory, 'snapshot.json'),
+        verifiedAt,
+        files: verification.files,
+        manifestSha256: verification.manifestSha256,
+      });
+    } catch {
+      // A missing or incomplete marker cannot establish freshness.
+    }
+  }
+  candidates.sort((a, b) => b.verifiedAt - a.verifiedAt);
+  let latest:
+    { createdAt: string; verifiedAt: string; ageHours: number; files: number; manifestSha256: string } | undefined;
+  for (const { manifest, verifiedAt, files, manifestSha256 } of candidates) {
+    // Older markers cannot beat this creation time. Avoid loading the remaining large file lists.
+    if (latest && verifiedAt <= Date.parse(latest.createdAt)) break;
+    try {
+      if (!fs.lstatSync(manifest).isFile()) continue;
+      const bytes = fs.readFileSync(manifest);
+      if (sha256(bytes) !== manifestSha256) continue;
+      const snapshot = JSON.parse(bytes.toString('utf8'));
+      if (
+        snapshot?.schema !== 'theorem-os.backup.v1' ||
+        typeof snapshot.createdAt !== 'string' ||
+        !Array.isArray(snapshot.files) ||
+        snapshot.files.length !== files
+      )
+        continue;
+      const createdAt = Date.parse(snapshot.createdAt);
+      if (!Number.isFinite(createdAt) || createdAt > verifiedAt) continue;
+      if (!latest || createdAt > Date.parse(latest.createdAt)) {
+        latest = {
+          createdAt: new Date(createdAt).toISOString(),
+          verifiedAt: new Date(verifiedAt).toISOString(),
+          ageHours: (now - createdAt) / 3_600_000,
+          files,
+          manifestSha256,
+        };
+      }
+    } catch {
+      // A damaged or concurrently retired snapshot must not hide other good backups.
+    }
+  }
+  return latest;
+}
+
 /** Only direct children carrying this tool's completed snapshot marker are eligible. */
 export function pruneBackups(backupRoot: string, retentionDays = 7, apply = false, now = Date.now()) {
   if (!Number.isFinite(retentionDays) || retentionDays <= 0 || retentionDays > 7)
@@ -137,7 +233,7 @@ export function backupData(dataRoot: string, target: string) {
   let count = 0;
   atomicDirectory(output, temporary => {
     const entries = copyFiles(source, path.join(temporary, 'data'));
-    // Detect a mistakenly live directory changing while it is copied. Container pause is the consistency boundary.
+    // Detect changes while building the manifest from the private staging copy.
     if (
       JSON.stringify(files(source)) !== JSON.stringify(entries.map(entry => entry.path)) ||
       entries.some(entry => sha256(fs.readFileSync(path.join(source, entry.path))) !== entry.sha256)
@@ -240,7 +336,15 @@ export function localOperations(dataRoot: string): Operations {
   for (const owner of directories(path.join(root, 'owners'))) {
     for (const run of directories(path.join(owner, 'runs'))) {
       const file = path.join(run, 'run.json');
-      if (fs.existsSync(file)) record(queues.research, readJson(file).run);
+      if (fs.existsSync(file)) {
+        const { run } = readJson(file);
+        const queue = queues.research;
+        record(queue, run);
+        if (run.status === 'running' && Number.isFinite(Date.parse(run.updatedAt))) {
+          const activity = new Date(run.updatedAt).toISOString();
+          if (!queue.oldestActivityAt || activity < queue.oldestActivityAt) queue.oldestActivityAt = activity;
+        }
+      }
       for (const explanation of directories(path.join(run, 'explanations'))) {
         const file = path.join(explanation, 'record.json');
         if (fs.existsSync(file)) record(queues.explanation, readJson(file));
@@ -298,15 +402,25 @@ export function inspectSignals(
     warnings.push('smtp_delivery_failed');
   return warnings;
 }
-export function capacityEnvelope(researchConcurrency: number) {
+export function capacityEnvelope(
+  researchConcurrency: number,
+  { formalization = 1, explanation = 1, precheck = 2 } = {},
+) {
   if (!Number.isInteger(researchConcurrency) || researchConcurrency < 1 || researchConcurrency > 8)
     throw new Error('invalid_research_concurrency');
+  for (const value of [formalization, explanation, precheck])
+    if (!Number.isInteger(value) || value < 1 || value > 8) throw new Error('invalid_worker_concurrency');
+  const modelWorkers = formalization * 2 + explanation;
   return {
     researchConcurrency,
-    memoryLimitSumGiB: researchConcurrency * 8 + 12 + 12 + 12 + 2 * 6,
-    cpuLimitSum: (researchConcurrency + 1 + 1 + 1 + 2) * 2,
-    suggestedFreeDiskGiB: (researchConcurrency + 3) * 30,
-    note: 'Simultaneous Mathlib container limits, not measured usage. Includes formalization, background review, explanation and two prechecks.',
+    formalization,
+    backgroundReview: formalization,
+    explanation,
+    precheck,
+    memoryLimitSumGiB: researchConcurrency * 8 + modelWorkers * 12 + precheck * 6,
+    cpuLimitSum: (researchConcurrency + modelWorkers + precheck) * 2,
+    suggestedFreeDiskGiB: (researchConcurrency + modelWorkers) * 30,
+    note: 'Sum of configured Mathlib container limits. Background review has its own pool matching formalization.',
   };
 }
 async function api(base: string, sessionFile: string | undefined, route: string, enabled?: boolean) {
@@ -350,11 +464,14 @@ const help = `Usage: bun scripts/web-operations.ts COMMAND [options]
   status|monitor|wait-drained --data-root DIR --base-url URL [--container NAME] [--legacy-worker-peer NAME ...]
   status|monitor|wait-drained --base-url URL --session-file FILE
   backup --container NAME --output NEW_DIRECTORY
+  fingerprint --data-root DIR
   backup --data-root OFFLINE_DIRECTORY --offline --output NEW_DIRECTORY
   restore --snapshot DIRECTORY [--output NEW_ISOLATED_DIRECTORY]
   prune --backup-root DIRECTORY [--retention-days 7] [--apply]
-  capacity [--research-concurrency 1] [--data-root DIR --base-url URL --container NAME --samples 12]
+  capacity [--research-concurrency 1 --formalization-concurrency 1 --explanation-concurrency 1 --precheck-concurrency 2]
+           [--data-root DIR --base-url URL --container NAME --samples 12]
   images --commit FULL_SHA [--web-image IMAGE --worker-image IMAGE --tex-image IMAGE]
+Monitor: --owned-workers-only (only for deployments that label every worker)
 Monitor/capacity: --min-free-gib 30 --max-queue-seconds 1800 --interval-seconds 5 --max-memory-percent 90
 Wait: --timeout-seconds 3600. Session JSON is a private {cookie,csrf} file; never put credentials in arguments.
 No command starts model work, sends alerts, changes containers or overwrites a restore destination.
@@ -375,6 +492,7 @@ export async function main(argv: string[]) {
       snapshot: { type: 'string' },
       container: { type: 'string' },
       'legacy-worker-peer': { type: 'string', multiple: true },
+      'owned-workers-only': { type: 'boolean' },
       'base-url': { type: 'string' },
       'session-file': { type: 'string' },
       commit: { type: 'string' },
@@ -382,6 +500,9 @@ export async function main(argv: string[]) {
       'worker-image': { type: 'string' },
       'tex-image': { type: 'string' },
       'research-concurrency': { type: 'string' },
+      'formalization-concurrency': { type: 'string' },
+      'explanation-concurrency': { type: 'string' },
+      'precheck-concurrency': { type: 'string' },
       'min-free-gib': { type: 'string' },
       'max-queue-seconds': { type: 'string' },
       'timeout-seconds': { type: 'string' },
@@ -407,6 +528,10 @@ export async function main(argv: string[]) {
     return value;
   };
   const emit = (value: unknown) => console.log(JSON.stringify(value));
+  if (command === 'fingerprint') {
+    emit(backupFingerprint(required('data-root')));
+    return;
+  }
   if (command === 'prune') {
     emit(pruneBackups(required('backup-root'), number('retention-days', 7, 7), values.apply === true));
     return;
@@ -484,7 +609,12 @@ export async function main(argv: string[]) {
     }
     if (values.container) {
       // Prechecks are not persistent. Counting actual containers also finds workers left after a crash.
-      const names = runningWorkerNames(required('data-root'), values.container, values['legacy-worker-peer']);
+      const names = runningWorkerNames(
+        required('data-root'),
+        values.container,
+        values['legacy-worker-peer'],
+        command === 'monitor' && values['owned-workers-only'],
+      );
       result.queues.precheck = { running: names.filter(name => /^theoremos-check-/.test(name)).length, queued: 0 };
       const active = names.filter(name => /^theoremos-(web|formalize|explain)-/.test(name)).length;
       const recorded = ['research', 'formalization', 'explanation'].reduce(
@@ -514,7 +644,11 @@ export async function main(argv: string[]) {
     return result;
   };
   if (command === 'capacity') {
-    const envelope = capacityEnvelope(number('research-concurrency', 1, 8));
+    const envelope = capacityEnvelope(number('research-concurrency', 1, 8), {
+      formalization: number('formalization-concurrency', 1, 8),
+      explanation: number('explanation-concurrency', 1, 8),
+      precheck: number('precheck-concurrency', 2, 8),
+    });
     const samples = number('samples', 1, 720);
     if (!Number.isInteger(samples)) throw new Error('invalid_samples');
     emit({ envelope, host: { memoryGiB: os.totalmem() / GiB, cpus: os.availableParallelism() }, measured: false });

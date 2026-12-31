@@ -1,4 +1,6 @@
+import { workerLimit, type WorkerCapacity } from './workerCapacity';
 import { queueCounts } from './queueCounts';
+import { OwnerSlots } from './ownerSlots';
 import { sanityProbes, statementRisks, statementPosition, type SanityProbe } from './statementSanity';
 import crypto from 'node:crypto';
 import { inspectScopedLeanDeclarations } from '../../src/math/leanSource';
@@ -313,6 +315,12 @@ function inspectProject(project: WebLeanProject, source: string): WebPrecheckDia
   return [];
 }
 
+type PendingCheck = {
+  targets: number;
+  controller: AbortController;
+  readers: Set<{ resolve(value: WebPrecheck): void; reject(reason: unknown): void }>;
+};
+
 /**
  * Compiles statements for the editor. Each editor scope has at most one check in flight (a newer one replaces it), the
  * service runs a few at a time with a short queue, and identical statements come from a small cache.
@@ -320,13 +328,28 @@ function inspectProject(project: WebLeanProject, source: string): WebPrecheckDia
 export class WebPrechecker {
   private readonly cache = new Map<string, WebPrecheck>();
   private readonly inflight = new Map<string, AbortController>();
+  private readonly compiling = new Map<string, PendingCheck>();
   private readonly recent = new Map<string, number[]>();
-  private readonly waiting: Array<{ start(): void; createdAt: string }> = [];
+  private readonly waiting: Array<{ owner: string; start(): void; busy(): void; createdAt: string }> = [];
+  private readonly slots: OwnerSlots;
+  private readonly limits: {
+    concurrency: number;
+    queue: number;
+    perMinute: number;
+    cache: number;
+    capacity?: WorkerCapacity;
+  };
+  private readonly fairQueue: boolean;
   private running = 0;
   constructor(
     private readonly runner: WebPrecheckRunner,
-    private readonly limits = { concurrency: 2, queue: 6, perMinute: 20, cache: 200 },
-  ) {}
+    limits: Partial<WebPrechecker['limits']> & { fairQueue?: boolean } = {},
+  ) {
+    this.limits = { concurrency: 2, queue: 6, perMinute: 20, cache: 200, ...limits };
+    this.fairQueue = limits.fairQueue === true;
+    this.slots = new OwnerSlots(this.fairQueue ? 2 : undefined);
+    limits.capacity?.onChange(() => this.pump());
+  }
 
   queueState() {
     return { running: this.running, waiting: this.waiting.map(item => item.createdAt) };
@@ -348,15 +371,11 @@ export class WebPrechecker {
   ): Promise<WebPrecheck> {
     signal.throwIfAborted();
     const scope = JSON.stringify([owner, input.checkScope ?? 'legacy']);
-    this.inflight.get(scope)?.abort(new PrecheckSuperseded());
+    const previous = this.inflight.get(scope);
     const { project } = input;
-    const structural = project ? inspectProject(project, input.source) : inspectStatement(input.source);
-    const targets = structural.some(item => item.code === 'lean_task_input_invalid')
-      ? 0
-      : inspectScopedLeanDeclarations(input.source).filter(item => item.kind === 'theorem').length;
-    if (structural.length)
-      return { status: 'invalid', environment: input.environment, targets, sorries: 0, diagnostics: structural };
     const phase = input.review ?? 'initial';
+    // The compiler walks imports from the target. The order in which a client enumerated files
+    // has no effect; retain all paths, file contents, and toolchain metadata in the identity.
     const digest = crypto
       .createHash('sha256')
       .update(
@@ -364,7 +383,10 @@ export class WebPrechecker {
           input.environment,
           input.source,
           input.libraryPack && libraryPackDigest(input.libraryPack),
-          project,
+          project && {
+            ...project,
+            dependencies: [...project.dependencies].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)),
+          },
         ]),
       )
       .digest('hex');
@@ -373,10 +395,22 @@ export class WebPrechecker {
     const refuted = this.cache.get(digest)?.sanity?.search === 'refuted';
     const key = phase === 'stalled' && !refuted ? 'stalled:' + digest : digest;
     const cached = this.cache.get(key);
+    const existing = this.compiling.get(key);
+    if (!existing || cached) previous?.abort(new PrecheckSuperseded());
     if (cached) {
       this.cache.delete(key);
       this.cache.set(key, cached);
-      return { ...cached, cached: true };
+      return { ...structuredClone(cached), cached: true };
+    }
+    // Each entry has already passed structural validation for this exact input.
+    let targets = existing?.targets;
+    if (targets === undefined) {
+      const structural = project ? inspectProject(project, input.source) : inspectStatement(input.source);
+      targets = structural.some(item => item.code === 'lean_task_input_invalid')
+        ? 0
+        : inspectScopedLeanDeclarations(input.source).filter(item => item.kind === 'theorem').length;
+      if (structural.length)
+        return { status: 'invalid', environment: input.environment, targets, sorries: 0, diagnostics: structural };
     }
     const busy = (): WebPrecheck => ({
       status: 'busy',
@@ -385,91 +419,166 @@ export class WebPrechecker {
       sorries: 0,
       diagnostics: [],
     });
+    const limit = workerLimit(this.limits);
+    if (!existing && limit === 0) return busy();
     const now = Date.now(),
       times = (this.recent.get(owner) ?? []).filter(time => now - time < 60_000);
     if (times.length >= this.limits.perMinute) {
+      previous?.abort(new PrecheckSuperseded());
       this.recent.set(owner, times);
       return busy();
     }
     // Reserve the owner rate allowance before waiting; distinct scopes share this limit.
     times.push(now);
     this.recent.set(owner, times);
-    const controller = new AbortController();
-    this.inflight.set(scope, controller);
-    const stop = () => controller.abort(signal.reason);
+    // All subscribers to a cache key share one queue entry and one isolated Lean process.
+    // Each request keeps its own cancellation and rate limit, including the first subscriber.
+    const delayed = this.running >= limit || !this.slots.available(owner);
+    if (!existing && delayed) {
+      if (this.waiting.length >= this.limits.queue) return busy();
+      if (this.fairQueue && this.waiting.filter(turn => turn.owner === owner).length >= 2) return busy();
+    }
+    const pending: PendingCheck = existing ?? { targets, controller: new AbortController(), readers: new Set() };
+    const subscriber = new AbortController();
+    this.inflight.set(scope, subscriber);
+    const stop = () => subscriber.abort(signal.reason);
     signal.addEventListener('abort', stop, { once: true });
     try {
-      if (this.running >= this.limits.concurrency) {
-        if (this.waiting.length >= this.limits.queue) return busy();
-        await new Promise<void>((resolve, reject) => {
-          const turn = {
-            start: () => {
-              controller.signal.removeEventListener('abort', leave);
-              resolve();
-            },
-            createdAt: new Date().toISOString(),
-          };
-          const leave = () => {
-            this.waiting.splice(this.waiting.indexOf(turn), 1);
-            reject(controller.signal.reason);
-          };
-          this.waiting.push(turn);
-          controller.signal.addEventListener('abort', leave, { once: true });
-        });
-      } else {
-        this.running++;
-      }
-      try {
-        controller.signal.throwIfAborted();
-        let output: WebPrecheckOutput | undefined;
-        const probes = sanityProbes(input.source, input.environment, phase);
-        try {
-          output = await this.runner(
-            project
-              ? {
-                  environment: input.environment,
-                  source: input.source,
-                  sourceFile: project.target,
-                  dependencySources: project.dependencies,
-                  projectCheck: true,
-                  probes,
-                }
-              : { environment: input.environment, source: input.source, libraryPack: input.libraryPack, probes },
-            controller.signal,
-          );
-        } catch {
-          if (controller.signal.aborted) throw controller.signal.reason;
+      return await new Promise<WebPrecheck>((resolve, reject) => {
+        const reader = { resolve, reject };
+        pending.readers.add(reader);
+        subscriber.signal.addEventListener(
+          'abort',
+          () => {
+            if (!pending.readers.delete(reader)) return;
+            reject(subscriber.signal.reason);
+            if (pending.readers.size === 0 && this.compiling.get(key) === pending) {
+              this.compiling.delete(key);
+              pending.controller.abort(subscriber.signal.reason);
+            }
+          },
+          { once: true },
+        );
+        if (existing) {
+          // Attach first: a repeat from the sole reader must not abort the shared compile.
+          previous?.abort(new PrecheckSuperseded());
+          return;
         }
-        controller.signal.throwIfAborted();
-        if (!output)
-          return { status: 'unavailable', environment: input.environment, targets, sorries: 0, diagnostics: [] };
-        const files = project && new Set([project.target, ...project.dependencies.map(item => item.file)]);
-        const result = precheckResult(input.environment, output, targets, files);
-        if ((result.status === 'ready' || result.status === 'complete') && probes.length) {
-          const refutations = output.refutations ?? [];
-          result.sanity = {
-            phase,
-            risks: statementRisks(input.source),
-            targets: new Set(probes.map(probe => probe.target)).size,
-            search: refutations.length ? 'refuted' : output.refutations ? 'inconclusive' : 'unavailable',
-            refutations,
-          };
-        }
-        // Only a finished compile describes the statement; timeouts and failures may pass on the next try.
-        if (['errors', 'ready', 'complete'].includes(result.status) && output.refutations !== null) {
-          const resultKey = result.sanity?.search === 'refuted' ? digest : key;
-          if (this.cache.get(resultKey)?.sanity?.search !== 'refuted') this.cache.set(resultKey, result);
-          if (this.cache.size > this.limits.cache) this.cache.delete(this.cache.keys().next().value!);
-        }
-        return result;
-      } finally {
-        const next = this.waiting.shift();
-        if (next) next.start();
-        else this.running--;
-      }
+        this.compiling.set(key, pending);
+        const finish = (deliver: (item: typeof reader) => void) => {
+          if (this.compiling.get(key) === pending) this.compiling.delete(key);
+          pending.readers.forEach(deliver);
+          pending.readers.clear();
+        };
+        void this.compile(owner, input, targets, digest, key, delayed, pending.controller.signal, busy).then(
+          result => finish(item => item.resolve(structuredClone(result))),
+          error => finish(item => item.reject(error)),
+        );
+      });
     } finally {
       signal.removeEventListener('abort', stop);
-      if (this.inflight.get(scope) === controller) this.inflight.delete(scope);
+      if (this.inflight.get(scope) === subscriber) this.inflight.delete(scope);
+    }
+  }
+
+  private async compile(
+    owner: string,
+    input: Parameters<WebPrechecker['check']>[1],
+    targets: number,
+    digest: string,
+    key: string,
+    delayed: boolean,
+    signal: AbortSignal,
+    busy: () => WebPrecheck,
+  ): Promise<WebPrecheck> {
+    const { project, review: phase = 'initial' } = input;
+    if (delayed) {
+      const admitted = await new Promise<boolean>((resolve, reject) => {
+        const turn = {
+          owner,
+          start: () => {
+            this.slots.start(owner);
+            signal.removeEventListener('abort', leave);
+            resolve(true);
+          },
+          busy: () => {
+            signal.removeEventListener('abort', leave);
+            resolve(false);
+          },
+          createdAt: new Date().toISOString(),
+        };
+        const leave = () => {
+          this.waiting.splice(this.waiting.indexOf(turn), 1);
+          reject(signal.reason);
+        };
+        this.waiting.push(turn);
+        signal.addEventListener('abort', leave, { once: true });
+      });
+      if (!admitted) return busy();
+    } else {
+      this.slots.start(owner);
+      this.running++;
+    }
+    try {
+      signal.throwIfAborted();
+      let output: WebPrecheckOutput | undefined;
+      const probes = sanityProbes(input.source, input.environment, phase);
+      try {
+        output = await this.runner(
+          project
+            ? {
+                environment: input.environment,
+                source: input.source,
+                sourceFile: project.target,
+                dependencySources: project.dependencies,
+                projectCheck: true,
+                probes,
+              }
+            : { environment: input.environment, source: input.source, libraryPack: input.libraryPack, probes },
+          signal,
+        );
+      } catch {
+        if (signal.aborted) throw signal.reason;
+      }
+      signal.throwIfAborted();
+      if (!output)
+        return { status: 'unavailable', environment: input.environment, targets, sorries: 0, diagnostics: [] };
+      const files = project && new Set([project.target, ...project.dependencies.map(item => item.file)]);
+      const result = precheckResult(input.environment, output, targets, files);
+      if ((result.status === 'ready' || result.status === 'complete') && probes.length) {
+        const refutations = output.refutations ?? [];
+        result.sanity = {
+          phase,
+          risks: statementRisks(input.source),
+          targets: new Set(probes.map(probe => probe.target)).size,
+          search: refutations.length ? 'refuted' : output.refutations ? 'inconclusive' : 'unavailable',
+          refutations,
+        };
+      }
+      // Only a finished compile describes the statement; timeouts and failures may pass on the next try.
+      if (['errors', 'ready', 'complete'].includes(result.status) && output.refutations !== null) {
+        const resultKey = result.sanity?.search === 'refuted' ? digest : key;
+        if (this.cache.get(resultKey)?.sanity?.search !== 'refuted') this.cache.set(resultKey, result);
+        if (this.cache.size > this.limits.cache) this.cache.delete(this.cache.keys().next().value!);
+      }
+      return result;
+    } finally {
+      this.slots.finish(owner);
+      this.running--;
+      this.pump();
+    }
+  }
+
+  private pump() {
+    const limit = workerLimit(this.limits);
+    // Editor requests have a live reader. Return busy instead of holding HTTP connections through overload.
+    if (!limit) for (const turn of this.waiting.splice(0)) turn.busy();
+    while (this.running < limit && this.waiting.length) {
+      const next = this.slots.next(this.waiting, turn => turn.owner);
+      if (!next) break;
+      this.waiting.splice(this.waiting.indexOf(next), 1);
+      this.running++;
+      next.start();
     }
   }
 
