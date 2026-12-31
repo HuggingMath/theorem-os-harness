@@ -315,10 +315,12 @@ function inspectProject(project: WebLeanProject, source: string): WebPrecheckDia
   return [];
 }
 
+type PrecheckReader = { resolve(value: WebPrecheck): void; reject(reason: unknown): void };
+
 type PendingCheck = {
   targets: number;
   controller: AbortController;
-  readers: Set<{ resolve(value: WebPrecheck): void; reject(reason: unknown): void }>;
+  readers: Set<PrecheckReader>;
 };
 
 /**
@@ -465,7 +467,7 @@ export class WebPrechecker {
           return;
         }
         this.compiling.set(key, pending);
-        const finish = (deliver: (item: typeof reader) => void) => {
+        const finish = (deliver: (item: PrecheckReader) => void) => {
           if (this.compiling.get(key) === pending) this.compiling.delete(key);
           pending.readers.forEach(deliver);
           pending.readers.clear();
