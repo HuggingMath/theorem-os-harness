@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WorkerCapacity } from '../apps/web/workerCapacity';
 import { readWebConfig, type WebConfig } from '../apps/web/config';
 import type { WebRunner } from '../apps/web/runner';
 import { createWebService } from '../apps/web/server';
@@ -48,9 +49,10 @@ describe('administrator operations HTTP API', () => {
   let service: ReturnType<typeof createWebService>;
   let mail: { to: string; text: string }[], failMail: boolean;
 
-  async function start() {
+  async function start(capacity?: WorkerCapacity) {
     service = createWebService(config, runner, {
       sample: null,
+      capacity,
       captchaAnswer: () => '12345',
       mailer: async message => {
         if (failMail) throw new Error('smtp://private-credential@mailer.invalid recipient=' + message.to);
@@ -131,6 +133,51 @@ describe('administrator operations HTTP API', () => {
   }
   const maintenance = (client: Client, enabled: boolean) =>
     request('/api/admin/maintenance', client, { enabled }, 'PUT');
+
+  it('holds queued proofs through pressure, preserves replay, read and cancel, then wakes idle slots', async () => {
+    await service.close();
+    let memory = 128;
+    const capacity = new WorkerCapacity({ minAvailableGiB: 64 }, () => 'MemAvailable: ' + memory * 1024 ** 2 + ' kB');
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await start(capacity);
+      const admin = await login('boss@example.org');
+      const user = await login('member@example.org');
+      const one = { ...input(), requestId: 'accepted-once' };
+      const first = await request('/api/runs', user, one);
+      expect(first.status).toBe(201);
+      const id = (await first.json()).run.id;
+      expect((await request('/api/runs', user, { ...input(), requestId: 'two' })).status).toBe(201);
+      expect((await status(admin)).queues.research).toMatchObject({ running: 1, queued: 1 });
+      memory = 40;
+      vi.advanceTimersByTime(2000);
+      expect(await status(admin)).toMatchObject({
+        capacity: { mode: 'paused', availableGiB: 40 },
+        proofWorkload: { slow: 0, silent: 0, awaitingApproval: 0, spareInUse: false },
+      });
+      const rejected = await request('/api/runs', user, { ...input(), requestId: 'three' });
+      expect(rejected.status).toBe(503);
+      expect(rejected.headers.get('retry-after')).toBe('15');
+      expect(await rejected.json()).toMatchObject({ code: 'worker_capacity_busy' });
+      const replay = await request('/api/runs', user, one);
+      expect(replay.status).toBe(200);
+      expect((await replay.json()).run.id).toBe(id);
+      expect((await (await request('/api/session', user)).json()).quota.runs.used).toBe(2);
+      expect((await request('/readyz')).status).toBe(200);
+      expect((await (await request('/api/runs/' + id, user)).json()).run.status).toBe('running');
+      expect((await request('/api/runs/' + id + '/cancel', user, {})).status).toBe(200);
+      expect((await status(admin)).queues.research).toMatchObject({ running: 0, queued: 1 });
+      memory = 128;
+      vi.advanceTimersByTime(6000);
+      expect((await status(admin)).queues.research).toMatchObject({ running: 1, queued: 0 });
+      vi.advanceTimersByTime(6000);
+      expect(capacity.status().mode).toBe('normal');
+      expect((await request('/api/runs', user, { ...input(), requestId: 'three' })).status).toBe(201);
+    } finally {
+      capacity.close();
+      vi.useRealTimers();
+    }
+  });
 
   it('requires a signed-in administrator and CSRF for maintenance changes', async () => {
     for (const [client, expected] of [

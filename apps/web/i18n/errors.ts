@@ -326,6 +326,9 @@ export const errors: Record<string, string> = {
   '运行环境尚未就绪，请先构建 worker 镜像。': 'The run environment is not ready; build the worker image first.',
   '这个版本的代码没有记录或已超出保留范围。': 'The code of this version was not recorded or is no longer kept.',
   '运行队列已满。': 'The run queue is full.',
+  '当前计算资源繁忙，请稍后重试。': 'Compute resources are busy. Try again shortly.',
+  '每个账号可运行一项证明，另有一项排队。请等待其中一项结束。':
+    'Each account can have one proof running and one queued. Wait for a proof to finish before submitting another.',
   '页面或运行不存在。': 'Page or run not found.',
   '运行不存在或不属于当前会话。': 'This run does not exist or does not belong to this session.',
   '这次运行没有可检查的候选证明。': 'This run has no candidate proof to check.',

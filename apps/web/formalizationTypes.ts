@@ -163,7 +163,10 @@ export type WebFormalizationCapabilities = {
   model: string;
   key: 'required' | 'saved' | 'server';
   /** Older servers also report a cap on saved problem records. */
-  limits: typeof webFormalizationLimits & { readonly recordsPerOwner?: number };
+  limits: Omit<typeof webFormalizationLimits, 'concurrency'> & {
+    readonly concurrency: number;
+    readonly recordsPerOwner?: number;
+  };
   providers?: (WebProvider & { defaultModel: string; key: 'required' | 'saved' | 'server'; keyUrl?: string })[];
   defaults?: typeof webFormalizationDefaults;
 };

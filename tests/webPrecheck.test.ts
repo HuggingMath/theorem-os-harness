@@ -169,6 +169,22 @@ describe('WebPrechecker', () => {
       });
     return { calls, runner };
   };
+
+  it('lets a different account use a free Lean slot while a third tab waits', async () => {
+    const { calls, runner } = controlled();
+    const checker = new WebPrechecker(runner, { concurrency: 4, fairQueue: true });
+    const check = (owner: string, checkScope: string) =>
+      checker.check(owner, { ...input('theorem ' + checkScope + ' : True := by sorry'), checkScope }, never);
+    const pending = [check('a', 'first'), check('a', 'second'), check('a', 'third'), check('b', 'other')];
+    expect(calls).toHaveLength(3);
+    expect(calls[2].source).toContain('other');
+    calls[0].resolve(ok(sorry));
+    await pending[0];
+    expect(calls[3].source).toContain('third');
+    calls.slice(1).forEach(call => call.resolve(ok(sorry)));
+    await Promise.all(pending);
+    expect(checker.queueState()).toEqual({ running: 0, waiting: [] });
+  });
   const tick = () => new Promise(resolve => setImmediate(resolve));
 
   it('answers structural failures without starting Lean', async () => {
@@ -199,6 +215,52 @@ describe('WebPrechecker', () => {
     expect((await checker.check('a', input(), never)).status).toBe('timeout');
     await checker.check('a', input(), never);
     expect(runs).toBe(3);
+  });
+  it('hands the same in-flight compile to the latest request in its editor scope', async () => {
+    const { calls, runner } = controlled();
+    const checker = new WebPrechecker(runner, { concurrency: 1, queue: 0 });
+    const older = new AbortController();
+    const first = checker.check('one', input(), older.signal);
+    const superseded = expect(first).rejects.toBeInstanceOf(PrecheckSuperseded);
+    const newer = checker.check('one', input(), never);
+    older.abort();
+    await superseded;
+    expect(calls).toHaveLength(1);
+    expect(calls[0].signal.aborted).toBe(false);
+    calls[0].resolve(ok(sorry));
+    expect(await newer).toMatchObject({ status: 'ready', targets: 1 });
+    expect(await checker.check('two', input(), never)).toMatchObject({ cached: true, status: 'ready' });
+    expect(checker.counts()).toEqual({ running: 0, queued: 0 });
+  });
+  it('hands off a queued retry without changing its slot and releases it on disconnect', async () => {
+    const { calls, runner } = controlled();
+    const checker = new WebPrechecker(runner, { concurrency: 1, queue: 1 });
+    const active = checker.check('first', input(), never);
+    const next = input('theorem next : True := by sorry');
+    const first = checker.check('second', next, never);
+    const before = checker.queueState();
+    const closed = new AbortController();
+    const superseded = expect(first).rejects.toBeInstanceOf(PrecheckSuperseded);
+    const retry = checker.check('second', next, closed.signal);
+    await superseded;
+    expect(checker.queueState()).toEqual(before);
+    const disconnected = expect(retry).rejects.toThrow('gone');
+    closed.abort(new Error('gone'));
+    await disconnected;
+    expect(checker.counts()).toEqual({ running: 1, queued: 0 });
+    calls[0].resolve(ok(sorry));
+    await active;
+    expect(calls).toHaveLength(1);
+  });
+  it('charges each retry to its owner and cancels the final reader on a rate-limited replacement', async () => {
+    const { calls, runner } = controlled();
+    const checker = new WebPrechecker(runner, { perMinute: 1 });
+    const first = checker.check('first', input(), never);
+    const superseded = expect(first).rejects.toBeInstanceOf(PrecheckSuperseded);
+    expect((await checker.check('first', input(), never)).status).toBe('busy');
+    await superseded;
+    expect(calls).toHaveLength(1);
+    expect(calls[0].signal.aborted).toBe(true);
   });
   it('lets a newer check from the same owner replace the older one', async () => {
     const { calls, runner } = controlled();
@@ -237,9 +299,70 @@ describe('WebPrechecker', () => {
       'invalid',
     );
     await rejected;
-    expect(calls[1].signal.aborted).toBe(false);
-    calls[1].resolve(ok(sorry));
+    expect(calls).toHaveLength(1);
+    expect(calls[0].signal.aborted).toBe(false);
+    calls[0].resolve(ok(sorry));
     await b;
+  });
+  it('shares one check across simultaneous readers, even if the first one disconnects', async () => {
+    const { calls, runner } = controlled();
+    const checker = new WebPrechecker(runner, { concurrency: 1, queue: 0 });
+    const gone = new AbortController();
+    const original = checker.check('original', input(), gone.signal);
+    const others = Array.from({ length: 100 }, (_, i) => checker.check('reader-' + i, input(), never));
+    gone.abort(new Error('closed'));
+    await expect(original).rejects.toThrow('closed');
+    expect(calls).toHaveLength(1);
+    expect(calls[0].signal.aborted).toBe(false);
+    calls[0].resolve(ok(sorry));
+    const results = await Promise.all(others);
+    expect(results.every(result => result.status === 'ready')).toBe(true);
+    expect(results[0].diagnostics).not.toBe(results[1].diagnostics);
+    expect((await checker.check('later', input(), never)).cached).toBe(true);
+    expect(checker.queueState()).toEqual({ running: 0, waiting: [] });
+  });
+  it('retires an abandoned shared queue entry and allows immediate retry of a failed check', async () => {
+    const { calls, runner } = controlled();
+    const checker = new WebPrechecker(runner, { concurrency: 1, queue: 1 });
+    const first = checker.check('one', input(), never);
+    const second = input('theorem other : True := by sorry');
+    const a = new AbortController(),
+      b = new AbortController();
+    const queued = Promise.allSettled([
+      checker.check('two', second, a.signal),
+      checker.check('three', second, b.signal),
+    ]);
+    a.abort();
+    expect(checker.queueState().waiting).toHaveLength(1);
+    b.abort();
+    expect((await queued).every(result => result.status === 'rejected')).toBe(true);
+    expect(checker.queueState().waiting).toHaveLength(0);
+    const retry = checker.check('two', second, never);
+    calls[0].resolve(ok(sorry));
+    await first;
+    calls[1].resolve({ output: '', exitCode: null, timedOut: true });
+    expect((await retry).status).toBe('timeout');
+    const last = checker.check('three', second, never);
+    calls[2].resolve(ok(sorry));
+    expect((await last).status).toBe('ready');
+  });
+  it('keeps different phases and environments independent and reserves backlog for other accounts', async () => {
+    const { calls, runner } = controlled();
+    const checker = new WebPrechecker(runner, { fairQueue: true, concurrency: 1, queue: 3 });
+    const work = [
+      checker.check('one', input(), never),
+      checker.check('one', { ...input(), checkScope: 'mathlib', environment: 'mathlib' }, never),
+      checker.check('one', { ...input(), checkScope: 'later', review: 'stalled' }, never),
+    ];
+    const next = input('theorem waiting : True := by sorry');
+    expect((await checker.check('one', { ...next, checkScope: 'four' }, never)).status).toBe('busy');
+    work.push(checker.check('two', next, never));
+    expect(checker.queueState().waiting).toHaveLength(3);
+    const done = Promise.allSettled(work);
+    checker.close();
+    expect((await done).every(item => item.status === 'rejected')).toBe(true);
+    expect(calls[0].signal.aborted).toBe(true);
+    expect(checker.queueState()).toEqual({ running: 0, waiting: [] });
   });
   it('queues beyond the concurrency limit and reports busy beyond the queue', async () => {
     const { calls, runner } = controlled();
@@ -395,6 +518,14 @@ describe('POST /api/precheck', () => {
     try {
       expect((await (await service.post(input)).json()).precheck).toMatchObject({ status: 'complete', modules: 3 });
       expect((await (await service.post(input)).json()).precheck.cached).toBe(true);
+      const reordered = {
+        ...input,
+        project: { ...input.project, dependencies: [...input.project.dependencies].reverse() },
+      };
+      expect((await (await service.post(reordered)).json()).precheck.cached).toBe(true);
+      const incompatible = { ...reordered, project: { ...reordered.project, toolchain: 'mismatched' } };
+      expect((await (await service.post(incompatible)).json()).precheck.status).toBe('invalid');
+      expect(seen).toHaveLength(1);
       input.project.dependencies[1].source = '\ndef base := invalid';
       const changed = (await (await service.post(input)).json()).precheck;
       expect(changed.status).toBe('errors');

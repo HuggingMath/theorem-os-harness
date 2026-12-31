@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { recoveryDirectory, recoveryMount, workerScratch } from './workerScratch';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -73,6 +74,7 @@ export type WebRunner = {
   command?(id: string, command: WebCommand): Promise<WebCommandResult>;
   /** Compiles a statement on its own, without a model or a workspace; absent when the service cannot. */
   check?: WebPrecheckRunner;
+  drainChecks?(): Promise<void>;
   /** Writes and audits a proof explanation in its own container; absent when the service cannot. */
   explain?(
     input: WorkerExplanationInput,
@@ -568,11 +570,18 @@ export class DockerWebRunner implements WebRunner {
     recovery: boolean;
     imageId?: string;
   };
+  private checking?: Promise<Awaited<ReturnType<WebRunner['readiness']>>>;
   private active = new Set<string>();
+  private readonly activeChecks = new Set<Promise<WebPrecheckOutput>>();
+  private readonly checkRemovals = new Set<Promise<void>>();
   private readonly ownerArgs: string[];
   constructor(
-    private readonly config: Pick<WebConfig, 'workerImage' | 'explanationWorkerImage' | 'sharedMathlibRoot'> &
+    private readonly config: Pick<
+      WebConfig,
+      'workerImage' | 'explanationWorkerImage' | 'sharedMathlibRoot' | 'workerScratchRoot' | 'workerRecoveryRoot'
+    > &
       Partial<Pick<WebConfig, 'texImage' | 'dataRoot'>>,
+    private readonly checkCleanupLimit = 0,
   ) {
     this.ownerArgs = config.dataRoot ? ['--label', `${workerOwnerLabel}=${ensureWorkerOwner(config.dataRoot)}`] : [];
   }
@@ -745,11 +754,26 @@ export class DockerWebRunner implements WebRunner {
     });
   }
 
+  check: WebPrecheckRunner = async (input, signal) => {
+    const work = this.checkContainer(input, signal);
+    this.activeChecks.add(work);
+    try {
+      return await work;
+    } finally {
+      this.activeChecks.delete(work);
+    }
+  };
+
+  async drainChecks() {
+    await Promise.allSettled(this.activeChecks);
+    await Promise.all(this.checkRemovals);
+  }
+
   /**
    * Compiles the statement as one file in a throwaway container: no network, no workspace, read-only image, a few
    * seconds of CPU. The source travels over stdin. Mathlib checks read the image's prebuilt packages directly.
    */
-  check: WebPrecheckRunner = async (
+  private readonly checkContainer: WebPrecheckRunner = async (
     {
       environment,
       source,
@@ -877,11 +901,15 @@ export class DockerWebRunner implements WebRunner {
         compilePack +
         "'"
       : 'cat > /tmp/Submission.lean && ' + pathSetup + 'exec lean --json /tmp/Submission.lean';
-    const remove = () =>
-      execute('docker', ['rm', '--force', name], { timeout: 15_000 }).then(
-        () => {},
-        () => {},
-      );
+    const remove = async () => {
+      const args = ['rm', '--force', name];
+      try {
+        await execute('docker', args, { timeout: 15_000 });
+      } catch {
+        // A transient Docker error must not leave a stopped container behind.
+        await execute('docker', args, { timeout: 15_000 }).catch(() => console.error('[web_check_cleanup_failed]'));
+      }
+    };
     try {
       await execute(
         'docker',
@@ -921,9 +949,10 @@ export class DockerWebRunner implements WebRunner {
       await remove();
       throw error;
     }
+    let success = false;
     try {
       signal.throwIfAborted();
-      return await new Promise<WebPrecheckOutput>((resolve, reject) => {
+      const checked = await new Promise<WebPrecheckOutput>((resolve, reject) => {
         const child = spawn('docker', ['start', '--attach', '--interactive', name], {
           stdio: ['pipe', 'pipe', 'ignore'],
         });
@@ -973,14 +1002,30 @@ export class DockerWebRunner implements WebRunner {
         child.once('close', code => finish(result(output, code, timedOut)));
         child.stdin.end(payload);
       });
+      success = checked.exitCode === 0 && !checked.timedOut;
+      return checked;
     } finally {
-      await remove();
+      const removal = remove();
+      // Only a successful exit may release its slot before Docker finishes teardown.
+      // Cancellations, timeouts, and a full cleanup backlog retain the slot until removal.
+      if (success && !signal.aborted && this.checkRemovals.size < this.checkCleanupLimit) {
+        this.checkRemovals.add(removal);
+        void removal.then(() => this.checkRemovals.delete(removal));
+      } else await removal;
     }
   };
 
   async readiness() {
     // The worker image changes only on deployment; outlive the 30 s client poll so listings rarely start docker.
-    if (this.cached && Date.now() - this.cached.at < 60_000) return this.cached.result;
+    const ttl = this.cached?.result.ready ? 60_000 : 5_000;
+    if (this.cached && Date.now() - this.cached.at < ttl) return this.cached.result;
+    this.checking ??= this.inspectWorker().finally(() => {
+      this.checking = undefined;
+    });
+    return this.checking;
+  }
+
+  private async inspectWorker() {
     const metadata = await execute(
       'docker',
       [
@@ -1014,7 +1059,11 @@ export class DockerWebRunner implements WebRunner {
   }
 
   async discardRecovery(id: string) {
+    const root = this.config.workerRecoveryRoot;
+    const directory = root && recoveryDirectory(root, id);
     await execute('docker', ['volume', 'rm', `theoremos-recovery-${id}`], { timeout: 15000 });
+    // Only a successful removal confirms that the volume is no longer attached to a worker.
+    if (directory) await fs.promises.rm(directory, { recursive: true, force: true, maxRetries: 2 });
   }
 
   async run(input: WorkerInput, onMessage: (message: WorkerMessage) => void, signal: AbortSignal): Promise<void> {
@@ -1039,14 +1088,26 @@ export class DockerWebRunner implements WebRunner {
     const mathlib = environment === 'mathlib';
     const memory = mathlib ? '8g' : '4g';
     const workerControl = this.cached?.workerControl === true;
+    const mathlibMounts = mathlib ? this.mathlibMounts() : [];
+    const scratch = workerScratch(mathlib ? this.config.workerScratchRoot : undefined);
+    let journal: ReturnType<typeof workerScratch> | undefined;
+    let recovery: string | undefined;
+    const dispose = async () => {
+      await Promise.all([scratch.dispose(), journal?.dispose()]);
+    };
+    try {
+      journal = workerScratch(this.config.workerScratchRoot, webProofJournalDirectory);
+      if (durable) recovery = recoveryMount(this.config.workerRecoveryRoot, input.id, Boolean(input.resume));
+    } catch (error) {
+      await dispose();
+      throw error;
+    }
     let cleanup: Promise<void> | undefined;
     const remove = () =>
-      (cleanup ??= execute('docker', ['rm', '--force', '--volumes', name], { timeout: 15_000 }).then(
-        () => {},
-        () => {
-          cleanup = undefined;
-        },
-      ));
+      (cleanup ??= execute('docker', ['rm', '--force', '--volumes', name], { timeout: 15_000 }).then(dispose, () => {
+        console.error('[worker_removal_failed]');
+        cleanup = undefined;
+      }));
     const args = [
       'create',
       '--interactive',
@@ -1073,20 +1134,13 @@ export class DockerWebRunner implements WebRunner {
       '--ulimit',
       'nofile=1024:1024',
       '--mount',
-      `type=volume,destination=${webProofJournalDirectory}`,
+      journal.mount,
       '--env',
       `THEOREMOS_WORKER_JOURNAL=${webProofJournalDirectory}`,
-      ...(durable
-        ? [
-            '--mount',
-            `type=volume,source=theoremos-recovery-${input.id},destination=/var/theoremos-recovery`,
-            '--env',
-            'THEOREMOS_WORKER_RECOVERY=/var/theoremos-recovery',
-          ]
-        : []),
+      ...(recovery ? ['--mount', recovery, '--env', 'THEOREMOS_WORKER_RECOVERY=/var/theoremos-recovery'] : []),
       ...(workerControl ? ['--env', 'THEOREMOS_WORKER_CONTROL=1'] : []),
       ...(mathlib
-        ? [...this.mathlibMounts(), '--mount', 'type=volume,destination=/var/tmp']
+        ? [...mathlibMounts, '--mount', scratch.mount]
         : ['--tmpfs', '/var/tmp:rw,nosuid,nodev,size=536870912,uid=10001,gid=10001,mode=0700']),
       workerImage,
       environment,
@@ -1095,6 +1149,11 @@ export class DockerWebRunner implements WebRunner {
     try {
       await execute('docker', args, { timeout: 30_000, maxBuffer: 8_192 });
     } catch {
+      await dispose();
+      if (recovery && !input.resume && this.config.workerRecoveryRoot) {
+        // A failed create can leave an empty directory. A populated checkpoint stays recoverable.
+        await fs.promises.rmdir(recoveryDirectory(this.config.workerRecoveryRoot, input.id)).catch(() => {});
+      }
       throw new Error('无法创建隔离运行环境，请检查 Docker 与 worker 镜像。');
     }
     if (signal.aborted) {
@@ -1270,11 +1329,19 @@ export class DockerWebRunner implements WebRunner {
     const fail = (reason: string) => new Error(`${errorPrefix}_${reason}`);
     const maxMessageBytes = explains ? maxExplanationMessageBytes : 32 * 1024 * 1024;
     const memory = mathlib ? '12g' : '4g';
-    const remove = () =>
-      execute('docker', ['rm', '--force', '--volumes', name], { timeout: 15_000 }).then(
-        () => {},
-        () => {},
-      );
+    const scratch = workerScratch(this.config.workerScratchRoot);
+    const remove = async (started: boolean) => {
+      try {
+        await execute('docker', ['rm', '--force', '--volumes', name], { timeout: 15_000 });
+      } catch {
+        // An active container may still be using the volume if the daemon stopped responding.
+        if (started) {
+          console.error('[worker_removal_failed]');
+          return;
+        }
+      }
+      await scratch.dispose();
+    };
     try {
       await execute(
         'docker',
@@ -1304,7 +1371,7 @@ export class DockerWebRunner implements WebRunner {
           '--ulimit',
           'nofile=4096:4096',
           '--mount',
-          'type=volume,destination=/var/tmp',
+          scratch.mount,
           ...(mathlib ? this.mathlibMounts() : []),
           explains && this.config.explanationWorkerImage ? this.config.explanationWorkerImage : this.config.workerImage,
           input.environment,
@@ -1313,7 +1380,7 @@ export class DockerWebRunner implements WebRunner {
         { timeout: 30_000, maxBuffer: 8_192 },
       );
     } catch {
-      await remove();
+      await remove(false);
       throw fail('container_failed');
     }
     try {
@@ -1360,7 +1427,7 @@ export class DockerWebRunner implements WebRunner {
         child.stdin.end(JSON.stringify(input) + '\n');
       });
     } finally {
-      await remove();
+      await remove(true);
     }
   }
 }

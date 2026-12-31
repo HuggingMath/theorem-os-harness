@@ -73,6 +73,7 @@ import {
 } from './huggingMathProblem';
 import { WebSessionAdmission, WebAdmissionError } from './admission';
 import { WebOperations } from './operations';
+import { WorkerCapacity } from './workerCapacity';
 import { checkWebProvider, WebProviderCheckError } from './providerCheck';
 import { shareSnapshot, webShareToken, type WebShareLink } from './share';
 import { productStatus, readProductBuild } from './productStatus';
@@ -568,14 +569,20 @@ const objectBody = (value: unknown) =>
   (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
 export function createWebService(
   config: WebConfig,
-  runner: WebRunner = new DockerWebRunner(config),
-  options: { mailer?: WebMailer; captchaAnswer?: () => string; sample?: WebSampleFile | null } = {},
+  runner: WebRunner = new DockerWebRunner(config, config.precheckConcurrency ?? 2),
+  options: {
+    mailer?: WebMailer;
+    captchaAnswer?: () => string;
+    sample?: WebSampleFile | null;
+    capacity?: WorkerCapacity;
+  } = {},
 ) {
   const rejectRetiredCoordination = (): never => {
     throw new HttpError(409, retiredResearchCoordinationMessage, retiredResearchCoordinationCode);
   };
   const storage = new WebStorage(config.dataRoot);
-  const operations = new WebOperations(storage, config.dataRoot);
+  const operations = new WebOperations(storage, config.dataRoot, config);
+  const capacity = options.capacity ?? new WorkerCapacity(config);
   const productBuild = readProductBuild(config.staticRoot);
   const serveStatic = createStaticResponder(config.staticRoot);
   const admission = new WebSessionAdmission(Boolean(config.auth));
@@ -712,7 +719,13 @@ export function createWebService(
         console.error(`[${kind} mail] run ${run.id}: delivery failed`);
       });
   };
-  const explanationLimits = { ...webExplanationLimits, unlimitedJobSlots: config.unlimitedJobSlots };
+  const explanationLimits = {
+    ...webExplanationLimits,
+    capacity,
+    concurrency: config.explanationConcurrency ?? webExplanationLimits.concurrency,
+    unlimitedJobSlots: config.unlimitedJobSlots,
+    fairQueue: config.fairQueue,
+  };
   const explanations = new WebExplanations(runner, storage, explanationLimits, owner => {
     if (!auth || !quota || !owner.startsWith('account:')) return;
     const account = auth.listAccounts().find(item => item.id === owner.slice(8));
@@ -724,8 +737,15 @@ export function createWebService(
       throw error instanceof WebQuotaError ? new Error('explanation_quota_exhausted') : error;
     }
   });
-  const prechecker = runner.check ? new WebPrechecker(runner.check.bind(runner)) : undefined;
+  const prechecker = runner.check
+    ? new WebPrechecker(runner.check.bind(runner), {
+        capacity,
+        concurrency: config.precheckConcurrency ?? 2,
+        fairQueue: config.fairQueue,
+      })
+    : undefined;
   const jobs = new WebJobs(runner, config, {
+    capacity,
     prechecker,
     storage,
     knowledge,
@@ -827,11 +847,21 @@ export function createWebService(
     milestone(owner, 'firstRunAt');
     return proof.id;
   };
-  const formalizations = new WebFormalizations(runner, storage, webFormalizationLimits, startFormalizedProof, {
-    start: startFormalizedProof,
-    update: (owner, id, digest, confirmation, approved) =>
-      jobs.reviewFormalization(owner, id, digest, confirmation, approved),
-  });
+  const formalizationLimits = {
+    ...webFormalizationLimits,
+    concurrency: config.formalizationConcurrency ?? webFormalizationLimits.concurrency,
+  };
+  const formalizations = new WebFormalizations(
+    runner,
+    storage,
+    { ...formalizationLimits, fairQueue: config.fairQueue, capacity },
+    startFormalizedProof,
+    {
+      start: startFormalizedProof,
+      update: (owner, id, digest, confirmation, approved) =>
+        jobs.reviewFormalization(owner, id, digest, confirmation, approved),
+    },
+  );
   const community = new WebCommunity(storage, runner.check?.bind(runner));
   const communityActor = (session?: Session): CommunityActor | undefined => {
     const owner = session && ownerOf(session);
@@ -967,8 +997,10 @@ export function createWebService(
   const maintenance = setInterval(() => {
     try {
       prune();
-      if (!operations.maintenance)
+      if (!operations.maintenance) {
+        jobs.checkWorkload();
         void jobs.reviewStalled().catch(() => console.error('[web_statement_review_failed]'));
+      }
     } catch {
       console.error('[web_cleanup_failed] background cleanup failed');
     }
@@ -1064,6 +1096,7 @@ export function createWebService(
     if (previous) {
       return { status: 200, body: { run: previous, ...submissionKeys() } };
     }
+    admitWork();
     const retiredInput = retiredWebRunInputError(submitted);
     if (retiredInput) throw new HttpError(400, retiredInput, retiredResearchCoordinationCode);
     const harnessError = webHarnessResearchError(provider, creationInput);
@@ -1754,6 +1787,8 @@ export function createWebService(
               ready,
               ...(disk ? { disk } : {}),
               failures: operations.failures(),
+              capacity: capacity.status(),
+              proofWorkload: jobs.proofLoad(),
               queues: {
                 research: jobs.counts(),
                 formalization: formalizations.counts(),
@@ -1879,11 +1914,22 @@ export function createWebService(
             /^\/api\/formalizations\/[^/]+\/research$/u.test(url.pathname));
         // Body reads and readiness checks yield. Recheck admission immediately before dispatch so a pending
         // submission cannot start work after logout, suspension, account deletion or maintenance activation.
-        const admitWork = () => {
+        const checkRequest = () => {
           requireSession();
           checkWork(session);
         };
-        if (newWork) admitWork();
+        const checkCapacity = () => {
+          if (capacity.paused) {
+            response.setHeader('Retry-After', '15');
+            throw new HttpError(503, '当前计算资源繁忙，请稍后重试。', 'worker_capacity_busy');
+          }
+        };
+        const admitWork = () => {
+          checkRequest();
+          checkCapacity();
+        };
+        // Allow an idempotent replay to resolve before enforcing the new-work gate.
+        if (newWork) checkRequest();
         const connection = /^\/api\/providers\/([a-z][a-z0-9-]{0,39})\/check$/u.exec(url.pathname);
         if (connection && request.method === 'POST') {
           const provider = providersFor(session).find(item => item.id === connection[1]);
@@ -2076,7 +2122,7 @@ export function createWebService(
               ...(defaultProvider ? { providerId: defaultProvider.id } : {}),
               model: defaultProvider ? providerModel(defaultProvider) : SUB2API_PROVIDER.defaultModel,
               key: defaultProvider ? keyKind(defaultProvider) : 'required',
-              limits: webFormalizationLimits,
+              limits: formalizationLimits,
               defaults: webFormalizationDefaults,
               providers: providers.map(provider => ({
                 ...publicWebProvider(provider),
@@ -2120,6 +2166,7 @@ export function createWebService(
               json(response, 200, { formalization: previous });
               return;
             }
+            checkCapacity();
             const runtime = await runner.readiness();
             // Readiness yields to concurrent requests; replay again before spending quota.
             const raced = formalizations.replay(owner, input as WebFormalizationRequest, provider, model);
@@ -2383,7 +2430,7 @@ export function createWebService(
           response.once('close', () => {
             if (!response.writableFinished) gone.abort(new PrecheckSuperseded());
           });
-          admitWork();
+          checkRequest();
           const frozen = !parsed.data.researchSelection
             ? undefined
             : parsed.data.nativeTeam
@@ -2561,9 +2608,10 @@ export function createWebService(
             const apiKey = parsed.data.apiKey || heldKey(session, provider);
             if (!apiKey) throw new HttpError(400, '请填写 API Key。');
             if (!(await runner.readiness()).ready) throw new HttpError(503, '运行环境尚未就绪，请先构建 worker 镜像。');
-            admitWork();
+            checkRequest();
             // A concurrent POST may have queued the same upload while readiness was pending.
             if (reuseUpload()) return;
+            checkCapacity();
             // The owned run may have been deleted while its body or readiness was awaited.
             const existingSource = standalone ? storage.proofReading(owner, run.id) : jobs.get(owner, run.id);
             if (!existingSource && !upload) throw new HttpError(404, '证明不存在或不属于当前会话。');
@@ -2745,6 +2793,7 @@ export function createWebService(
           if (operation === 'paper/pdf') {
             if (!job?.draft) throw new HttpError(404, '论文初稿还没有生成。');
             try {
+              checkCapacity();
               const { pdf } = await paperPdf.compile({ template: job.draft.template, main: job.draft.main });
               response.writeHead(200, {
                 'Content-Type': 'application/pdf',
@@ -3150,6 +3199,7 @@ export function createWebService(
   server.headersTimeout = 10_000;
   const close = async () => {
     clearInterval(maintenance);
+    capacity.close();
     prechecker?.close();
     const communityClosed = community.close();
     for (const streams of runStreams.values()) for (const stop of streams) stop();
@@ -3165,8 +3215,10 @@ export function createWebService(
       communityClosed,
       new Promise<void>(resolve => server.close(() => resolve())),
     ]);
+    await runner.drainChecks?.();
     for (const result of closed) if (result.status === 'rejected') throw result.reason;
   };
+  capacity.start();
   return {
     server,
     jobs,

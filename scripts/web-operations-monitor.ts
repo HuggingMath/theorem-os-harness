@@ -6,7 +6,8 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { inspectSignals, type Operations } from './web-operations';
+import { inspectSignals, latestVerifiedBackup, type Operations } from './web-operations';
+import { inspectTunnels, type TunnelHost } from './web-operations-tunnels';
 
 const GiB = 1024 ** 3;
 const queueNames = [
@@ -23,8 +24,19 @@ export type MonitorOptions = {
   stateRoot: string;
   backupRoot: string;
   minFreeGiB?: number;
+  minRootFreeGiB?: number;
+  maxProofIdleSeconds?: number;
+  ownedWorkersOnly?: boolean;
   maxQueueSeconds?: number;
   maxBackupHours?: number;
+  tunnelPrefix?: string;
+  recoverTunnel?: boolean;
+};
+type ProbeResult = {
+  ok: boolean;
+  status?: number;
+  maintenance?: boolean;
+  failure?: 'transport' | 'timeout' | 'invalid_response';
 };
 type CommandResult = { exitCode: number | null; stdout: string; timedOut?: boolean };
 type Disk = { availableBytes: number; totalBytes: number };
@@ -33,10 +45,10 @@ export type MonitorDependencies = {
   fetch?: typeof fetch;
   disk?: (directory: string) => Disk;
   now?: () => number;
+  tunnelHost?: TunnelHost;
 };
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
 const timestamp = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
-const digest = (value: Buffer) => crypto.createHash('sha256').update(value).digest('hex');
 const record = (value: unknown): Record<string, any> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 
@@ -85,6 +97,9 @@ function localStatus(text: string): Operations | undefined {
         running: queue.running,
         queued: queue.queued,
         ...(timestamp(queue.oldestQueuedAt) ? { oldestQueuedAt: new Date(queue.oldestQueuedAt).toISOString() } : {}),
+        ...(timestamp(queue.oldestActivityAt)
+          ? { oldestActivityAt: new Date(queue.oldestActivityAt).toISOString() }
+          : {}),
       };
     }
     const disk = record(source.disk),
@@ -111,46 +126,6 @@ function localStatus(text: string): Operations | undefined {
     return;
   }
 }
-function latestVerifiedBackup(root: string, now: number) {
-  let latest:
-    { createdAt: string; verifiedAt: string; ageHours: number; files: number; manifestSha256: string } | undefined;
-  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !entry.name.startsWith('scheduled-')) continue;
-    try {
-      const manifestFile = path.join(root, entry.name, 'snapshot.json'),
-        verificationFile = path.join(root, entry.name, 'verification.json');
-      if (!fs.lstatSync(manifestFile).isFile() || !fs.lstatSync(verificationFile).isFile()) continue;
-      const bytes = fs.readFileSync(manifestFile),
-        manifest = record(JSON.parse(bytes.toString('utf8')));
-      const verification = record(JSON.parse(fs.readFileSync(verificationFile, 'utf8')));
-      if (
-        manifest.schema !== 'theorem-os.backup.v1' ||
-        !timestamp(manifest.createdAt) ||
-        !Array.isArray(manifest.files) ||
-        verification.schema !== 'theorem-os.backup-verification.v1' ||
-        verification.passed !== true ||
-        !timestamp(verification.verifiedAt) ||
-        verification.manifestSha256 !== digest(bytes) ||
-        verification.files !== manifest.files.length
-      )
-        continue;
-      const createdAt = Date.parse(manifest.createdAt),
-        verifiedAt = Date.parse(verification.verifiedAt);
-      if (createdAt > now || verifiedAt > now || verifiedAt < createdAt) continue;
-      if (!latest || createdAt > Date.parse(latest.createdAt))
-        latest = {
-          createdAt: new Date(createdAt).toISOString(),
-          verifiedAt: new Date(verifiedAt).toISOString(),
-          ageHours: (now - createdAt) / 3_600_000,
-          files: verification.files,
-          manifestSha256: verification.manifestSha256,
-        };
-    } catch {
-      /* An incomplete or damaged snapshot is not a verified backup. */
-    }
-  }
-  return latest;
-}
 function saveReport(root: string, value: unknown) {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   fs.chmodSync(root, 0o700);
@@ -169,7 +144,15 @@ export async function monitorOperations(options: MonitorOptions, dependencies: M
     maxQueueSeconds = options.maxQueueSeconds ?? 1800,
     maxBackupHours = options.maxBackupHours ?? 26;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(options.container)) throw new Error('invalid_container');
-  for (const value of [minFreeGiB, maxQueueSeconds, maxBackupHours])
+  if (
+    (options.recoverTunnel && !options.tunnelPrefix) ||
+    (options.tunnelPrefix !== undefined && !/^theoremos(?:-[a-z0-9]+)*$/.test(options.tunnelPrefix))
+  )
+    throw new Error('invalid_tunnel_prefix');
+  const thresholds = [minFreeGiB, maxQueueSeconds, maxBackupHours];
+  if (options.minRootFreeGiB !== undefined) thresholds.push(options.minRootFreeGiB);
+  if (options.maxProofIdleSeconds !== undefined) thresholds.push(options.maxProofIdleSeconds);
+  for (const value of thresholds)
     if (!Number.isFinite(value) || value <= 0) throw new Error('invalid_monitor_threshold');
   const run = dependencies.command ?? command,
     request = dependencies.fetch ?? fetch;
@@ -187,21 +170,36 @@ export async function monitorOperations(options: MonitorOptions, dependencies: M
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') incidents.push('backup_status_unavailable');
   }
-  const endpoint = async (route: '/healthz' | '/readyz') => {
+  const probe = async (route: '/healthz' | '/readyz', timeoutMs: number): Promise<ProbeResult> => {
+    const signal = AbortSignal.timeout(timeoutMs);
+    let response: Response | undefined;
     try {
-      const response = await request(new URL(route, origin), {
-        redirect: 'error',
-        signal: AbortSignal.timeout(15_000),
-      });
+      response = await request(new URL(route, origin), { redirect: 'error', signal });
       const body = record(await response.json());
       return {
         ok: response.ok && (route === '/healthz' ? body.ok === true : body.ready === true),
         status: response.status,
         ...(route === '/readyz' && typeof body.maintenance === 'boolean' ? { maintenance: body.maintenance } : {}),
       };
-    } catch {
-      return { ok: false };
+    } catch (error) {
+      const timedOut = signal.aborted || (error instanceof Error && error.name === 'TimeoutError');
+      const failure = timedOut ? 'timeout' : response ? 'invalid_response' : 'transport';
+      return { ok: false, ...(response ? { status: response.status } : {}), failure };
     }
+  };
+  const endpoint = async (route: '/healthz' | '/readyz') => {
+    const started = performance.now();
+    const first = await probe(route, 15_000);
+    // Only retry a lost connection or timeout. Explicit HTTP errors and invalid replies stay visible.
+    const retry =
+      first.failure === 'transport' || (first.failure === 'timeout' && (!first.status || first.status === 200));
+    const result = retry ? await probe(route, 5_000) : first;
+    return {
+      ...result,
+      attempts: retry ? 2 : 1,
+      ...(retry ? { firstFailure: first.failure } : {}),
+      elapsedMs: Math.round(performance.now() - started),
+    };
   };
   const [inspection, local, health, readiness] = await Promise.allSettled([
     run([
@@ -226,6 +224,7 @@ export async function monitorOperations(options: MonitorOptions, dependencies: M
       String(minFreeGiB),
       '--max-queue-seconds',
       String(maxQueueSeconds),
+      ...(options.ownedWorkersOnly ? ['--owned-workers-only'] : []),
     ]),
     endpoint('/healthz'),
     endpoint('/readyz'),
@@ -256,6 +255,14 @@ export async function monitorOperations(options: MonitorOptions, dependencies: M
   }
   if (operations) {
     const warnings = inspectSignals(operations, { minFreeGiB, maxQueueSeconds, now });
+    const proof = operations.queues.research;
+    if (
+      options.maxProofIdleSeconds &&
+      proof.running &&
+      proof.oldestActivityAt &&
+      now - Date.parse(proof.oldestActivityAt) > options.maxProofIdleSeconds * 1000
+    )
+      incidents.push('proof_activity_stale');
     incidents.push(...warnings.filter(warning => !expectedBackupPause || warning !== 'service_not_ready'));
     if (!expectedBackupPause && localResult!.exitCode !== 0 && !warnings.length)
       incidents.push('container_monitor_failed');
@@ -266,21 +273,24 @@ export async function monitorOperations(options: MonitorOptions, dependencies: M
     if (!publicHealth.ok) incidents.push('public_health_failed');
     if (!publicReadiness.ok) incidents.push('public_not_ready');
   }
-  let backupDisk: Disk | undefined;
-  try {
-    backupDisk = (
-      dependencies.disk ??
-      (directory => {
-        const stats = fs.statfsSync(directory);
-        return { availableBytes: stats.bavail * stats.bsize, totalBytes: stats.blocks * stats.bsize };
-      })
-    )(options.backupRoot);
-    if (!count(backupDisk.availableBytes) || !count(backupDisk.totalBytes)) throw new Error('invalid_disk_stats');
-    if (backupDisk.availableBytes < minFreeGiB * GiB) incidents.push('backup_disk_space_low');
-  } catch {
-    backupDisk = undefined;
-    incidents.push('backup_disk_unavailable');
-  }
+  const readDisk =
+    dependencies.disk ??
+    ((directory: string) => {
+      const stats = fs.statfsSync(directory);
+      return { availableBytes: stats.bavail * stats.bsize, totalBytes: stats.blocks * stats.bsize };
+    });
+  const checkDisk = (name: 'root' | 'backup', directory: string, minimumGiB: number) => {
+    try {
+      const disk = readDisk(directory);
+      if (!count(disk.availableBytes) || !count(disk.totalBytes)) throw new Error('invalid_disk_stats');
+      if (disk.availableBytes < minimumGiB * GiB) incidents.push(name + '_disk_space_low');
+      return disk;
+    } catch {
+      incidents.push(name + '_disk_unavailable');
+    }
+  };
+  const backupDisk = checkDisk('backup', options.backupRoot, minFreeGiB);
+  const rootDisk = options.minRootFreeGiB && checkDisk('root', '/', options.minRootFreeGiB);
   let backup: ReturnType<typeof latestVerifiedBackup>;
   try {
     backup = latestVerifiedBackup(options.backupRoot, now);
@@ -289,6 +299,21 @@ export async function monitorOperations(options: MonitorOptions, dependencies: M
   } catch {
     incidents.push('backup_directory_unavailable');
   }
+  const allowRecovery =
+    options.recoverTunnel === true &&
+    incidents.length === 0 &&
+    !lease &&
+    inspected?.running === true &&
+    !inspected.paused &&
+    operations?.ready === true &&
+    !operations.maintenance &&
+    publicHealth.ok &&
+    publicReadiness.ok &&
+    !('maintenance' in publicReadiness && publicReadiness.maintenance);
+  const pair = options.tunnelPrefix
+    ? await inspectTunnels(options.tunnelPrefix, options.stateRoot, now, allowRecovery, dependencies.tunnelHost)
+    : undefined;
+  if (pair) incidents.push(...pair.incidents);
   const report = {
     schema: 'theorem-os.operations-monitor.v1',
     checkedAt: new Date(now).toISOString(),
@@ -303,7 +328,9 @@ export async function monitorOperations(options: MonitorOptions, dependencies: M
     ...(operations ? { operations } : {}),
     publicHealth,
     publicReadiness,
+    ...(pair ? { tunnels: pair.tunnels } : {}),
     ...(backupDisk ? { backupDisk } : {}),
+    ...(rootDisk ? { rootDisk } : {}),
     ...(backup ? { backup } : {}),
   };
   saveReport(options.stateRoot, report);
@@ -320,13 +347,18 @@ export async function main(argv: string[], dependencies: MonitorDependencies = {
       'state-root': { type: 'string' },
       'backup-root': { type: 'string' },
       'min-free-gib': { type: 'string' },
+      'min-root-free-gib': { type: 'string' },
+      'max-proof-idle-seconds': { type: 'string' },
+      'owned-workers-only': { type: 'boolean' },
       'max-queue-seconds': { type: 'string' },
       'max-backup-hours': { type: 'string' },
+      'tunnel-prefix': { type: 'string' },
+      'recover-tunnel': { type: 'boolean' },
     },
   });
   if (values.help) {
     console.log(
-      'Usage: bun scripts/web-operations-monitor.ts --container NAME --base-url PUBLIC_ORIGIN --state-root DIR --backup-root DIR [--min-free-gib 30 --max-queue-seconds 1800 --max-backup-hours 26]',
+      'Usage: bun scripts/web-operations-monitor.ts --container NAME --base-url PUBLIC_ORIGIN --state-root DIR --backup-root DIR [--min-free-gib 30 --min-root-free-gib 60 --max-queue-seconds 1800 --max-backup-hours 26 --max-proof-idle-seconds 7200 --owned-workers-only] [--tunnel-prefix theoremos [--recover-tunnel]]',
     );
     return;
   }
@@ -342,6 +374,13 @@ export async function main(argv: string[], dependencies: MonitorDependencies = {
       stateRoot: required('state-root'),
       backupRoot: required('backup-root'),
       ...(values['min-free-gib'] !== undefined ? { minFreeGiB: Number(values['min-free-gib']) } : {}),
+      ...(values['min-root-free-gib'] !== undefined ? { minRootFreeGiB: Number(values['min-root-free-gib']) } : {}),
+      ...(values['max-proof-idle-seconds'] !== undefined
+        ? { maxProofIdleSeconds: Number(values['max-proof-idle-seconds']) }
+        : {}),
+      ownedWorkersOnly: values['owned-workers-only'],
+      tunnelPrefix: values['tunnel-prefix'],
+      recoverTunnel: values['recover-tunnel'],
       ...(values['max-queue-seconds'] !== undefined ? { maxQueueSeconds: Number(values['max-queue-seconds']) } : {}),
       ...(values['max-backup-hours'] !== undefined ? { maxBackupHours: Number(values['max-backup-hours']) } : {}),
     },
