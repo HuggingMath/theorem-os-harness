@@ -363,6 +363,8 @@ export const errors: Record<string, string> = {
   '运行尚未结束，且结果尚未生成。': 'The run has not finished and has no result yet.',
   '知识查询或分页参数无效。': 'Invalid knowledge query or paging parameters.',
   '服务暂时不可用。': 'The service is temporarily unavailable.',
+  '服务已中断，已保留最后观测与已有证据。':
+    'The service was interrupted. The last observation and existing evidence were saved.',
   '服务已重启；保留最后观测与已有证据。本次运行未恢复执行。':
     'The service restarted; the last observation and existing evidence were kept. This run did not resume.',
   '服务正在停止，请稍后重试。': 'The service is stopping; try again shortly.',

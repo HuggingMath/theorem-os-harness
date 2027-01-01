@@ -616,7 +616,7 @@ export function usageEstimate(runs: readonly WebRun[], model: string, maxTurns: 
 export function queueDescription(run: WebRun): string {
   const queue = run.queue;
   if (!queue) return t('等待可用的运行环境。');
-  if (!queue.slots) return t('排队第 {0} 位。资源紧张，暂缓启动新任务，资源恢复后自动继续。', queue.position);
+  if (!queue.slots) return t('排队第 {0} 位。资源暂时不足，恢复后将自动启动新任务。', queue.position);
   if (queue.waitingForOwner) return t('正在等待此账号的其他任务释放运行位，轮到后自动开始。');
   if (queue.waitMinutes) {
     const { low, high } = queue.waitMinutes;

@@ -427,7 +427,9 @@ export class WebJobs {
     run.status = 'error';
     run.phase = 'interrupted';
     run.finishedAt = new Date().toISOString();
-    run.error ??= '服务已中断，已保留最后观测与已有证据。';
+    run.error ??= this.closing
+      ? '服务已中断，已保留最后观测与已有证据。'
+      : '服务已重启；保留最后观测与已有证据。本次运行未恢复执行。';
     run.failure ??= { kind: 'interrupted' };
     if (!interruptedProof(run) || !matchingRecovery(run)) delete run.recoveryPoint;
     delete run.queue;

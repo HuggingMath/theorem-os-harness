@@ -881,6 +881,7 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
       expect(restarted.get('owner', run.id)).toMatchObject({
         status: 'error',
         phase: 'interrupted',
+        error: expect.stringContaining(mode === 'crash' ? '服务已重启' : '服务已中断'),
         recoveryPoint: point,
       });
       expect(JSON.stringify(jobs.storage.loadRuns())).not.toContain('one-use-key');
