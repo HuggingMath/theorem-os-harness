@@ -12,6 +12,7 @@ import type { WebResearchAssets } from './researchAssets';
 import type { WebResearchProjects } from './researchProjects';
 import type { WebJobs } from './jobs';
 import type { WebRunner } from './runner';
+import { WorkerCapacityBusy } from './workerCapacity';
 import type { WebRun } from './shared';
 import type { WebInspectedTask, WebTaskSource } from './collaboration';
 import type { ResearchAssetRelease, ResearchConfigurationSelection, ResearchLibraryPack } from './researchAssetTypes';
@@ -71,7 +72,7 @@ type Dependencies = {
   projects: WebResearchProjects;
   assets: WebResearchAssets;
   jobs: WebJobs;
-  runner: WebRunner;
+  runner: Pick<WebRunner, 'check'>;
 };
 type Stored = {
   intent: string;
@@ -919,7 +920,8 @@ export class WebResearchLibraryTrials {
         },
         this.controller.signal,
       );
-    } catch {
+    } catch (error) {
+      if (error instanceof WorkerCapacityBusy) throw error;
       return fail(503, '独立检查未完成，候选已保留；可以重新确认后重试。');
     }
     // Revocation and changing task contracts take effect even while the isolated compiler is running.

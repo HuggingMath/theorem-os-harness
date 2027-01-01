@@ -73,7 +73,7 @@ import {
 } from './huggingMathProblem';
 import { WebSessionAdmission, WebAdmissionError } from './admission';
 import { WebOperations } from './operations';
-import { WorkerCapacity } from './workerCapacity';
+import { WorkerCapacity, WorkerCapacityBusy } from './workerCapacity';
 import { checkWebProvider, WebProviderCheckError } from './providerCheck';
 import { shareSnapshot, webShareToken, type WebShareLink } from './share';
 import { productStatus, readProductBuild } from './productStatus';
@@ -738,7 +738,7 @@ export function createWebService(
     }
   });
   const prechecker = runner.check
-    ? new WebPrechecker(runner.check.bind(runner), {
+    ? new WebPrechecker((input, signal) => runner.check!(input, signal), {
         capacity,
         concurrency: config.precheckConcurrency ?? 2,
         fairQueue: config.fairQueue,
@@ -773,7 +773,13 @@ export function createWebService(
     onPlanWaiting: (owner, run) => mailOwner(owner, run, 'plan approval', planApprovalMail),
   });
   const trajectories = new WebTrajectories(storage);
-  const research = new WebResearchApi(storage, jobs, knowledge, runner);
+  const research = new WebResearchApi(
+    storage,
+    jobs,
+    knowledge,
+    { check: prechecker?.verify },
+    { check: prechecker?.verifyQueued },
+  );
   const startFormalizedProof = (
     owner: string,
     formalization: WebFormalization,
@@ -862,7 +868,9 @@ export function createWebService(
         jobs.reviewFormalization(owner, id, digest, confirmation, approved),
     },
   );
-  const community = new WebCommunity(storage, runner.check?.bind(runner));
+  // Community construction can immediately resume a saved submission. Sample before it can start Lean.
+  capacity.start();
+  const community = new WebCommunity(storage, prechecker?.verify, { checkSubmission: prechecker?.verifyQueued });
   const communityActor = (session?: Session): CommunityActor | undefined => {
     const owner = session && ownerOf(session);
     return owner
@@ -998,6 +1006,7 @@ export function createWebService(
     try {
       prune();
       if (!operations.maintenance) {
+        runner.pruneChecks?.();
         jobs.checkWorkload();
         void jobs.reviewStalled().catch(() => console.error('[web_statement_review_failed]'));
       }
@@ -1919,10 +1928,7 @@ export function createWebService(
           checkWork(session);
         };
         const checkCapacity = () => {
-          if (capacity.paused) {
-            response.setHeader('Retry-After', '15');
-            throw new HttpError(503, '当前计算资源繁忙，请稍后重试。', 'worker_capacity_busy');
-          }
+          if (capacity.paused) throw new WorkerCapacityBusy();
         };
         const admitWork = () => {
           checkRequest();
@@ -3168,6 +3174,11 @@ export function createWebService(
       const missing = serveStatic(request, response, relative);
       if (missing) throw new HttpError(404, missing);
     } catch (error) {
+      if (error instanceof WorkerCapacityBusy && !response.headersSent) {
+        response.setHeader('Retry-After', '15');
+        json(response, 503, { error: '当前计算资源繁忙，请稍后重试。', code: 'worker_capacity_busy' });
+        return;
+      }
       const invalidKnowledgeInput =
         error instanceof Error &&
         /^math_knowledge_(?:invalid_query|invalid_dependency_options|(?:source|metadata|consumers|finding)_(?:options_invalid|position_invalid|budget_too_small))$/u.test(
@@ -3218,7 +3229,6 @@ export function createWebService(
     await runner.drainChecks?.();
     for (const result of closed) if (result.status === 'rejected') throw result.reason;
   };
-  capacity.start();
   return {
     server,
     jobs,

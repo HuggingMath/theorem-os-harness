@@ -32,7 +32,7 @@ export function researchMathExampleSource(material: ResolvedResearchMathematics,
     throw new WebStorageError(400, '调用示例的证明体需要使用所选声明的完整 Lean 名称。');
   return { source, name };
 }
-export function researchMathExampleValidator(storage: WebStorage, runner: WebRunner) {
+export function researchMathExampleValidator(storage: WebStorage, runner: Pick<WebRunner, 'check'>) {
   return async (
     material: ResolvedResearchMathematics,
     example: ResearchMathExample,

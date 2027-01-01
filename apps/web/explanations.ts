@@ -1,4 +1,4 @@
-import { workerLimit, type WorkerCapacity } from './workerCapacity';
+import { workerLimit, type GenerationBurst, type WorkerCapacity } from './workerCapacity';
 import { queueCounts } from './queueCounts';
 import { OwnerSlots } from './ownerSlots';
 import crypto from 'node:crypto';
@@ -52,6 +52,7 @@ export class WebExplanations {
   private jobs = new Map<string, Job>();
   private running = 0;
   private readonly slots: OwnerSlots;
+  private readonly burst?: GenerationBurst;
   private closing = false;
 
   constructor(
@@ -72,6 +73,12 @@ export class WebExplanations {
       limits.unlimitedJobSlots ? undefined : limits.capacity?.owners,
       () => this.pump(),
     );
+    if (limits.fairQueue && !limits.unlimitedJobSlots)
+      this.burst = limits.capacity?.shareGenerationSlots(
+        limits.concurrency,
+        () => this.running,
+        () => this.pump(),
+      );
     limits.capacity?.onChange(() => this.pump());
     const runs = this.storage.loadRuns().map(({ owner, run }) => ({ owner, id: run.id }));
     for (const { owner, id } of [...runs, ...this.storage.proofReadingOwners()])
@@ -366,7 +373,7 @@ export class WebExplanations {
     return queued;
   }
   private pump() {
-    while (!this.closing && this.running < workerLimit(this.limits)) {
+    while (!this.closing && this.running < (this.burst?.limit() ?? workerLimit(this.limits))) {
       const jobs = [...this.jobs.values()];
       const job = this.slots.next(
         this.waitingExplanations(),
@@ -385,6 +392,7 @@ export class WebExplanations {
       void this.execute(job).finally(() => {
         this.slots.finish(job.owner);
         this.running--;
+        this.burst?.released();
         queueMicrotask(() => this.pump());
       });
     }

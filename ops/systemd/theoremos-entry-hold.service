@@ -1,0 +1,14 @@
+[Unit]
+Description=Drain TheoremOS HTTP requests for a single Web handover
+Requires=@ENTRY@.service
+After=@ENTRY@.service
+
+[Service]
+Type=notify
+UMask=0077
+NoNewPrivileges=yes
+ExecStart=/usr/bin/python3 -B @ROOT@/ops/haproxy/traffic.py hold %t/@ENTRY@.admin
+ExecStopPost=/usr/bin/python3 -B @ROOT@/ops/haproxy/traffic.py release %t/@ENTRY@.admin
+TimeoutStartSec=5s
+RuntimeMaxSec=30s
+TimeoutStopSec=6s

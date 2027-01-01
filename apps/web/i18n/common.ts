@@ -237,6 +237,14 @@ export const common: Record<string, string> = {
     'Turns remain, but every planned research route has stalled or run out. Checked results are saved in the report. Add ideas to the task description, or run again with another model.',
   提高轮次上限: 'Raise turn limit',
   '等待可用的运行环境。': 'Waiting for a free run environment.',
+  '排队第 {0} 位。资源紧张，暂缓启动新任务，资源恢复后自动继续。':
+    'Position {0} in line. New runs will resume automatically when resources are available.',
+  '正在等待此账号的其他任务释放运行位，轮到后自动开始。':
+    'Waiting for another task on your account to free a slot. This run will start automatically.',
+  '预计约 {0} 分钟后开始。': 'Estimated wait of about {0} minutes.',
+  '预计还需等待 {0}–{1} 分钟。': 'Estimated wait of {0}–{1} minutes.',
+  '排队第 {0} 位。{1}轮到后自动开始，可以关闭页面。':
+    'Position {0} in line. {1} Your run starts automatically. You can close this page.',
   '{0}/{1} 个运行位正在使用': '{0}/{1} run slots in use',
   '前面还有 {0} 个任务，{1}。轮到后自动开始，可以关闭页面。':
     '{0} tasks ahead, {1}. It starts automatically when its turn comes; you can close this page.',

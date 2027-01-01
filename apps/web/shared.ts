@@ -111,7 +111,14 @@ export function parseWebFailure(value: unknown): WebFailure | undefined {
   if (reason !== undefined && (typeof reason !== 'string' || !webFailureReason.test(reason))) return;
   return { kind: kind as WebFailureKind, ...(typeof reason === 'string' ? { reason } : {}) };
 }
-export type WebQueuePosition = { position: number; ahead: number; running: number; slots: number };
+export type WebQueuePosition = {
+  position: number;
+  ahead: number;
+  running: number;
+  slots: number;
+  waitingForOwner?: boolean;
+  waitMinutes?: { low: number; high: number };
+};
 export type WebFrozenModuleConfiguration = {
   registryVersion: 'theorem-os.web-module-registry.v1';
   id: string;

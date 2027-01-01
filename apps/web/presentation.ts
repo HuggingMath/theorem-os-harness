@@ -616,6 +616,13 @@ export function usageEstimate(runs: readonly WebRun[], model: string, maxTurns: 
 export function queueDescription(run: WebRun): string {
   const queue = run.queue;
   if (!queue) return t('等待可用的运行环境。');
+  if (!queue.slots) return t('排队第 {0} 位。资源紧张，暂缓启动新任务，资源恢复后自动继续。', queue.position);
+  if (queue.waitingForOwner) return t('正在等待此账号的其他任务释放运行位，轮到后自动开始。');
+  if (queue.waitMinutes) {
+    const { low, high } = queue.waitMinutes;
+    const estimate = low === high ? t('预计约 {0} 分钟后开始。', low) : t('预计还需等待 {0}–{1} 分钟。', low, high);
+    return t('排队第 {0} 位。{1}轮到后自动开始，可以关闭页面。', queue.position, estimate);
+  }
   const slots = t('{0}/{1} 个运行位正在使用', queue.running, queue.slots);
   return queue.ahead
     ? t('前面还有 {0} 个任务，{1}。轮到后自动开始，可以关闭页面。', queue.ahead, slots)

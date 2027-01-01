@@ -1,0 +1,9 @@
+[Unit]
+Description=Check TheoremOS local HTTP paths and recover idle outages
+
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+ExecStart=/usr/bin/python3 -B @ROOT@/ops/haproxy/watchdog.py --container @CONTAINER@ --port @PORT@ --entry %t/@ENTRY@ --rollout-lock @ROLLOUT_LOCK@ --state @STATE@
+TimeoutStartSec=60s

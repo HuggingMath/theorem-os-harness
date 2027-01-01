@@ -2738,10 +2738,10 @@ describe('community service', () => {
     const { runner } = fakeRunner();
     const service = new WebCommunity(
       storage,
-      async input => {
+      async (input, signal) => {
         if (input.source.includes('slow')) await gate;
         if (input.source.includes('timeout')) return { timedOut: true, output: '', exitCode: null };
-        return runner(input);
+        return runner(input, signal);
       },
       { now: () => now, concurrency: 2 },
     );
@@ -2977,7 +2977,8 @@ describe('community service', () => {
     const { runner } = fakeRunner();
     const service = new WebCommunity(
       new WebStorage(),
-      async input => (input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input)),
+      async (input, signal) =>
+        input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input, signal),
       { now: () => now },
     );
     const input = { revision: 0, date: '2026-12-20', target: 1800, daily: 3 };
@@ -3048,7 +3049,8 @@ describe('community service', () => {
     const { runner } = fakeRunner();
     const service = new WebCommunity(
       new WebStorage(),
-      async input => (input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input)),
+      async (input, signal) =>
+        input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input, signal),
       { now: () => now },
     );
     const insights = () => service.practice(alice).insights!;
@@ -3207,8 +3209,8 @@ describe('community service', () => {
 
   it('keeps interrupted checks, reference proofs, author tests and withdrawn goals out of review', async () => {
     const { runner } = fakeRunner();
-    const service = new WebCommunity(new WebStorage(), async input =>
-      input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input),
+    const service = new WebCommunity(new WebStorage(), async (input, signal) =>
+      input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input, signal),
     );
     service.setProfile(alice, { handle: 'alice' });
     const problem = await contribute(service);
@@ -3252,7 +3254,8 @@ describe('community service', () => {
     const { runner } = fakeRunner();
     const service = new WebCommunity(
       new WebStorage(),
-      async input => (input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input)),
+      async (input, signal) =>
+        input.source.includes('timeout') ? { timedOut: true, output: '', exitCode: 1 } : runner(input, signal),
       { now: () => now },
     );
     const catalog = new Map(service.practice().problems.map(problem => [problem.id, problem]));
@@ -4688,7 +4691,7 @@ class CheckingRunner implements WebRunner {
     return { ready: true, message: 'Test worker ready' };
   }
   async run(_value: WorkerInput, send: (message: WorkerMessage) => void) {
-    send({ type: 'result', result: { status: 'evaluated_failed', report: {} } });
+    send({ type: 'result', result: { status: 'evaluated_failed', proof: '', report: {} } });
   }
   check: WebPrecheckRunner = (input, signal) => this.fake.runner(input, signal);
 }

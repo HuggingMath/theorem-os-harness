@@ -1,4 +1,4 @@
-import { workerLimit, type WorkerCapacity } from './workerCapacity';
+import { WorkerCapacityBusy, workerLimit, type WorkerCapacity } from './workerCapacity';
 import { queueCounts } from './queueCounts';
 import { OwnerSlots } from './ownerSlots';
 import { sanityProbes, statementRisks, statementPosition, type SanityProbe } from './statementSanity';
@@ -317,6 +317,8 @@ function inspectProject(project: WebLeanProject, source: string): WebPrecheckDia
 
 type PrecheckReader = { resolve(value: WebPrecheck): void; reject(reason: unknown): void };
 
+type CheckTurn = { owner: string; saved: boolean; start(): void; busy(): void; createdAt: string };
+
 type PendingCheck = {
   targets: number;
   controller: AbortController;
@@ -332,11 +334,12 @@ export class WebPrechecker {
   private readonly inflight = new Map<string, AbortController>();
   private readonly compiling = new Map<string, PendingCheck>();
   private readonly recent = new Map<string, number[]>();
-  private readonly waiting: Array<{ owner: string; start(): void; busy(): void; createdAt: string }> = [];
+  private readonly stopped = new AbortController();
+  private readonly waiting: CheckTurn[] = [];
   private readonly slots: OwnerSlots;
   private readonly limits: {
     concurrency: number;
-    queue: number;
+    queue?: number;
     perMinute: number;
     cache: number;
     capacity?: WorkerCapacity;
@@ -347,7 +350,7 @@ export class WebPrechecker {
     private readonly runner: WebPrecheckRunner,
     limits: Partial<WebPrechecker['limits']> & { fairQueue?: boolean } = {},
   ) {
-    this.limits = { concurrency: 2, queue: 6, perMinute: 20, cache: 200, ...limits };
+    this.limits = { concurrency: 2, perMinute: 20, cache: 200, ...limits };
     this.fairQueue = limits.fairQueue === true;
     this.slots = new OwnerSlots(this.fairQueue ? 2 : undefined);
     limits.capacity?.onChange(() => this.pump());
@@ -357,7 +360,24 @@ export class WebPrechecker {
     return { running: this.running, waiting: this.waiting.map(item => item.createdAt) };
   }
   counts() {
-    return queueCounts(this.queueState(), true);
+    const counts = queueCounts(this.queueState(), true);
+    if (!this.fairQueue || this.limits.capacity?.precheckBurstLimit === undefined) return counts;
+    return { ...counts, slots: this.slotLimit() };
+  }
+
+  /** Leave all regular slots for interactive work. A warmup may only start on an idle compiler queue. */
+  get canWarmStatement() {
+    return (
+      !this.stopped.signal.aborted &&
+      this.running === 0 &&
+      !this.waiting.length &&
+      this.slotLimit() > this.limits.concurrency
+    );
+  }
+
+  private slotLimit() {
+    const burst = this.fairQueue ? this.limits.capacity?.precheckBurstLimit : undefined;
+    return Math.max(workerLimit(this.limits), burst ?? 0);
   }
   async check(
     owner: string,
@@ -371,6 +391,7 @@ export class WebPrechecker {
     },
     signal: AbortSignal,
   ): Promise<WebPrecheck> {
+    this.stopped.signal.throwIfAborted();
     signal.throwIfAborted();
     const scope = JSON.stringify([owner, input.checkScope ?? 'legacy']);
     const previous = this.inflight.get(scope);
@@ -421,8 +442,7 @@ export class WebPrechecker {
       sorries: 0,
       diagnostics: [],
     });
-    const limit = workerLimit(this.limits);
-    if (!existing && limit === 0) return busy();
+    if (!existing && this.slotLimit() === 0) return busy();
     const now = Date.now(),
       times = (this.recent.get(owner) ?? []).filter(time => now - time < 60_000);
     if (times.length >= this.limits.perMinute) {
@@ -435,11 +455,6 @@ export class WebPrechecker {
     this.recent.set(owner, times);
     // All subscribers to a cache key share one queue entry and one isolated Lean process.
     // Each request keeps its own cancellation and rate limit, including the first subscriber.
-    const delayed = this.running >= limit || !this.slots.available(owner);
-    if (!existing && delayed) {
-      if (this.waiting.length >= this.limits.queue) return busy();
-      if (this.fairQueue && this.waiting.filter(turn => turn.owner === owner).length >= 2) return busy();
-    }
     const pending: PendingCheck = existing ?? { targets, controller: new AbortController(), readers: new Set() };
     const subscriber = new AbortController();
     this.inflight.set(scope, subscriber);
@@ -472,7 +487,7 @@ export class WebPrechecker {
           pending.readers.forEach(deliver);
           pending.readers.clear();
         };
-        void this.compile(owner, input, targets, digest, key, delayed, pending.controller.signal, busy).then(
+        void this.compile('editor:' + owner, input, targets, digest, key, pending.controller.signal, busy).then(
           result => finish(item => item.resolve(structuredClone(result))),
           error => finish(item => item.reject(error)),
         );
@@ -483,44 +498,86 @@ export class WebPrechecker {
     }
   }
 
+  /** Independent receipts always require a fresh compile. Only the execution slots are shared with editors. */
+  readonly verify: WebPrecheckRunner = (input, signal) => this.runVerification(input, signal, false);
+
+  // The community and publication queues already bound the number of saved requests they submit here.
+  readonly verifyQueued: WebPrecheckRunner = (input, signal) => this.runVerification(input, signal, true);
+
+  private async runVerification(input: Parameters<WebPrecheckRunner>[0], caller: AbortSignal, saved: boolean) {
+    const signal = AbortSignal.any([caller, this.stopped.signal]);
+    signal.throwIfAborted();
+    // Treat independent work as one participant in the fair queue to bound its share.
+    const owner = 'verification';
+    const waiting = this.reserve(owner, signal, saved);
+    if (waiting && !(await waiting)) throw new WorkerCapacityBusy();
+    try {
+      signal.throwIfAborted();
+      const result = await this.runner(input, signal);
+      signal.throwIfAborted();
+      return result;
+    } finally {
+      this.release(owner);
+    }
+  }
+
+  /** Reserve synchronously when possible. A queued turn resolves only after admission or load shedding. */
+  private reserve(owner: string, signal: AbortSignal, saved: boolean) {
+    const limit = this.slotLimit();
+    if (this.running < limit && this.slots.available(owner)) {
+      this.slots.start(owner);
+      this.running++;
+      return;
+    }
+    if (!saved) {
+      // During a burst allow one waiting wave. An explicit queue cap always wins, including zero.
+      const backlog = this.limits.queue ?? (limit > this.limits.concurrency ? Math.max(6, limit) : 6);
+      const live = this.waiting.filter(turn => !turn.saved);
+      if (!limit || live.length >= backlog) return Promise.resolve(false);
+      if (this.fairQueue && live.filter(turn => turn.owner === owner).length >= 2) return Promise.resolve(false);
+    }
+    return new Promise<boolean>((resolve, reject) => {
+      const turn = {
+        owner,
+        saved,
+        start: () => {
+          this.slots.start(owner);
+          signal.removeEventListener('abort', leave);
+          resolve(true);
+        },
+        busy: () => {
+          signal.removeEventListener('abort', leave);
+          resolve(false);
+        },
+        createdAt: new Date().toISOString(),
+      };
+      const leave = () => {
+        this.waiting.splice(this.waiting.indexOf(turn), 1);
+        reject(signal.reason);
+      };
+      this.waiting.push(turn);
+      signal.addEventListener('abort', leave, { once: true });
+    });
+  }
+
+  private release(owner: string) {
+    this.slots.finish(owner);
+    this.running--;
+    this.pump();
+  }
+
   private async compile(
     owner: string,
     input: Parameters<WebPrechecker['check']>[1],
     targets: number,
     digest: string,
     key: string,
-    delayed: boolean,
     signal: AbortSignal,
     busy: () => WebPrecheck,
   ): Promise<WebPrecheck> {
     const { project, review: phase = 'initial' } = input;
-    if (delayed) {
-      const admitted = await new Promise<boolean>((resolve, reject) => {
-        const turn = {
-          owner,
-          start: () => {
-            this.slots.start(owner);
-            signal.removeEventListener('abort', leave);
-            resolve(true);
-          },
-          busy: () => {
-            signal.removeEventListener('abort', leave);
-            resolve(false);
-          },
-          createdAt: new Date().toISOString(),
-        };
-        const leave = () => {
-          this.waiting.splice(this.waiting.indexOf(turn), 1);
-          reject(signal.reason);
-        };
-        this.waiting.push(turn);
-        signal.addEventListener('abort', leave, { once: true });
-      });
-      if (!admitted) return busy();
-    } else {
-      this.slots.start(owner);
-      this.running++;
-    }
+    const waiting = this.reserve(owner, signal, false);
+    if (waiting && !(await waiting)) return busy();
     try {
       signal.throwIfAborted();
       let output: WebPrecheckOutput | undefined;
@@ -565,16 +622,21 @@ export class WebPrechecker {
       }
       return result;
     } finally {
-      this.slots.finish(owner);
-      this.running--;
-      this.pump();
+      this.release(owner);
     }
   }
 
   private pump() {
-    const limit = workerLimit(this.limits);
-    // Editor requests have a live reader. Return busy instead of holding HTTP connections through overload.
-    if (!limit) for (const turn of this.waiting.splice(0)) turn.busy();
+    if (this.stopped.signal.aborted) return;
+    const limit = this.slotLimit();
+    // Keep saved submissions queued for recovery. A busy response would be recorded as a failed check.
+    if (!limit) {
+      for (const turn of this.waiting.splice(0)) {
+        if (turn.saved) this.waiting.push(turn);
+        else turn.busy();
+      }
+      return;
+    }
     while (this.running < limit && this.waiting.length) {
       const next = this.slots.next(this.waiting, turn => turn.owner);
       if (!next) break;
@@ -590,6 +652,7 @@ export class WebPrechecker {
   }
 
   close() {
+    this.stopped.abort();
     for (const controller of this.inflight.values()) controller.abort(new PrecheckSuperseded());
   }
 }

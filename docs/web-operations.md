@@ -2,7 +2,9 @@
 
 本文适用于独立 Linux 宿主机上的 Compose 部署。执行前替换路径、域名、容器名和镜像标识。`scripts/web-operations.ts` 输出 JSON 摘要。容量演练使用本地测试数据。首次使用验收中的 `--allow-model` 会发起真实模型请求。
 
-长时间求证时，若 Docker 输出流断开，宿主会等待 worker 停止，再从磁盘读取最新候选和终验回执。
+长时间求证时，若 Docker 输出流断开，宿主会等待 worker 停止，再从磁盘读取最新候选和终验回执。 若 Docker 等待或复制日志时遇到临时故障，宿主会在各自的原超时内重试一次。每次复制使用独立临时目录。
+
+任务所有者请求续跑后，服务会保留恢复点，直到隔离环境创建完成、即将启动 worker。排队或准备期间服务重启、创建容器失败时，所有者可核对进度后再次请求续跑。正常关闭服务时，有匹配恢复点且尚未返回结果或错误的运行会标记为中断。已派发的恢复点只能使用一次，后续续跑需要新的已结算恢复点。模型请求执行或计费未确认时，须先核对服务商用量。服务重启后，续跑仍需所有者重新授权。
 
 直接调用 worker 镜像做离线实验时，将输入 JSON 的 `observationSourceRefs` 设为 `true`，由采集器按内容哈希复用重复的 Lean 源码。为每次运行使用独立的命名卷挂载到 `/var/theoremos-proof`，并设置 `THEOREMOS_WORKER_JOURNAL=/var/theoremos-proof`。如需保留求证检查点和工作树，再将另一个命名卷挂载到 `/work`，取代该路径的 tmpfs。保留容器直到读回日志卷中的 `terminal.json` 和 `artifact.json`，可对停止的容器使用 `docker cp`。结果以匹配运行 ID 的终验回执为准。
 
@@ -141,6 +143,8 @@ bun scripts/web-operations-monitor.ts --container theorem-os-web-1 \
 
 `backup-lease.json` 记录维护发起者和容器 ID。进程中断后，备份服务的 `ExecStopPost` 调用 `recover` 恢复原容器，并保留后来人工开启的维护状态。若容器已更换，先检查原容器和租约。`backup-work.json` 指向待清理的临时副本，下次备份或恢复时处理。
 
+定时备份和退出后的恢复命令共用同一把 `backup.lock`。手动发起备份时，主命令和 `ExecStopPost` 都要带上 `/usr/bin/flock -n -E 0 @STATE@/backup.lock` 前缀。锁已被占用时，两条命令都会跳过，正在使用的临时副本由持锁的任务清理。
+
 ### 安装用户定时器
 
 将 [systemd 模板](../ops/systemd)复制到 `~/.config/systemd/user/`。把 `@BUN@`、`@ROOT@` 换成 Bun 和 `OPS_RELEASE` 的绝对路径，`@CONTAINER@`、`@PUBLIC_URL@` 换成实际容器名和外部地址。为下列三个目录填写绝对路径，预先创建并设为 `0700`。
@@ -210,15 +214,37 @@ docker exec theorem-os-web-1 bun scripts/web-operations.ts monitor \
 
 同一编辑页重复提交相同输入时，新请求接管正在执行或排队的预检查。旧请求收到替代通知，最后一个读者离开时终止编译。重试仍计入账号限流。计算缓存键时按文件路径排列依赖，实际编译仍遵循 Lean 导入关系。只改变文件枚举顺序时可复用已有结果。目标文件、源码、依赖内容、环境、工具链或项目配置变化都会重新检查。初次检查和停滞复查分别记录，已核实的反例可跨阶段复用。
 
+社区提交、题目发布、研究候选、数学库发布和示例校验与编辑器共用 Lean 编译名额。独立校验每次都用原始依赖和目标重新编译。开启公平队列后，独立校验合计最多占用 2 个名额，交互请求最多再等 2 个。管理员在 `queues.precheck` 中可以看到共用的运行数和等待数。
+
+暂停派发时，已保存的社区提交和数学库发布继续等待，资源恢复后自动启动。交互式独立校验在排队已满或暂停时返回 HTTP 503 和 `Retry-After: 15`。重试研究候选时使用原来的请求标识。
+
 每次新编译使用独立的只读容器和临时文件系统。Web 服务在 Lean 成功退出后即可返回结果，同时后台删除容器。后台删除数量上限等于预检查并发配置。取消、超时、非零退出或清理已满时，同步等待删除。服务关闭时等待所有预检查及清理结束。
+
+Web 进程意外退出时，临时校验容器内的计时器在原校验时限外预留 15 秒，到时终止编译。服务每分钟检查一次同一数据目录标记下的临时校验容器，只回收创建超过 20 分钟且状态为 `created` 或 `exited` 的容器，每轮最多 32 个。回收使用完整容器 ID，运行中的容器由 Docker 保护。可按 `[web_check_cleanup_recovered]` 和 `[web_check_cleanup_failed]` 查看回收数量和失败记录。
 
 ### 多用户负载保护
 
-Linux 上可设置 `THEOREMOS_WEB_MIN_AVAILABLE_GIB=64` 和 `THEOREMOS_WEB_MAX_CPU_PRESSURE=80`。服务每 2 秒读取宿主机的 `MemAvailable` 和 `/proc/pressure/cpu` 中的 `some avg10`，后者表示最近 10 秒内有可运行任务等待 CPU 的时间比例。两项默认为 0，分别表示关闭对应检查。阈值按宿主机资源选择。
+Linux 上可设置 `THEOREMOS_WEB_MIN_AVAILABLE_GIB=64` 和 `THEOREMOS_WEB_MAX_CPU_PRESSURE=80`。服务每 2 秒读取宿主机的 `MemAvailable` 和 `/proc/pressure/cpu` 中的 `some avg10`，后者表示最近 10 秒内有可运行任务等待 CPU 的时间比例。各项阈值默认为 0，分别表示关闭对应检查。
 
-以上述配置为例，可用内存低于 96 GiB 或 CPU 等待比例达到 60% 时，证明、形式化、后台审核、讲解和 Lean 预检查的并发上限减半，向上取整。可用内存低于 64 GiB 或 CPU 等待比例达到 80% 时，暂停从这些队列启动新工作。已运行的任务继续执行。等待中的编辑器检查返回 `busy`，仍可复用缓存和正在执行的相同检查。新计算请求收到 HTTP 503、`worker_capacity_busy` 和 `Retry-After: 15`，重试已创建的任务时沿用相同请求标识。历史、下载和取消入口保持可用。
+可再设置 `THEOREMOS_WEB_MAX_IO_PRESSURE=40` 和 `THEOREMOS_WEB_MAX_MEMORY_PRESSURE=20`。服务读取 `/proc/pressure/io` 和 `/proc/pressure/memory` 的 `full avg10`，表示最近 10 秒所有非空闲任务同时因 I/O 或内存回收而停顿的时间比例。按宿主机历史采样选择阈值。管理员可在 `capacity.ioPressure` 和 `capacity.memoryPressure` 查看采样值。
 
-压力下降后，每连续 3 次采样确认好转，恢复一级并唤醒队列。已启用的指标无法读取时，按减半上限调度。管理员可在 `/api/admin/operations` 的 `capacity` 字段查看当前模式与采样值，运行日志按 `[web_worker_capacity]` 查找模式变化。
+Compose 部署还可用 `THEOREMOS_WEB_CPU_SHARES=4096` 提高 Web 容器在 CPU 竞争时的调度权重。默认值 0 沿用 Docker 的设置。在 cgroup v2 主机上可读取容器内的 `/sys/fs/cgroup/cpu.weight` 核对实际权重。
+
+以上述配置为例，当可用内存低于 96 GiB、CPU 等待达到 60%、I/O 全局停顿达到 30% 或内存回收全局停顿达到 15% 时，证明、形式化、后台审核、讲解和 Lean 预检查的并发上限减半，向上取整。当可用内存低于 64 GiB、CPU 等待达到 80%、I/O 全局停顿达到 40% 或内存回收全局停顿达到 20% 时，暂停从这些队列启动新工作。已运行的任务继续执行。等待中的编辑器检查返回 `busy`，仍可复用缓存和正在执行的相同检查。新计算请求收到 HTTP 503、`worker_capacity_busy` 和 `Retry-After: 15`，重试已创建的任务时沿用相同请求标识。历史、下载和取消入口保持可用。
+
+压力下降后，每连续 3 次采样确认好转，恢复一级并唤醒队列。已启用的内存或压力指标无法读取时，按减半上限调度。管理员可在 `/api/admin/operations` 的 `capacity` 字段查看当前模式与采样值，运行日志按 `[web_worker_capacity]` 查找模式变化。
+
+设置 `THEOREMOS_WEB_MIN_ROOT_FREE_GIB` 或 `THEOREMOS_WEB_MIN_SCRATCH_FREE_GIB` 为正数后，队列每 2 秒检查一次磁盘空间。根分区、临时目录和恢复目录采用各自的配置门槛，数据目录沿用 1 GiB 门槛。管理员可在 `capacity.disk` 查看可用空间与门槛比值最低的卷（`volume`）、可用 GiB（`availableGiB`）、门槛（`minimumGiB`）和比值（`ratio`）。目录不可写或空间检查失败时，`availableGiB` 为 `null`，队列暂停派发。
+
+例如，根分区门槛为 40 GiB，临时目录和恢复目录门槛为 200 GiB。根分区低于 80 GiB 或任一工作目录所在分区低于 400 GiB 时，停止补充临时名额。低于 60 GiB 或 300 GiB 时，常规并发减半。低于 40 GiB 或 200 GiB 时，接单和就绪检查返回 HTTP 503，队列在下次采样时暂停派发。数据目录同样按门槛的 2 倍、1.5 倍和 1 倍执行。空间恢复后，常规并发按上述采样规则逐级恢复，临时名额要求所有资源连续充足一分钟。
+
+在开启公平队列、可用内存和 CPU 采样后，可设置 `THEOREMOS_WEB_PRECHECK_BURST_CONCURRENCY=8`。以常规并发 4 和上述阈值为例，连续一分钟内每次采样都要满足可用内存至少 128 GiB、CPU 等待低于 40%，以及已启用的 I/O 和内存回收停顿分别低于 20% 和 10%。此时可同时运行 8 个不同的 Lean 预检查，默认等待上限从 6 增至 8。每个账号最多同时运行 2 个、等待 2 个。已提交的相同检查共享编译进程。
+
+任一条件失效或采样中断 5 秒后，停止补充临时名额，在跑检查继续执行。压力进一步上升时仍按常规并发减半或暂停。管理员可在 `/api/admin/operations` 的 `queues.precheck.slots` 查看当前上限。按峰值做容量估算时，把 `--precheck-concurrency` 设为 8，额外 4 个 Mathlib 检查的容器上限合计为 8 核 CPU 和 24 GiB 内存。
+
+开启公平队列后，可设置 `THEOREMOS_WEB_GENERATION_BURST_SLOTS=2`，让形式化生成和证明讲解共享两个临时名额。默认值为 `0`，可设为 `1` 或 `2`。启用条件与 Lean 预检的资源采样要求相同。无限并发模式下关闭。后台审核有独立名额。
+
+两个队列常规并发各为 2 时，资源连续充足一分钟后，单个队列最多可运行 4 项，合计最多 6 项。临时名额在 Worker 退出时释放，另一队列优先尝试补位。压力上升后，已启动的任务继续执行。管理员可在 `/api/admin/operations` 的 `capacity.generationBurst` 查看当前临时上限 `slots` 和实际占用 `inUse`。估算总容量时，将共享名额加到 `--explanation-concurrency` 一次。例如常规讲解并发为 2、共享名额为 2 时，按 4 估算，两个临时 Worker 的容器上限合计 4 核 CPU 和 24 GiB 内存。
 
 ### 单机慢任务与账号隔离
 
@@ -226,7 +252,17 @@ Linux 上可设置 `THEOREMOS_WEB_MIN_AVAILABLE_GIB=64` 和 `THEOREMOS_WEB_MAX_C
 
 管理员可在 `/api/admin/operations` 的 `proofWorkload` 查看无消息、慢任务和等待审批的数量。服务每分钟检查一次。连续 15 分钟没有收到 Worker 消息的证明计入 `silent`。仍在回报、耗时达到慢任务阈值的证明计入 `slow`。等待用户审批的证明单独计数。阈值取最近 64 条计时完整的已完成证明从准备到结束耗时的第 90 百分位，排除续跑和启用审批的记录，范围为 15 至 60 分钟。有效样本少于 10 条时取 30 分钟。
 
-开启公平队列、两种压力采样和 `THEOREMOS_WEB_PROOF_SPARE_SLOT=1` 后，证明名额已满且存在上述任一情况时，可为另一名已等待至少 60 秒的用户临时增加一个名额，证明总并发最多为 8。以 64 GiB 与 80% 的压力阈值为例，过去一分钟内每次采样的可用内存都要达到 128 GiB，CPU 等待比例都要低于 40%。压力升高后，已启动的任务继续执行，后续派发遵循新的限额。两个新增选项默认为 0，无限并发模式下关闭。
+开启公平队列、可用内存与 CPU 采样后，`THEOREMOS_WEB_PROOF_SPARE_SLOT` 控制临时证明名额。默认值为 `0`。设为 `1` 时，常规名额已满且存在上述任一情况，可为另一名已等待至少 60 秒的用户增加一个名额。设为 `2` 时，至少两个不同账号的 Worker 明确报告暂停等待审批，才可再增加一个名额。管理员可查看 `proofWorkload.pausedForApproval` 和 `spareSlotsInUse`。审批等待结束后，旧的待审批快照不再计入。每个临时名额都检查排队时间和账号配额，证明总并发最多为 8。无限并发模式下关闭此机制。
+
+设置 `THEOREMOS_WEB_PROOF_QUEUE_SPARE_MINUTES=5` 后，常规名额已满时，另一个账号排队满 5 分钟即可申请第一个临时名额。每项任务单独计时，续跑按本次请求重新排队。该设置依赖公平队列和临时证明名额，默认 `0` 关闭，可设置为 1 至 60 分钟。已有慢任务、无消息或等待审批的情形仍按 60 秒判断。两种条件共用第一个临时名额，第二个名额仍要求两项明确的审批暂停。
+
+持续高峰时，至少与常规并发数相同且不少于两个不同账号，各有一项已排队满 60 秒、账号仍有可用名额的证明，服务会检查这些证明对应环境的历史耗时。如果这些账号的任务所属环境各有至少 10 个样本，且耗时中位数达到配置的等待阈值，就可提前申请第一个临时名额。仍需满足完整的资源检查。第二个临时名额仍由明确的审批暂停触发。
+
+排队提示根据当前可用名额、前方任务和已运行时间估计等待区间。最近 64 条完整记录按 Lean 环境分组，剔除审批、续跑和无效耗时。正在执行的任务只参考比当前耗时更长的同类记录。服务用剩余耗时的下四分位数和上四分位数分别推算运行位释放时间，较早一端可计入当前资源条件允许的第一个临时名额。每分钟及队列变化时更新。样本不足 10 个、审批暂停、长时间无消息或账号名额占满时，页面显示位置或等待原因。
+
+开启公平队列、临时证明名额和预检突发并发后，常规证明名额满载时，服务会在排队期间提前检查 Mathlib 题面。只考虑队首一批任务，数量以常规证明并发为限。资源连续充足一分钟，且预检队列空闲并有额外名额时，每次只检查一项。排队期间每项最多提前检查一次，续跑跳过。轮到该任务时，服务会等待正在进行的同一次检查，或按题面、环境和依赖读取缓存。若提前检查失败或缓存已淘汰，派发时仍按常规流程检查。取消任务会撤销该任务的检查请求。
+
+资源连续充足一分钟后，服务每 2 秒采样时重新检查符合条件的排队证明。以 64 GiB 与 80% 的压力阈值为例，过去一分钟内每次采样的可用内存都要达到 128 GiB，CPU 等待比例都要低于 40%。若还启用了上述 I/O 与内存回收检查，每次采样的全局停顿比例也必须分别低于 20% 和 10%。压力升高或审批恢复后，已启动的任务继续执行，后续派发遵循新的限额。
 
 启用 `THEOREMOS_WEB_UNLIMITED_JOB_SLOTS=1` 后，证明研究和讲解不设固定名额。此时 `capacity` 只能估算给定并发的示例负载，不代表服务上限。每个同时执行的研究或讲解仍会启动独立 worker，实际容量取决于主机资源和模型网关。
 
@@ -282,6 +318,33 @@ bun scripts/smoke-web-first-use.ts --allow-model \
 可将 `--problem cantor` 换成 `--problem-file FILE --environment mathlib`。分别用 `--formalization-minutes`、`--formalization-tokens` 和 `--proof-minutes`、`--proof-tokens`、`--proof-turns` 设置预算。
 
 ## 切换版本与回滚
+
+Web 的 Docker 健康检查在启动阶段每秒请求一次 `/healthz`，首次成功后按 30 秒间隔运行。就绪判断仍以 `/readyz` 为准，维护期间会返回 503。
+
+### 单机隧道的短时排队
+
+通过 cloudflared 访问单个 Web 写入实例时，可以使用 [HAProxy 配置](../ops/haproxy/web.cfg) 和用户级 systemd 套接字暂存切换期间的新连接。需要 Docker Engine 25 及以上、Compose 2.20.2 及以上、HAProxy 2.8、Python 3 和 systemd 用户服务。主机应已启用用户服务常驻。
+
+1. 将配置中的 `@PORT@` 替换为回环地址上的 Web 端口，`@RUNTIME@` 替换为该用户的私有运行目录，`@ENTRY@` 替换为实例名。将配置及同目录的 [控制脚本](../ops/haproxy/traffic.py) 放在 `@ROOT@/ops/haproxy/`。渲染 [套接字](../ops/systemd/theoremos-entry.socket)、[转发服务](../ops/systemd/theoremos-entry.service) 和 [切换服务](../ops/systemd/theoremos-entry-hold.service)，替换根目录和 `@HAPROXY@` 可执行文件路径，文件名中的 `theoremos-entry` 也替换为实例名。
+2. 仅启用 `@ENTRY@.socket`。先用 `curl --unix-socket` 验证就绪状态、登录页和应用版本，再将隧道源站逐条切至 `unix:@RUNTIME@/@ENTRY@.sock`。每次切换后检查连接数和公网响应。保留直连源站用于发布验收和回退。
+3. 镜像预检、备份和清空队列均在排队前完成。在发布锁和备份锁内启动 `@ENTRY@-hold.service`，等待启动成功。现有连接超过 2 秒仍未结束时，本次切换自动放行并中止。再次核对空闲状态后开启维护，执行下文的 Compose 命令。将验收命令中的公网地址改为回环地址，并设置正确的 Host，直接验收，解除维护并确认直连就绪，再停止切换服务并复查公网。
+4. 失败时按原流程恢复上一版本，在退出处理里停止切换服务。切换服务最多保持 30 秒，到期由 systemd 执行放行。监听队列上限为 512，客户端可能提前超时。代理关闭自动重试，完整发送的请求可能在客户端断开后执行，重试提交时沿用原请求标识。
+
+隧道到入口的每条连接仍只处理一个请求。入口到本机 Web 的 HTTP 连接可供后续请求复用，空闲池最多保留 128 条连接，每秒清理富余连接。这样能减少 Docker 端口转发产生的 `TIME_WAIT`。`pool-max-conn` 只控制空闲池大小。发布时核对入口活动请求和后端活动请求均为零，再切换 Web。
+
+### 单机 Web 自动恢复
+
+仅在所有 Worker 都有数据目录归属标签、Web 独占固定回环端口且发布与备份共用上述锁的部署上启用。将[巡检脚本](../ops/haproxy/watchdog.py)与入口控制脚本放在同一目录。沿用入口实例名，渲染[服务](../ops/systemd/theoremos-entry-watchdog.service)和[定时器](../ops/systemd/theoremos-entry-watchdog.timer)。
+
+服务里的 `@ROLLOUT_LOCK@` 指向发布使用的锁文件，`@STATE@` 指向含有 `backup.lock` 的备份状态目录，`@CONTAINER@` 是 Web 容器名。两个锁文件都要已存在。执行 `systemctl --user daemon-reload`，再执行 `systemctl --user enable --now @ENTRY@-watchdog.timer`。每 45 秒检查回环端口和私有套接字的 `/healthz`，用 `journalctl --user -u @ENTRY@-watchdog.service` 查看结果。
+
+- 直连正常、入口持续暂停时，确认发布和备份锁空闲、没有备份租约或临时副本记录、切换服务已退出且直连就绪，才恢复接收连接。
+- 直连无响应且 Docker 最近三次存活检查全部失败时，核对容器身份、资源余量、维护状态、持久队列、临时目录和同属该数据目录的 Worker。入口空闲后暂停接收，再次核对。全部通过才按容器 ID 重启 Web，最多等待 8 秒正常退出，随后检查直连和入口就绪状态。
+- 重启尝试之间至少间隔 30 分钟。`busy`、`changed`、`unconfirmed` 或 `cooldown` 表示本轮跳过重启。公网异常和单独的就绪失败交给原巡检报告。
+
+维护时先执行 `systemctl --user disable --now @ENTRY@-watchdog.timer`，等待正在运行的巡检结束。
+
+### 切换 Web 镜像
 
 在原版本的干净检出目录中先[记录当前部署](#记录部署版本)。切换到新版本的检出目录，沿用相同的 Compose 项目名、数据卷和服务配置。完成[镜像预检](#发布镜像)、排空和隔离恢复验收后，再启动新版本。以下命令用于 GHCR 部署，`THEOREMOS_IMAGE_TAG` 指向新版本。
 

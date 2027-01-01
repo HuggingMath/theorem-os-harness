@@ -28,7 +28,7 @@ export function researchMathematics(
   storage: WebStorage,
   knowledge: WebKnowledgeService,
   jobs: WebJobs,
-  runner: WebRunner,
+  runner: Pick<WebRunner, 'check'>,
 ) {
   async function resolve(owner: string, reference: ResearchMathSource): Promise<ResolvedResearchMathematics> {
     const files: Record<string, string> = {},

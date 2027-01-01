@@ -72,8 +72,10 @@ export class OwnerBudget {
     this.slots = new OwnerSlots(limit);
   }
 
-  available(owner: string, retry: () => void) {
+  available(owner: string, retry?: () => void) {
     if (this.slots.available(owner)) return true;
+    // Forecasting and backlog checks must not register dispatch callbacks.
+    if (!retry) return false;
     const waiting = this.blocked.get(owner) ?? new Set<() => void>();
     waiting.add(retry);
     this.blocked.set(owner, waiting);

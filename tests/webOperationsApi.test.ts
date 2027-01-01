@@ -134,6 +134,112 @@ describe('administrator operations HTTP API', () => {
   const maintenance = (client: Client, enabled: boolean) =>
     request('/api/admin/maintenance', client, { enabled }, 'PUT');
 
+  it('shares spare slots across generation and explanation while reserving both base limits', async () => {
+    await service.close();
+    Object.assign(config, { fairQueue: true, generationBurstSlots: 2, minAvailableGiB: 64, maxCpuPressure: 80 });
+    let memory = 150;
+    const capacity = new WorkerCapacity(config, file =>
+      file === '/proc/meminfo' ? 'MemAvailable: ' + memory * 1024 ** 2 + ' kB' : 'some avg10=0.25 avg60=0.0',
+    );
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      await start(capacity);
+      const admin = await login('boss@example.org');
+      const provider = config.providers.find(item => item.id === 'openai')!;
+      const generations = Array.from({ length: 5 }, (_, index) =>
+        service.formalizations.create(
+          'formal-' + index,
+          { original: 'Prove True', apiKey: input().apiKey, environment: 'standard', effort: 'high' },
+          provider,
+          input().model,
+        ),
+      );
+      const cancel = (index: number) => service.formalizations.cancel('formal-' + index, generations[index].id);
+      const check = async (formal: number, explanation: number, slots: number, inUse: number) => {
+        expect(await status(admin)).toMatchObject({
+          capacity: { generationBurst: { slots, inUse } },
+          queues: { formalization: { running: formal }, explanation: { running: explanation } },
+        });
+      };
+      await check(1, 0, 0, 0);
+      vi.advanceTimersByTime(60_000);
+      await check(3, 0, 2, 2);
+      expect(service.formalizations.read('formal-4', generations[4].id).queue?.slots).toBe(3);
+      const run = {
+        ...service.jobs.create('proof', input(), provider),
+        status: 'completed' as const,
+        result: { status: 'evaluated_passed', proof: 'theorem example : True := by trivial', report: {} },
+      };
+      for (const owner of ['a', 'b', 'c']) {
+        service.explanations.create(owner, run, {
+          target: 'example',
+          language: 'en',
+          apiKey: input().apiKey,
+          provider,
+          model: input().model,
+          effort: 'high',
+        });
+      }
+      await check(3, 1, 2, 2);
+      cancel(0);
+      expect(service.formalizations.counts().running).toBe(3);
+      await check(2, 2, 2, 2);
+      service.explanations.cancel('a', run.id, 'example', 'en');
+      await check(3, 1, 2, 2);
+      memory = 110;
+      vi.advanceTimersByTime(2000);
+      await check(3, 1, 0, 2);
+      cancel(1);
+      cancel(2);
+      await check(1, 1, 0, 0);
+      memory = 150;
+      vi.advanceTimersByTime(60_000);
+      await check(1, 1, 0, 0);
+      vi.advanceTimersByTime(2000);
+      await check(2, 2, 2, 2);
+    } finally {
+      capacity.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('holds accepted proofs when the recovery volume disappears and wakes them after it returns', async () => {
+    await service.close();
+    config.minScratchFreeGiB = 1;
+    config.workerRecoveryRoot = root;
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await start();
+      const admin = await login('boss@example.org');
+      const user = await login('member@example.org');
+      const first = await request('/api/runs', user, { ...input(), requestId: 'running' });
+      expect(first.status).toBe(201);
+      const id = (await first.json()).run.id;
+      expect((await request('/api/runs', user, { ...input(), requestId: 'queued' })).status).toBe(201);
+      config.workerRecoveryRoot = path.join(root, 'unmounted');
+      vi.advanceTimersByTime(2000);
+      const state = await status(admin);
+      expect(state).toMatchObject({
+        ready: false,
+        capacity: { mode: 'paused', disk: { volume: 'recovery', availableGiB: null } },
+        queues: { research: { running: 1, queued: 1 } },
+      });
+      expect(JSON.stringify(state)).not.toContain(root);
+      expect((await request('/readyz')).status).toBe(503);
+      expect((await request('/api/runs', user, { ...input(), requestId: 'third' })).status).toBe(503);
+      expect((await request('/api/runs/' + id, user)).status).toBe(200);
+      expect((await request('/api/runs/' + id + '/cancel', user, {})).status).toBe(200);
+      config.workerRecoveryRoot = root;
+      vi.advanceTimersByTime(4000);
+      expect((await status(admin)).queues.research).toMatchObject({ running: 0, queued: 1 });
+      vi.advanceTimersByTime(2000);
+      expect((await status(admin)).queues.research).toMatchObject({ running: 1, queued: 0 });
+      expect((await request('/readyz')).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('holds queued proofs through pressure, preserves replay, read and cancel, then wakes idle slots', async () => {
     await service.close();
     let memory = 128;

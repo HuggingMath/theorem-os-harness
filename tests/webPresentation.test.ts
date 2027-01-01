@@ -10,6 +10,7 @@ import {
   isRejectedRun,
   isStatementReviewed,
   planGated,
+  queueDescription,
   readableDuration,
   readableMetric,
   resultDescription,
@@ -46,6 +47,18 @@ const run = (changes: Partial<WebRun> = {}): WebRun => ({
 });
 
 describe('workbench phase and elapsed-time presentation', () => {
+  it('shows a queue forecast only when work can start and the estimate is available', () => {
+    const queue = { position: 2, ahead: 1, running: 4, slots: 4, waitMinutes: { low: 3, high: 9 } };
+    const describeQueue = (patch: Partial<NonNullable<WebRun['queue']>> = {}) =>
+      queueDescription(run({ status: 'queued', queue: { ...queue, ...patch } }));
+    expect(describeQueue()).toContain('3–9 分钟');
+    expect(describeQueue({ waitMinutes: { low: 2, high: 2 } })).toContain('约 2 分钟');
+    expect(describeQueue({ waitingForOwner: true })).toContain('此账号');
+    expect(describeQueue({ slots: 0 })).toContain('资源');
+    expect(describeQueue({ slots: 0 })).not.toContain('分钟');
+    expect(describeQueue({ waitMinutes: undefined })).toContain('前面还有 1 个任务');
+  });
+
   it('requires a completed job before showing an accepted result', () => {
     const result = { status: 'evaluated_passed', proof: 'by trivial', report: {} };
     for (const status of ['queued', 'running', 'cancelled', 'error'] as const) {

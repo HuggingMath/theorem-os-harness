@@ -136,6 +136,85 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
     await Promise.all(queues.splice(0).map(jobs => jobs.close()));
   });
 
+  it.each([
+    { concurrency: 4, slots: 0, extra: 0 },
+    { concurrency: 4, slots: 1, extra: 1 },
+    { concurrency: 4, slots: 2, extra: 2 },
+    { concurrency: 7, slots: 2, extra: 1 },
+    { concurrency: 8, slots: 2, extra: 0 },
+  ])(
+    'rechecks waiting owners on fresh samples with $concurrency workers and $slots spares',
+    async ({ concurrency, slots, extra }) => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      let memory = 150;
+      const capacity = new WorkerCapacity(
+        { proofSpareSlot: slots > 0, proofApprovalSpare: slots === 2, minAvailableGiB: 64, maxCpuPressure: 80 },
+        file =>
+          file === '/proc/meminfo' ? 'MemAvailable: ' + memory * 1024 ** 2 + ' kB' : 'some avg10=0.25 avg60=0.0',
+      );
+      capacity.start();
+      try {
+        const runner = new ControlledRunner();
+        const jobs = new WebJobs(runner, { concurrency, queueLimit: 16, fairQueue: true }, { capacity });
+        queues.push(jobs);
+        const team = { ...input(), ...webAgentTeamPreset(3), planApproval: true };
+        const base = Array.from({ length: concurrency }, (_, i) => jobs.create('owner-' + i, team, provider));
+        await tick();
+        const approval = (i: number, event: string) =>
+          runner.calls[i].send({ type: 'progress', event, message: 'fixture' });
+        approval(0, 'plan_approval_wait_started');
+        const stale = observation(base[1].id, 'solver', 1);
+        stale.inspection.planApproval = { required: true, status: 'pending', rejections: [], leadRevising: false };
+        base[1].observation = stale;
+        const own = jobs.create('owner-0', input(), provider);
+        const first = jobs.create('alice', input(), provider);
+        await tick();
+        vi.advanceTimersByTime(2_000);
+        const second = jobs.create('bob', input(), provider);
+        const third = jobs.create('carol', input(), provider);
+        await tick();
+        vi.advanceTimersByTime(57_999);
+        expect(first.status).toBe('queued');
+        vi.advanceTimersByTime(1);
+        expect(first.status).toBe(extra ? 'running' : 'queued');
+        expect(second.status).toBe('queued');
+        vi.advanceTimersByTime(2_000);
+        expect(jobs.proofLoad()).toMatchObject({ awaitingApproval: 2, pausedForApproval: 1 });
+        expect(second.status).toBe('queued');
+        approval(1, 'plan_approval_wait_started');
+        vi.advanceTimersByTime(2_000);
+        await tick();
+        expect(second.status).toBe(extra === 2 ? 'running' : 'queued');
+        expect(own.status).toBe('queued');
+        expect(third.status).toBe('queued');
+        expect(runner.peak).toBe(concurrency + extra);
+        expect(jobs.proofLoad()).toMatchObject({ pausedForApproval: 2, spareSlotsInUse: extra, spareInUse: !!extra });
+        approval(1, 'plan_approval_wait_ended');
+        expect(jobs.proofLoad()).toMatchObject({ awaitingApproval: 1, pausedForApproval: 1 });
+        if (extra === 2) {
+          runner.calls[concurrency + 1].finish();
+          await tick();
+          expect(third.status).toBe('queued');
+          memory = 110;
+          vi.advanceTimersByTime(2_000);
+          approval(1, 'plan_approval_wait_started');
+          runner.calls[concurrency].finish();
+          await tick();
+          expect(third.status).toBe('queued');
+          memory = 150;
+          vi.advanceTimersByTime(60_000);
+          expect(third.status).toBe('queued');
+          vi.advanceTimersByTime(2_000);
+          expect(third.status).toBe('running');
+        }
+        expect(runner.calls.every(call => !call.signal.aborted)).toBe(true);
+      } finally {
+        capacity.close();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('lends only one spare proof slot to another owner and drains it under pressure', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     let memory = 150;
@@ -193,6 +272,186 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
     }
   });
 
+  it('advances one spare only for a full wave of eligible, sustained, long proof requests', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    let memory = 150;
+    const capacity = new WorkerCapacity(
+      { proofSpareSlot: true, proofApprovalSpare: true, minAvailableGiB: 64, maxCpuPressure: 80, ownerWorkerLimit: 2 },
+      file => (file === '/proc/meminfo' ? 'MemAvailable: ' + memory * 1024 ** 2 + ' kB' : 'some avg10=0.25 avg60=0.0'),
+    );
+    capacity.start();
+    try {
+      const runner = new ControlledRunner();
+      const jobs = new WebJobs(
+        runner,
+        { concurrency: 4, queueLimit: 20, fairQueue: true, proofQueueSpareMinutes: 5 },
+        { capacity },
+      );
+      queues.push(jobs);
+      const create = (owner: string) =>
+        jobs.create(owner, { ...input(), environment: 'mathlib', maxRunSeconds: 0 }, provider);
+      for (let i = 0; i < 10; i++) {
+        create('history');
+        await tick();
+        vi.advanceTimersByTime(10 * 60_000);
+        runner.calls.at(-1)!.finish();
+        await tick();
+      }
+      for (const owner of ['a', 'b', 'c', 'd']) create(owner);
+      await tick();
+      const own = create('a');
+      const first = create('next');
+      const duplicate = create('next');
+      const busy = create('busy');
+      capacity.owners!.start('busy');
+      capacity.owners!.start('busy');
+      create('second');
+      create('third');
+      await tick();
+      expect(first.queue?.waitMinutes).toEqual({ low: 5, high: 10 });
+      expect(own.queue?.waitingForOwner).toBe(true);
+      expect(busy.queue?.waitingForOwner).toBe(true);
+      expect(duplicate.queue?.waitMinutes).toBeUndefined();
+      vi.advanceTimersByTime(60_000);
+      jobs.checkWorkload();
+      expect(first.status).toBe('queued');
+      expect(first.queue?.waitMinutes).toEqual({ low: 4, high: 9 });
+      const fourth = create('fourth');
+      await tick();
+      expect(first.queue?.waitMinutes).toEqual({ low: 1, high: 9 });
+      vi.advanceTimersByTime(58_000);
+      expect(first.status).toBe('queued');
+      memory = 100;
+      vi.advanceTimersByTime(2000);
+      jobs.checkWorkload();
+      expect(first.status).toBe('queued');
+      expect(first.queue?.waitMinutes).toEqual({ low: 8, high: 8 });
+      memory = 150;
+      vi.advanceTimersByTime(60_000);
+      expect(first.status).toBe('queued');
+      vi.advanceTimersByTime(2_000);
+      await tick();
+      expect(first.status).toBe('running');
+      expect(first.queue).toBeUndefined();
+      expect(duplicate.status).toBe('queued');
+      expect(fourth.status).toBe('queued');
+      expect(jobs.proofLoad().spareSlotsInUse).toBe(1);
+      expect(runner.peak).toBe(5);
+      memory = 40;
+      vi.advanceTimersByTime(2000);
+      expect(fourth.queue?.slots).toBe(0);
+      expect(fourth.queue?.waitMinutes).toBeUndefined();
+      expect(runner.calls.every(call => !call.signal.aborted)).toBe(true);
+      capacity.owners!.finish('busy');
+      capacity.owners!.finish('busy');
+    } finally {
+      capacity.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('lends one proof slot after a sustained wait and keeps the age gate per owner', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    let memory = 150;
+    const capacity = new WorkerCapacity(
+      { proofSpareSlot: true, proofApprovalSpare: true, minAvailableGiB: 64, maxCpuPressure: 80, ownerWorkerLimit: 2 },
+      file => (file === '/proc/meminfo' ? 'MemAvailable: ' + memory * 1024 ** 2 + ' kB' : 'some avg10=0.25 avg60=0.0'),
+    );
+    capacity.start();
+    try {
+      const runner = new ControlledRunner();
+      const jobs = new WebJobs(
+        runner,
+        { concurrency: 4, queueLimit: 20, fairQueue: true, proofQueueSpareMinutes: 5 },
+        { capacity },
+      );
+      queues.push(jobs);
+      for (const owner of ['a', 'b', 'c', 'd']) jobs.create(owner, input(), provider);
+      await tick();
+      const own = jobs.create('a', input(), provider);
+      const blocked = jobs.create('busy', input(), provider);
+      capacity.owners!.start('busy');
+      capacity.owners!.start('busy');
+      vi.advanceTimersByTime(30_000);
+      const other = jobs.create('next', input(), provider);
+      await tick();
+      vi.advanceTimersByTime(270_000);
+      expect(other.status).toBe('queued');
+      expect(blocked.status).toBe('queued');
+      vi.advanceTimersByTime(29_999);
+      expect(other.status).toBe('queued');
+      vi.advanceTimersByTime(1);
+      await tick();
+      expect(other.status).toBe('running');
+      expect(own.status).toBe('queued');
+      expect(jobs.proofLoad()).toMatchObject({ slow: 0, silent: 0, awaitingApproval: 0, spareSlotsInUse: 1 });
+      capacity.owners!.finish('busy');
+      await tick();
+      vi.advanceTimersByTime(10_000);
+      expect(blocked.status).toBe('queued');
+      memory = 100;
+      vi.advanceTimersByTime(2_000);
+      runner.calls[4].finish();
+      await tick();
+      expect(blocked.status).toBe('queued');
+      expect(runner.calls.every(call => !call.signal.aborted)).toBe(true);
+      memory = 150;
+      vi.advanceTimersByTime(60_000);
+      expect(blocked.status).toBe('queued');
+      vi.advanceTimersByTime(2_000);
+      await tick();
+      expect(blocked.status).toBe('running');
+      expect(own.status).toBe('queued');
+      expect(runner.peak).toBe(5);
+      capacity.owners!.finish('busy');
+    } finally {
+      capacity.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('queues a resumed proof by the new request, even with identical timestamps', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { jobs, runner } = setup(1, 8, true);
+      const original = jobs.create('original', input(), provider);
+      await tick();
+      const observed = observation(original.id, 'solver-first', 3);
+      observed.inspection.turns = 1;
+      const point = { digest: 'a'.repeat(64), solverRunId: 'solver-first', turns: 1, sequence: 3 };
+      runner.calls[0].send({ type: 'observation', observation: observed });
+      runner.calls[0].send({ type: 'recovery', point });
+      runner.calls[0].fail(Object.assign(new Error('private'), { code: 'ENOSPC' }));
+      await tick();
+      jobs.create('active', input(), provider);
+      await tick();
+      const waiting = jobs.create('first', input(), provider);
+      const resume = () => jobs.resume('original', original.id, point.digest, provider, 'offline-key');
+      const save = vi.spyOn(jobs.storage, 'saveRun').mockImplementationOnce(() => {
+        throw new Error('fixture storage failure');
+      });
+      expect(resume).toThrow('fixture storage failure');
+      expect(jobs.get('original', original.id)?.recoveryPoint).toEqual(point);
+      expect(jobs.counts().queued).toBe(1);
+      const resumed = resume();
+      expect(resume()).toBe(resumed);
+      expect(save).toHaveBeenCalledTimes(2);
+      save.mockRestore();
+      expect([waiting.queue?.position, resumed.queue?.position]).toEqual([1, 2]);
+      runner.calls[1].finish();
+      await tick();
+      expect([waiting.status, resumed.status]).toEqual(['running', 'queued']);
+      runner.calls[2].finish();
+      await tick();
+      expect(runner.calls[3].input.resume?.point).toEqual(point);
+      runner.calls[3].finish();
+      await tick();
+      expect(jobs.queueState()).toEqual({ running: 0, waiting: [] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('releases a shared owner slot after exit and lets other owners pass a blocked proof', async () => {
     const capacity = new WorkerCapacity({ ownerWorkerLimit: 2 });
     const runner = new ControlledRunner();
@@ -238,6 +497,134 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
     queues.push(jobs);
     return { jobs, runner };
   };
+
+  const queuedMathlib = async (check: WebPrecheckRunner) => {
+    let cpu = 1;
+    const capacity = new WorkerCapacity(
+      { proofSpareSlot: true, precheckBurstConcurrency: 3, minAvailableGiB: 64, maxCpuPressure: 80 },
+      file => (file === '/proc/meminfo' ? 'MemAvailable: 157286400 kB' : 'some avg10=' + cpu + '.00 avg60=0.0'),
+    );
+    const runner = new ControlledRunner();
+    const prechecker = new WebPrechecker(check, { capacity, concurrency: 2, fairQueue: true, perMinute: 1 });
+    const jobs = new WebJobs(runner, { concurrency: 1, queueLimit: 8, fairQueue: true }, { capacity, prechecker });
+    queues.push(jobs);
+    capacity.start();
+    jobs.create('active', input(), provider);
+    await tick();
+    const submit = (owner: string) =>
+      jobs.create(
+        owner,
+        {
+          ...input(),
+          environment: 'mathlib',
+          source: 'import Mathlib\ntheorem ' + owner + ' (n : Nat) : 0 < n := by sorry',
+        },
+        provider,
+      );
+    return {
+      jobs,
+      runner,
+      prechecker,
+      submit,
+      pressure: (value: number) => {
+        cpu = value;
+      },
+      capacity,
+    };
+  };
+
+  it.each(['finished', 'in flight'] as const)(
+    'reuses a queued Mathlib check (%s) before starting the solver',
+    async state => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      let release!: () => void;
+      const check = vi.fn<WebPrecheckRunner>(async ({ environment, probes }) => {
+        if (environment === 'standard') return checked();
+        if (state === 'in flight')
+          await new Promise<void>(resolve => {
+            release = resolve;
+          });
+        return checked([{ ...probes!.find(probe => probe.witness === '0')!, axioms: [] }]);
+      });
+      const { submit, runner, capacity } = await queuedMathlib(check);
+      try {
+        const waiting = submit('waiting');
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(check).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(check).toHaveBeenCalledTimes(2);
+        expect(waiting.status).toBe('queued');
+        expect(waiting.sanity).toBeUndefined();
+        expect(runner.calls).toHaveLength(1);
+        runner.calls[0].finish();
+        await tick();
+        if (state === 'in flight') {
+          expect(waiting.phase).toBe('preparing');
+          release();
+          await tick();
+        }
+        expect(waiting).toMatchObject({ phase: 'statement_refuted', sanity: { phase: 'initial', search: 'refuted' } });
+        expect(check).toHaveBeenCalledTimes(2);
+        expect(runner.calls).toHaveLength(1);
+      } finally {
+        capacity.close();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('yields to active checks and resource pressure, detaches cancelled readers and retries failed warmups at dispatch', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    let release!: () => void;
+    let attempts = 0;
+    const check = vi.fn<WebPrecheckRunner>(async ({ source }, signal) => {
+      if (source.includes('editorBusy'))
+        await new Promise<void>(resolve => {
+          release = resolve;
+        });
+      if (source.includes('abandoned'))
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+      if (source.includes('nextUp') && ++attempts === 1) throw new Error('transient compile failure');
+      return checked();
+    });
+    const { submit, runner, capacity, jobs, prechecker, pressure } = await queuedMathlib(check);
+    try {
+      const editor = prechecker.check(
+        'editor',
+        { environment: 'standard', source: 'theorem editorBusy : True := by sorry' },
+        new AbortController().signal,
+      );
+      const first = submit('abandoned');
+      const next = submit('nextUp');
+      await vi.advanceTimersByTimeAsync(64_000);
+      expect(check).toHaveBeenCalledTimes(2);
+      release();
+      await editor;
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(check).toHaveBeenCalledTimes(3);
+      expect(prechecker.counts()).toMatchObject({ running: 1, queued: 0 });
+      pressure(45);
+      jobs.cancel('abandoned', first.id);
+      expect(check.mock.calls[2][1].aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(attempts).toBe(0);
+      pressure(1);
+      await vi.advanceTimersByTimeAsync(70_000);
+      expect(attempts).toBe(1);
+      expect(next.status).toBe('queued');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(attempts).toBe(1);
+      runner.calls[0].finish();
+      await tick();
+      expect(attempts).toBe(2);
+      expect(runner.calls[1].input.id).toBe(next.id);
+      expect(first.status).toBe('cancelled');
+      runner.calls[1].finish();
+    } finally {
+      capacity.close();
+      vi.useRealTimers();
+    }
+  });
 
   it('reuses a verified counterexample at dispatch without starting a solver or sharing its key', async () => {
     const source = 'theorem positive (n : Nat) : 0 < n := by sorry';
@@ -454,6 +841,149 @@ describe('web job ownership, scheduling and secret lifetime without provider cal
     expect(mailsCompletion(run)).toBe(false);
     expect(run.formalization?.evidenceSha256).toBeUndefined();
   });
+
+  const checkpoint = (call: Call) => {
+    const observed = observation(call.input.id, 'solver-first', 3);
+    observed.inspection.turns = 1;
+    const point = { digest: 'c'.repeat(64), solverRunId: 'solver-first', turns: 1, sequence: 3 };
+    call.send({ type: 'observation', observation: observed });
+    call.send({ type: 'recovery', point });
+    return point;
+  };
+
+  it.each(['crash', 'shutdown', 'active shutdown'])(
+    'keeps a checkpoint across %s and requires a fresh owner request',
+    async mode => {
+      const { jobs, runner } = setup();
+      const discard = vi.fn(async () => {});
+      Object.assign(runner, { discardRecovery: discard });
+      const run = jobs.create('owner', input(), provider);
+      await tick();
+      const point = checkpoint(runner.calls[0]);
+      if (mode !== 'active shutdown') {
+        runner.calls[0].fail(new Error('worker exited'));
+        await tick();
+        jobs.create('other', input(), provider);
+        await tick();
+        const resume = () => jobs.resume('owner', run.id, point.digest, provider, 'one-use-key');
+        expect(resume()).toBe(resume());
+        await tick();
+        expect(jobs.get('owner', run.id)?.status).toBe('queued');
+      }
+      if (mode === 'crash') queues.splice(queues.indexOf(jobs), 1);
+      else await jobs.close();
+      expect(discard).not.toHaveBeenCalledWith(run.id);
+      const next = new ControlledRunner();
+      const restarted = new WebJobs(next, { concurrency: 1, queueLimit: 8 }, { storage: jobs.storage });
+      queues.push(restarted);
+      await tick();
+      expect(next.calls).toHaveLength(0);
+      expect(restarted.get('owner', run.id)).toMatchObject({
+        status: 'error',
+        phase: 'interrupted',
+        recoveryPoint: point,
+      });
+      expect(JSON.stringify(jobs.storage.loadRuns())).not.toContain('one-use-key');
+      expect(() => restarted.resume('wrong', run.id, point.digest, provider, 'new-key')).toThrow();
+      const retry = () => restarted.resume('owner', run.id, point.digest, provider, 'new-key');
+      expect(retry()).toBe(retry());
+      await tick();
+      expect(next.calls).toHaveLength(1);
+      expect(next.calls[0].input).toMatchObject({ resume: { point, sequence: 3 }, input: { apiKey: 'new-key' } });
+      expect(jobs.storage.getRun('owner', run.id)?.recoveryPoint).toBeUndefined();
+      next.calls[0].fail(new Error('lost after dispatch'));
+      await tick();
+      expect(retry().status).toBe('error');
+      await tick();
+      expect(next.calls).toHaveLength(1);
+    },
+  );
+
+  it('never starts a resumed worker before durable handoff and can retry a failed preparation', async () => {
+    const { jobs, runner } = setup();
+    const run = jobs.create('owner', input(), provider);
+    await tick();
+    const point = checkpoint(runner.calls[0]);
+    runner.calls[0].fail(new Error('worker exited'));
+    await tick();
+    const original = runner.run.bind(runner);
+    let start!: () => void;
+    let failCreate = true;
+    const prepare: WebRunner['run'] = async (request, send, signal, beforeStart) => {
+      if (failCreate) throw new Error('isolation not available');
+      await new Promise<void>(resolve => {
+        start = resolve;
+      });
+      beforeStart!();
+      return original(request, send, signal);
+    };
+    Object.assign(runner, { supportsBeforeStart: true, run: prepare });
+    const retry = () => jobs.resume('owner', run.id, point.digest, provider, 'new-key');
+    retry();
+    await tick();
+    expect(jobs.get('owner', run.id)).toMatchObject({ status: 'error', recoveryPoint: point });
+    failCreate = false;
+    const preparing = retry();
+    await tick();
+    expect(retry()).toBe(preparing);
+    expect(jobs.storage.getRun('owner', run.id)).toMatchObject({ status: 'running', recoveryPoint: point });
+    const save = vi.spyOn(jobs.storage, 'saveRun').mockImplementationOnce(() => {
+      throw new Error('write failed');
+    });
+    start();
+    await tick();
+    save.mockRestore();
+    expect(runner.calls).toHaveLength(1);
+    expect(jobs.storage.getRun('owner', run.id)).toMatchObject({ status: 'error', recoveryPoint: point });
+    retry();
+    await tick();
+    start();
+    await tick();
+    expect(jobs.storage.getRun('owner', run.id)).toMatchObject({ status: 'running', lastResume: point.digest });
+    expect(jobs.storage.getRun('owner', run.id)?.recoveryPoint).toBeUndefined();
+    expect(runner.calls).toHaveLength(2);
+    runner.calls[1].finish();
+  });
+
+  it('keeps user cancellation final while a resume is waiting', async () => {
+    const { jobs, runner } = setup();
+    const discard = vi.fn(async () => {});
+    Object.assign(runner, { discardRecovery: discard });
+    const run = jobs.create('owner', input(), provider);
+    await tick();
+    const point = checkpoint(runner.calls[0]);
+    runner.calls[0].fail(new Error('worker exited'));
+    await tick();
+    jobs.create('other', input(), provider);
+    await tick();
+    jobs.resume('owner', run.id, point.digest, provider, 'new-key');
+    expect(jobs.cancel('owner', run.id)?.status).toBe('cancelled');
+    expect(jobs.storage.getRun('owner', run.id)?.recoveryPoint).toBeUndefined();
+    expect(discard).toHaveBeenCalledWith(run.id);
+    runner.calls[1].finish();
+    await tick();
+    expect(runner.calls).toHaveLength(2);
+  });
+
+  it.each(['math_model_turn_unconfirmed', 'math_model_turn_failed'] as const)(
+    'preserves the %s gate across a restart before the worker exits',
+    async reason => {
+      const { jobs, runner } = setup();
+      const run = jobs.create('owner', input(), provider);
+      await tick();
+      const point = checkpoint(runner.calls[0]);
+      runner.calls[0].send({ type: 'error', message: 'unsettled', failure: { kind: 'protocol', reason } });
+      queues.splice(queues.indexOf(jobs), 1);
+      const restarted = new WebJobs(
+        new ControlledRunner(),
+        { concurrency: 1, queueLimit: 8 },
+        { storage: jobs.storage },
+      );
+      queues.push(restarted);
+      expect(restarted.get('owner', run.id)?.failure?.reason).toBe(reason);
+      expect(() => restarted.resume('owner', run.id, point.digest, provider, 'new-key')).toThrow();
+    },
+  );
 
   it('resumes only an owned, recorded checkpoint once and continues the existing history', async () => {
     const { jobs, runner } = setup();
