@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { WorkerCapacity, WorkerCapacityBusy } from '../apps/web/workerCapacity';
 import { bootstrapLeanTask, LEAN_TASK_DECLARATIONS_MAX } from '../src/math/leanTask';
 import { getLeanTaskEnvironment } from '../src/math/leanTaskEnvironment';
 import { createWebService } from '../apps/web/server';
@@ -169,6 +170,100 @@ describe('WebPrechecker', () => {
       });
     return { calls, runner };
   };
+
+  it('shares Lean slots without reusing editor diagnostics as candidate verification', async () => {
+    const { calls, runner } = controlled();
+    const checker = new WebPrechecker(runner, { concurrency: 1, fairQueue: true });
+    const candidate = {
+      ...input('theorem answer : True := by trivial'),
+      candidateTarget: { name: 'answer', expectedType: 'True' },
+      dependencySources: [{ file: 'Base.lean', source: 'def base := 1' }],
+    };
+    const editor = checker.check('editor', candidate, never);
+    const first = checker.verify(candidate, never);
+    const second = checker.verifyQueued(candidate, never);
+    expect(calls).toHaveLength(1);
+    expect(checker.counts()).toMatchObject({ running: 1, queued: 2 });
+    calls[0].resolve(ok());
+    expect((await editor).status).toBe('complete');
+    expect((await checker.check('other', candidate, never)).cached).toBe(true);
+    expect(calls).toHaveLength(2);
+    const receipt = { ...ok(), checkedTarget: 'answer' };
+    calls[1].resolve(receipt);
+    expect(await first).toEqual(receipt);
+    expect(calls).toHaveLength(3);
+    calls[2].resolve(ok('invalid', 1));
+    expect((await second).exitCode).toBe(1);
+    expect(checker.counts()).toEqual({ running: 0, queued: 0 });
+  });
+
+  it('bounds interactive checks and lets saved work wait through a pause even with a full queue', async () => {
+    vi.useFakeTimers();
+    let memory = 128;
+    const capacity = new WorkerCapacity({ minAvailableGiB: 64 }, () => 'MemAvailable: ' + memory * 1024 ** 2 + ' kB');
+    const { calls, runner } = controlled();
+    const checker = new WebPrechecker(runner, { concurrency: 2, fairQueue: true, queue: 2, capacity });
+    try {
+      capacity.start();
+      const running = [checker.verify(input(), never), checker.verifyQueued(input(), never)];
+      const next = checker.verify(input(), never);
+      const editor = checker.check('editor', input(), never);
+      await expect(checker.verify(input(), never)).rejects.toBeInstanceOf(WorkerCapacityBusy);
+      const saved = checker.verifyQueued(input(), never);
+      expect(checker.counts()).toMatchObject({ running: 2, queued: 3 });
+      memory = 40;
+      vi.advanceTimersByTime(2000);
+      await expect(next).rejects.toBeInstanceOf(WorkerCapacityBusy);
+      expect((await editor).status).toBe('busy');
+      expect(calls.every(call => !call.signal.aborted)).toBe(true);
+      calls.forEach(call => call.resolve(ok()));
+      await Promise.all(running);
+      await expect(checker.verify(input(), never)).rejects.toBeInstanceOf(WorkerCapacityBusy);
+      expect(checker.counts()).toMatchObject({ running: 0, queued: 1 });
+      memory = 128;
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(calls).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(calls).toHaveLength(3);
+      calls[2].resolve(ok());
+      await saved;
+      expect(checker.counts()).toEqual({ running: 0, queued: 0 });
+    } finally {
+      checker.close();
+      capacity.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps cancelled workers charged through exit and drops abandoned verification turns', async () => {
+    const releases: Array<() => void> = [];
+    const checker = new WebPrechecker(
+      async () => {
+        await new Promise<void>(resolve => releases.push(resolve));
+        return ok();
+      },
+      { concurrency: 1 },
+    );
+    const active = new AbortController();
+    const abandoned = new AbortController();
+    const first = checker.verify(input(), active.signal);
+    const second = checker.verifyQueued(input(), abandoned.signal);
+    const last = checker.check('other', input(), never);
+    active.abort();
+    abandoned.abort();
+    await expect(second).rejects.toBe(abandoned.signal.reason);
+    expect(checker.counts()).toMatchObject({ running: 1, queued: 1 });
+    expect(releases).toHaveLength(1);
+    releases[0]();
+    await expect(first).rejects.toBe(active.signal.reason);
+    expect(releases).toHaveLength(2);
+    const waiting = checker.verifyQueued(input(), never);
+    checker.close();
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+    releases[1]();
+    await expect(last).rejects.toBeInstanceOf(PrecheckSuperseded);
+    expect(checker.counts()).toEqual({ running: 0, queued: 0 });
+  });
 
   it('lets a different account use a free Lean slot while a third tab waits', async () => {
     const { calls, runner } = controlled();

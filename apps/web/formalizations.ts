@@ -1,4 +1,4 @@
-import { workerLimit, type WorkerCapacity } from './workerCapacity';
+import { workerLimit, type GenerationBurst, type WorkerCapacity } from './workerCapacity';
 import {
   draftChanges,
   draftVerificationKit,
@@ -401,6 +401,7 @@ export class WebFormalizations {
   private auditJobs = new Map<string, AuditJob>();
   private auditsRunning = 0;
   private readonly slots: OwnerSlots;
+  private readonly burst?: GenerationBurst;
   private readonly auditSlots: OwnerSlots;
   private closing = false;
   constructor(
@@ -417,6 +418,12 @@ export class WebFormalizations {
     private readonly backgroundResearch?: BackgroundResearch,
   ) {
     this.slots = new OwnerSlots(limits.fairQueue ? 1 : undefined, limits.capacity?.owners, () => this.pump());
+    if (limits.fairQueue)
+      this.burst = limits.capacity?.shareGenerationSlots(
+        limits.concurrency,
+        () => this.running,
+        () => this.pump(),
+      );
     this.auditSlots = new OwnerSlots(limits.fairQueue ? 1 : undefined);
     limits.capacity?.onChange(() => {
       this.pump();
@@ -503,7 +510,7 @@ export class WebFormalizations {
       ? value
       : {
           ...value,
-          queue: { position: index + 1, ahead: index, running: this.running, slots: workerLimit(this.limits) },
+          queue: { position: index + 1, ahead: index, running: this.running, slots: this.generationLimit() },
         };
   }
   private record(owner: string, id: string): Record | undefined {
@@ -1206,8 +1213,11 @@ export class WebFormalizations {
     const queued = [...this.jobs.values()].filter(job => job.record.formalization.status === 'queued');
     return queued;
   }
+  private generationLimit() {
+    return this.burst?.limit() ?? workerLimit(this.limits);
+  }
   private pump() {
-    while (!this.closing && this.running < workerLimit(this.limits)) {
+    while (!this.closing && this.running < this.generationLimit()) {
       const job = this.slots.next(this.waitingGenerations(), item => item.record.owner);
       if (!job) break;
       this.slots.start(job.record.owner);
@@ -1217,6 +1227,7 @@ export class WebFormalizations {
       void this.execute(job).finally(() => {
         this.slots.finish(job.record.owner);
         this.running--;
+        this.burst?.released();
         queueMicrotask(() => this.pump());
       });
     }

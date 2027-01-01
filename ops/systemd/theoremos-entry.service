@@ -1,0 +1,13 @@
+[Unit]
+Description=TheoremOS release traffic relay
+Requires=@ENTRY@.socket
+After=@ENTRY@.socket
+
+[Service]
+Type=exec
+UMask=0077
+NoNewPrivileges=yes
+ExecStart=@HAPROXY@ -db -f @ROOT@/ops/haproxy/web.cfg
+Restart=always
+RestartSec=1s
+LimitNOFILE=8192

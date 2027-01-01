@@ -4,11 +4,12 @@ import path from 'node:path';
 import net from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWebService } from '../apps/web/server';
+import { WorkerCapacity } from '../apps/web/workerCapacity';
 import { readWebConfig } from '../apps/web/config';
 import { DockerWebRunner, type WebRunner } from '../apps/web/runner';
 import type { WebCommand, WebCommandResult, WebObservation } from '../apps/web/collaboration';
 import { webAgentTeamPreset } from '../apps/web/researchMode';
-import type { WebResult, WebRunInput, WorkerInput, WorkerMessage } from '../apps/web/shared';
+import type { WebResult, WebRun, WebRunInput, WorkerInput, WorkerMessage } from '../apps/web/shared';
 import type { WebPrecheckRunner } from '../apps/web/precheck';
 import type {
   ResearchAsset,
@@ -1179,6 +1180,16 @@ describe('collaborative research through the actual HTTP service', () => {
       source: candidate,
       base: { commit, sourceDigest, environmentDigest, file: 'Main.lean' },
     };
+    const capacity = vi.spyOn(WorkerCapacity.prototype, 'limit').mockReturnValue(0);
+    try {
+      const busy = await request(bob, route + '/feedback', submitted);
+      expect(busy.status).toBe(503);
+      expect(busy.headers.get('retry-after')).toBe('15');
+      expect(await busy.json()).toMatchObject({ code: 'worker_capacity_busy' });
+      expect(runner.checks).toHaveLength(0);
+    } finally {
+      capacity.mockRestore();
+    }
     const feedback = await item<ResearchFeedback>(bob, route + '/feedback', submitted, 'POST', 201);
     expect(feedback.proofCheck?.status).toBe('checked');
     expect(runner.checks.at(-1)?.source).toBe(candidate);

@@ -105,15 +105,16 @@ export class WebResearchApi {
     private storage: WebStorage,
     private jobs: WebJobs,
     knowledge: WebKnowledgeService,
-    private runner: WebRunner,
+    private runner: Pick<WebRunner, 'check'>,
+    publicationRunner: Pick<WebRunner, 'check'> = runner,
   ) {
     this.projects = new WebResearchProjects(storage);
-    const mathematics = researchMathematics(storage, knowledge, jobs, runner);
+    const mathematics = researchMathematics(storage, knowledge, jobs, publicationRunner);
     this.assets = new WebResearchAssets(storage, {
       identity: owner => this.projects.identity(owner),
       resolveMathematics: mathematics.resolve,
       validateMathematics: mathematics.validate,
-      validateMathematicsExample: researchMathExampleValidator(storage, runner),
+      validateMathematicsExample: researchMathExampleValidator(storage, publicationRunner),
     });
     this.workspace = new WebResearchWorkspace(storage, jobs, this.projects, this.assets, knowledge);
     this.problems = new WebResearchProblems(storage, jobs, this.projects, this.workspace);
@@ -928,8 +929,7 @@ export class WebResearchApi {
   }
   async close() {
     this.controller.abort();
-    await this.libraryTrials.close();
-    await this.assets.close();
+    await Promise.all([this.libraryTrials.close(), this.assets.close()]);
     await Promise.allSettled([...this.pendingProofs.values()]);
   }
 }

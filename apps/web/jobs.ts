@@ -51,9 +51,25 @@ type Job = {
   researchConfiguration?: WorkerInput['researchConfiguration'];
   continuation?: WorkerInput['continuation'];
   requeuedAt?: string;
+  warmed?: boolean;
   statementReview?: 'checking' | 'finished';
 };
+const queuedAt = (job: Job) => job.requeuedAt ?? job.run.createdAt;
 const terminal = (run: WebRun) => ['completed', 'cancelled', 'error'].includes(run.status);
+const matchingRecovery = (run: WebRun) => {
+  const point = run.recoveryPoint,
+    attempt = run.solverAttempt;
+  if (
+    !point ||
+    !attempt ||
+    attempt.round ||
+    attempt.solverRunId !== point.solverRunId ||
+    attempt.sequence < point.sequence ||
+    (run.observation?.inspection.turns ?? 0) > point.turns
+  )
+    return;
+  return { point, sequence: attempt.sequence };
+};
 const interruptedProof = (run: WebRun) => {
   if (run.sanity?.search === 'refuted') return false;
   if (run.failure?.reason === 'math_model_turn_unconfirmed') return false;
@@ -80,6 +96,8 @@ export class WebJobs {
   private jobs = new Map<string, Job>();
   private creations = new Map<string, WebCreation & { runId: string }>();
   private running = 0;
+  // Insertion order belongs to the current attempt, independent of the run archive.
+  private readonly waiting = new Set<Job>();
   private readonly slots: OwnerSlots;
   private readonly workload: ProofWorkload;
   private analyzing = 0;
@@ -109,9 +127,13 @@ export class WebJobs {
   private readonly onStatementReview?: (owner: string, run: WebRun) => void;
   private readonly capacity?: WorkerCapacity;
   private readonly prechecker?: WebPrechecker;
+  private warming?: { job: Job; check: ReturnType<WebPrechecker['check']> };
   constructor(
     private readonly runner: WebRunner,
-    private readonly config: Pick<WebConfig, 'concurrency' | 'queueLimit' | 'unlimitedJobSlots' | 'fairQueue'>,
+    private readonly config: Pick<
+      WebConfig,
+      'concurrency' | 'queueLimit' | 'unlimitedJobSlots' | 'fairQueue' | 'proofQueueSpareMinutes'
+    >,
     options: {
       storage?: WebStorage;
       knowledge?: WebKnowledgeService;
@@ -130,6 +152,11 @@ export class WebJobs {
       () => this.pump(),
     );
     this.capacity = options.capacity;
+    this.capacity?.onSpareSample(() => {
+      if (this.running < this.config.concurrency || !this.waiting.size) return;
+      if (this.running < this.proofSchedule().slots) this.pump();
+      if (this.waiting.size) void this.warmQueuedStatement();
+    });
     this.capacity?.onChange(() => {
       this.pump();
       this.startReviews();
@@ -163,13 +190,7 @@ export class WebJobs {
         const last = run.events.at(-1);
         this.finishResult(run, run.result, last?.type === 'finished' ? last.at : run.updatedAt);
       } else if (!terminal(run)) {
-        run.status = 'error';
-        run.phase = 'interrupted';
-        run.finishedAt = new Date().toISOString();
-        run.error = '服务已重启；保留最后观测与已有证据。本次运行未恢复执行。';
-        run.failure = { kind: 'interrupted' };
-        delete run.queue;
-        this.event(run, 'interrupted', run.error);
+        this.interrupt(run);
       } else {
         if (run.phase === 'interrupted' && !run.failure) run.failure = { kind: 'interrupted' };
         if (recoveredObservation || tail.actionCount !== undefined) this.persist(run);
@@ -179,10 +200,12 @@ export class WebJobs {
   }
 
   proofLoad() {
+    const spareSlotsInUse = this.config.unlimitedJobSlots ? 0 : Math.max(0, this.running - this.config.concurrency);
     return {
       ...this.workload.status(),
       spareReady: this.capacity?.spareReady ?? false,
-      spareInUse: !this.config.unlimitedJobSlots && this.running > this.config.concurrency,
+      spareInUse: spareSlotsInUse > 0,
+      spareSlotsInUse,
     };
   }
 
@@ -190,14 +213,11 @@ export class WebJobs {
   checkWorkload() {
     if (this.closing) return;
     this.workload.report();
-    if (this.running >= this.config.concurrency && this.config.fairQueue && !this.config.unlimitedJobSlots) this.pump();
+    if (this.waiting.size && !this.config.unlimitedJobSlots) this.pump();
   }
 
   queueState() {
-    const waiting = [...this.jobs.values()]
-      .filter(job => job.run.status === 'queued')
-      .map(job => job.requeuedAt ?? job.run.createdAt);
-    return { running: this.running, waiting };
+    return { running: this.running, waiting: Array.from(this.waiting, queuedAt) };
   }
   counts() {
     return queueCounts(this.queueState());
@@ -374,7 +394,7 @@ export class WebJobs {
     // Persist the identity and initial run atomically before a worker can be queued.
     this.storage.saveRun(owner, run, creation);
     if (creation) this.creations.set(JSON.stringify([owner, requestId]), { ...creation, runId: run.id });
-    this.jobs.set(run.id, {
+    const job: Job = {
       owner,
       input: pinnedInput,
       provider: structuredClone(provider),
@@ -384,7 +404,9 @@ export class WebJobs {
       ...(formalization ? { formalization: formalization.evidence } : {}),
       ...(formalization?.compiled ? { compiledFormalization: formalization.compiled } : {}),
       ...(continuation ? { continuation } : {}),
-    });
+    };
+    this.jobs.set(run.id, job);
+    this.waiting.add(job);
     this.reindex();
     queueMicrotask(() => this.pump());
     return run;
@@ -401,44 +423,46 @@ export class WebJobs {
       throw new Error(`运行队列已满：${active} 个任务正在运行，${waiting} 个在排队。草稿已保留，请等几分钟后再提交。`);
   }
 
+  private interrupt(run: WebRun) {
+    run.status = 'error';
+    run.phase = 'interrupted';
+    run.finishedAt = new Date().toISOString();
+    run.error ??= this.closing
+      ? '服务已中断，已保留最后观测与已有证据。'
+      : '服务已重启；保留最后观测与已有证据。本次运行未恢复执行。';
+    run.failure ??= { kind: 'interrupted' };
+    if (!interruptedProof(run) || !matchingRecovery(run)) delete run.recoveryPoint;
+    delete run.queue;
+    this.event(run, 'interrupted', run.error);
+  }
+
   resume(owner: string, id: string, digest: string, provider: WebWorkerProvider, apiKey: string) {
     const job = this.jobs.get(id);
     if (!job || job.owner !== owner) throw new WebStorageError(404, '运行不存在或不属于当前会话。');
     const { run } = job;
-    if (run.lastResume === digest) return run;
-    const point = run.recoveryPoint,
-      attempt = run.solverAttempt;
-    if (
-      !apiKey ||
-      provider.id !== run.providerId ||
-      !point ||
-      point.digest !== digest ||
-      !attempt ||
-      attempt.round ||
-      attempt.solverRunId !== point.solverRunId ||
-      attempt.sequence < point.sequence ||
-      (run.observation?.inspection.turns ?? 0) > point.turns ||
-      !interruptedProof(run)
-    )
+    if (run.lastResume === digest || (!terminal(run) && job.resume?.point.digest === digest)) return run;
+    const resume = matchingRecovery(run);
+    if (!apiKey || provider.id !== run.providerId || resume?.point.digest !== digest || !interruptedProof(run))
       throw new WebStorageError(409, '没有匹配的可用恢复点。');
     this.assertQueueAvailable(owner);
-    const queued: WebRun = { ...run, status: 'queued', phase: 'queued', lastResume: digest, events: [...run.events] };
+    const queued: WebRun = { ...run, status: 'queued', phase: 'queued', events: [...run.events] };
     delete queued.error;
     delete queued.failure;
     delete queued.result;
     delete queued.finishedAt;
-    delete queued.recoveryPoint;
-    this.storage.saveRun(owner, queued);
+    const nextProvider = structuredClone(provider);
+    // Persist the queue event before publishing the new attempt to the scheduler.
+    this.event(queued, 'queued', '已请求从原任务恢复点续跑');
     Object.assign(job, {
       run: queued,
       input: { ...job.input, apiKey },
-      provider: structuredClone(provider),
+      provider: nextProvider,
       researchConfiguration: run.researchConfiguration,
       controller: new AbortController(),
-      resume: { point, sequence: attempt.sequence },
+      resume,
     });
-    this.event(queued, 'queued', '已请求从原任务恢复点续跑');
     job.requeuedAt = queued.updatedAt;
+    this.waiting.add(job);
     this.reindex();
     queueMicrotask(() => this.pump());
     return queued;
@@ -499,13 +523,19 @@ export class WebJobs {
     const job = this.jobs.get(id);
     if (!job || job.owner !== owner) return undefined;
     if (terminal(job.run) || job.run.result?.status === 'evaluated_passed') return job.run;
-    const queued = job.run.status === 'queued';
+    const queued = this.waiting.delete(job);
     try {
+      if (this.closing && !job.run.result && !job.run.failure && matchingRecovery(job.run)) {
+        this.interrupt(job.run);
+        return job.run;
+      }
       job.run.status = 'cancelled';
       job.run.phase = 'cancelled';
       job.run.finishedAt = new Date().toISOString();
       delete job.run.queue;
+      delete job.run.recoveryPoint;
       this.event(job.run, 'cancelled', '运行已取消');
+      if (queued && job.resume) void this.runner.discardRecovery?.(id).catch(() => {});
     } finally {
       job.controller.abort();
       job.input.apiKey = '';
@@ -534,6 +564,7 @@ export class WebJobs {
       if (job.owner === owner) {
         // Detach before abort: final worker observations must not write a deleted owner's records.
         this.jobs.delete(id);
+        this.waiting.delete(job);
         this.stopReview(job);
         if (!terminal(job.run)) {
           job.run.status = 'cancelled';
@@ -891,32 +922,57 @@ export class WebJobs {
     if (run.events.length > webRunEventLimit) run.events.shift();
     this.persist(run);
   }
-  private waitingProofs() {
-    const queued = [...this.jobs.values()].filter(job => job.run.status === 'queued');
-    return queued;
+  private ownerReady(owner: string) {
+    return this.slots.available(owner) && (this.capacity?.owners?.available(owner) ?? true);
   }
-  private proofLimit() {
-    const limit = workerLimit(this.config, this.capacity);
-    if (
-      !this.config.fairQueue ||
-      this.config.unlimitedJobSlots ||
-      this.running < limit ||
-      limit >= 8 ||
-      !this.capacity?.spareReady
-    )
-      return limit;
-    const { slow, silent, awaitingApproval } = this.workload.status();
-    return slow || silent || awaitingApproval ? limit + 1 : limit;
+
+  private peakAt(slots: number, waitMinutes: number) {
+    const required = Math.max(2, slots);
+    if (waitMinutes <= 1 || this.waiting.size < required) return Infinity;
+    const seen = new Set<string>();
+    let readyAt = 0,
+      eligible = 0;
+    for (const job of this.waiting) {
+      if (seen.has(job.owner)) continue;
+      seen.add(job.owner);
+      if (!this.ownerReady(job.owner) || !this.workload.typicallyLong(job.run, waitMinutes)) continue;
+      readyAt = Math.max(readyAt, Date.parse(queuedAt(job)) + 60_000);
+      if (++eligible === required) return readyAt;
+    }
+    return Infinity;
+  }
+
+  private proofSchedule() {
+    const slots = workerLimit(this.config, this.capacity);
+    const regular = { slots, queuedBy: Infinity, peakAt: Infinity };
+    const spares = this.capacity?.proofSpareLimit;
+    if (!spares || !this.config.fairQueue || this.config.unlimitedJobSlots || this.running < slots || slots >= 8)
+      return regular;
+    const { slow, silent, awaitingApproval, pausedForApproval } = this.workload.status();
+    const waitMinutes = slow || silent || awaitingApproval ? 1 : this.config.proofQueueSpareMinutes;
+    if (!waitMinutes) return regular;
+    const now = Date.now();
+    const peakAt = this.peakAt(slots, waitMinutes);
+    const queuedBy = now - (peakAt <= now ? 1 : waitMinutes) * 60_000;
+    // Only a confirmed pair of approval pauses can open a second slot.
+    const extra = pausedForApproval >= 2 ? spares : 1;
+    for (const job of this.waiting) {
+      if (this.slots.available(job.owner) && Date.parse(queuedAt(job)) <= queuedBy)
+        return { slots: Math.min(8, slots + extra), queuedBy, peakAt };
+    }
+    return { slots, queuedBy, peakAt };
   }
 
   private pump() {
     if (this.closing) return;
-    while (!this.closing && this.running < this.proofLimit()) {
-      const spare = this.running >= this.config.concurrency && !this.config.unlimitedJobSlots;
+    while (!this.closing && this.waiting.size) {
+      const { slots, queuedBy } = this.proofSchedule();
+      if (this.running >= slots) break;
+      const spare = Number.isFinite(queuedBy);
       const job = this.slots.next(
-        this.waitingProofs(),
+        [...this.waiting],
         job => job.owner,
-        spare ? item => Date.now() - Date.parse(item.requeuedAt ?? item.run.createdAt) >= 60_000 : undefined,
+        spare ? item => Date.parse(queuedAt(item)) <= queuedBy : undefined,
       );
       if (job && spare) console.info('[web_proof_spare] started');
       if (!job) break;
@@ -925,6 +981,7 @@ export class WebJobs {
     this.reindex();
   }
   private startWorker(job: Job) {
+    this.waiting.delete(job);
     this.slots.start(job.owner);
     const run = job.run;
     this.workload.start(run);
@@ -1046,25 +1103,43 @@ export class WebJobs {
       this.changed(owner);
     }
   }
-  /** Queue positions follow the dispatch order; only counts are shown, never other owners' runs. */
+  /** Queue positions follow the dispatch order. Shared owner limits are checked without reserving a slot. */
   private reindex() {
-    if (this.config.unlimitedJobSlots) return;
-    const slots = this.proofLimit();
-    this.slots
-      .order(this.waitingProofs(), job => job.owner)
-      .forEach((job, index) => {
-        const queue = {
-          position: index + 1,
-          ahead: index,
-          running: this.running,
-          slots,
-        };
-        const previous = job.run.queue;
-        if (previous && Object.entries(queue).every(([key, value]) => previous[key as keyof typeof queue] === value))
-          return;
-        job.run.queue = queue;
-        this.changed(job.owner);
-      });
+    if (this.config.unlimitedJobSlots || !this.waiting.size) return;
+    const { slots, queuedBy, peakAt } = this.proofSchedule();
+    const now = Date.now();
+    const ordered = this.slots.order([...this.waiting], job => job.owner);
+    const blocked = new Set<Job>();
+    const owners = new Set<string>();
+    const eligible: { run: WebRun; spareAfter: number }[] = [];
+    for (const job of ordered) {
+      if (!this.ownerReady(job.owner) || (this.config.fairQueue && owners.has(job.owner))) {
+        blocked.add(job);
+        continue;
+      }
+      owners.add(job.owner);
+      const submitted = Date.parse(queuedAt(job));
+      // A future peak can shorten the estimate, but cannot dispatch before the full wave has aged.
+      const spareAfter = Number.isFinite(queuedBy)
+        ? Math.min(submitted - queuedBy, Math.max(peakAt, submitted + 60_000) - now)
+        : Infinity;
+      eligible.push({ run: job.run, spareAfter });
+    }
+    const waits = this.workload.queueWaits(eligible, workerLimit(this.config, this.capacity));
+    ordered.forEach((job, index) => {
+      const waitMinutes = waits.get(job.run);
+      const queue = {
+        position: index + 1,
+        ahead: index,
+        running: this.running,
+        slots,
+        ...(blocked.has(job) ? { waitingForOwner: true } : {}),
+        ...(waitMinutes ? { waitMinutes } : {}),
+      };
+      if (JSON.stringify(job.run.queue) === JSON.stringify(queue)) return;
+      job.run.queue = queue;
+      this.changed(job.owner);
+    });
   }
   private finishResult(run: WebRun, result: WebResult, finishedAt: string, beforeFinished?: () => void) {
     run.status = result.status === 'runtime_error' ? 'error' : 'completed';
@@ -1098,6 +1173,55 @@ export class WebJobs {
     await Promise.all(checks);
   }
 
+  /** Only the next wave can use an idle burst slot. Warming never reserves a solver or updates the run. */
+  private async warmQueuedStatement() {
+    if (
+      this.closing ||
+      this.warming ||
+      !this.config.fairQueue ||
+      this.config.unlimitedJobSlots ||
+      !this.prechecker?.canWarmStatement
+    )
+      return;
+    const job = this.slots
+      .order([...this.waiting], item => item.owner)
+      .slice(0, this.config.concurrency)
+      .find(
+        item => !item.resume && !item.warmed && item.run.environment === 'mathlib' && this.slots.available(item.owner),
+      );
+    if (!job) return;
+    job.warmed = true;
+    try {
+      const check = this.checkStatement(job, 'initial');
+      this.warming = { job, check };
+      await check;
+    } catch {
+      // Failed checks leave no cache entry. Dispatch can retry, but later samples must not loop on this input.
+    } finally {
+      this.warming = undefined;
+    }
+  }
+
+  private checkStatement(job: Job, phase: StatementSanity['phase']) {
+    const { input, run, controller } = job;
+    const evidence = job.compiledFormalization
+      ? formalizationCompiledCandidateSchema.parse(job.compiledFormalization)
+      : job.formalization
+        ? formalizationEvidenceSchema.parse(job.formalization)
+        : undefined;
+    return this.prechecker!.check(
+      job.owner,
+      {
+        environment: run.environment,
+        source: input.source,
+        libraryPack: webProblemLibrary(input, job.researchConfiguration?.libraryPack, evidence),
+        checkScope: 'run:' + run.id,
+        review: phase,
+      },
+      controller.signal,
+    );
+  }
+
   private async reviewStatement(job: Job, phase: StatementSanity['phase'], now = Date.now()) {
     const { input, run, controller } = job;
     if (!this.prechecker || run.source !== input.source || controller.signal.aborted) return;
@@ -1105,22 +1229,9 @@ export class WebJobs {
     job.statementReview = 'checking';
     let sanity: StatementSanity | undefined;
     try {
-      const evidence = job.compiledFormalization
-        ? formalizationCompiledCandidateSchema.parse(job.compiledFormalization)
-        : job.formalization
-          ? formalizationEvidenceSchema.parse(job.formalization)
-          : undefined;
-      const result = await this.prechecker.check(
-        job.owner,
-        {
-          environment: run.environment,
-          source: input.source,
-          libraryPack: webProblemLibrary(input, job.researchConfiguration?.libraryPack, evidence),
-          checkScope: 'run:' + run.id,
-          review: phase,
-        },
-        controller.signal,
-      );
+      // Share a live request without charging the owner twice. Completed checks use the normal exact-input cache.
+      const pending = phase === 'initial' && this.warming?.job === job ? this.warming.check : undefined;
+      const result = await (pending ?? this.checkStatement(job, phase));
       if (result.status === 'busy') return;
       sanity = result.sanity;
     } catch {
@@ -1269,23 +1380,37 @@ export class WebJobs {
       // Project provenance remains on the visible run; preserve the input object whose key is cleared on cancellation and completion.
       delete job.input.budgetOrigin;
       delete job.input.libraryProposalOrigin;
-      await this.runner.run(
-        {
-          id: job.run.id,
-          input: job.input,
-          provider: job.provider,
-          ...(job.resume ? { resume: job.resume } : {}),
-          ...(job.researchConfiguration ? { researchConfiguration: job.researchConfiguration } : {}),
-          ...(job.formalization ? { formalization: job.formalization } : {}),
-          ...(job.compiledFormalization ? { compiledFormalization: job.compiledFormalization } : {}),
-          ...(job.input.knowledgeDigest
-            ? { knowledgeCatalog: this.knowledge.getCatalog(job.owner, job.input.knowledgeDigest) }
-            : {}),
-          ...(job.continuation ? { continuation: job.continuation } : {}),
-        },
-        handle,
-        job.controller.signal,
-      );
+      const request: WorkerInput = {
+        id: job.run.id,
+        input: job.input,
+        provider: job.provider,
+        ...(job.resume ? { resume: job.resume } : {}),
+        ...(job.researchConfiguration ? { researchConfiguration: job.researchConfiguration } : {}),
+        ...(job.formalization ? { formalization: job.formalization } : {}),
+        ...(job.compiledFormalization ? { compiledFormalization: job.compiledFormalization } : {}),
+        ...(job.input.knowledgeDigest
+          ? { knowledgeCatalog: this.knowledge.getCatalog(job.owner, job.input.knowledgeDigest) }
+          : {}),
+        ...(job.continuation ? { continuation: job.continuation } : {}),
+      };
+      const { run, resume, controller } = job;
+      // Keep the checkpoint through queueing and container creation. Record dispatch before any paid work can start.
+      const beforeStart =
+        resume &&
+        (() => {
+          controller.signal.throwIfAborted();
+          if (run.recoveryPoint?.digest !== resume.point.digest) throw new Error('math_recovery_unavailable');
+          const started = { ...run, lastResume: resume.point.digest };
+          delete started.recoveryPoint;
+          this.persist(started);
+          run.lastResume = started.lastResume;
+          delete run.recoveryPoint;
+        });
+      if (this.runner.supportsBeforeStart) await this.runner.run(request, handle, controller.signal, beforeStart);
+      else {
+        beforeStart?.();
+        await this.runner.run(request, handle, controller.signal);
+      }
       if (messageError) throw messageError;
       if (!terminal(job.run)) {
         if (!job.run.result) throw new Error(job.run.error || '没有收到运行结果。');

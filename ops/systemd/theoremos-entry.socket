@@ -1,0 +1,11 @@
+[Unit]
+Description=Private TheoremOS tunnel listener
+
+[Socket]
+ListenStream=%t/@ENTRY@.sock
+SocketMode=0600
+Backlog=512
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

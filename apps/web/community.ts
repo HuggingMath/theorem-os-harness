@@ -2188,7 +2188,7 @@ export class WebCommunity {
   constructor(
     private readonly storage: WebStorage,
     private readonly runner?: WebPrecheckRunner,
-    private readonly options: { concurrency?: number; now?: () => number } = {},
+    private readonly options: { concurrency?: number; now?: () => number; checkSubmission?: WebPrecheckRunner } = {},
   ) {
     for (const file of this.storage.listRecords(['community', 'profiles'])) {
       if (!file.endsWith('.json')) continue;
@@ -6940,7 +6940,7 @@ export class WebCommunity {
     let reason = communitySubmissionReason(before, item.source);
     const result = reason
       ? undefined
-      : await this.runner!(
+      : await (this.options.checkSubmission ?? this.runner!)(
           {
             environment: before.environment,
             source: item.source,

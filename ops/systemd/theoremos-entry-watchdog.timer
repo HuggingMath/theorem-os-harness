@@ -1,0 +1,10 @@
+[Unit]
+Description=Check TheoremOS local HTTP paths every 45 seconds
+
+[Timer]
+OnActiveSec=5s
+OnUnitActiveSec=45s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

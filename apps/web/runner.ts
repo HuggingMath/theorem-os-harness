@@ -8,10 +8,11 @@ import fs from 'node:fs';
 import { recoveryDirectory, recoveryMount, workerScratch } from './workerScratch';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import type { WebConfig } from './config';
-import { ensureWorkerOwner, workerOwnerLabel } from './workerOwner';
+import { ensureWorkerOwner, workerOwnerLabel, workerOwnerPattern } from './workerOwner';
 import type { WorkerExplanationInput, WorkerExplanationMessage, WorkerInput, WorkerMessage } from './shared';
 import {
   projectLimits,
@@ -68,12 +69,20 @@ export type WebRunner = {
     nativeTeamPreferences?: boolean;
     nativeTeamExpertCards?: boolean;
   }>;
-  run(input: WorkerInput, onMessage: (message: WorkerMessage) => void, signal: AbortSignal): Promise<void>;
+  /** Invokes beforeStart synchronously after preparation and before starting the worker. */
+  readonly supportsBeforeStart?: boolean;
+  run(
+    input: WorkerInput,
+    onMessage: (message: WorkerMessage) => void,
+    signal: AbortSignal,
+    beforeStart?: () => void,
+  ): Promise<void>;
   /** Separate one-turn Responses request, outside the solver container. */
   analyzeFailure?: typeof askProvider;
   command?(id: string, command: WebCommand): Promise<WebCommandResult>;
   /** Compiles a statement on its own, without a model or a workspace; absent when the service cannot. */
   check?: WebPrecheckRunner;
+  pruneChecks?(): void;
   drainChecks?(): Promise<void>;
   /** Writes and audits a proof explanation in its own container; absent when the service cannot. */
   explain?(
@@ -340,14 +349,39 @@ export function parseWorkerMessage(line: string, stream?: ObservationStream): Wo
   }
 }
 
+/** Only retry read-only Docker operations, once within the original time budget. */
+async function retryDockerRead<T>(
+  signal: AbortSignal,
+  budget: number,
+  read: (timeout: number) => Promise<T>,
+): Promise<T> {
+  const deadline = performance.now() + budget;
+  signal.throwIfAborted();
+  try {
+    return await read(budget);
+  } catch (error) {
+    if (deadline - performance.now() <= 200) throw error;
+    await delay(200, undefined, { signal });
+    signal.throwIfAborted();
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) throw error;
+    return read(remaining);
+  }
+}
+
 /** Docker can copy a volume from a stopped container. Read before removing the worker. */
-async function readProofJournal(container: string, webRunId: string, signal: AbortSignal): Promise<WorkerMessage[]> {
+async function readProofJournal(
+  container: string,
+  webRunId: string,
+  signal: AbortSignal,
+  timeout: number,
+): Promise<WorkerMessage[]> {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-proof-journal-'));
   const journal = path.join(directory, 'journal');
   try {
     await execute('docker', ['cp', `${container}:${webProofJournalDirectory}`, journal], {
       signal,
-      timeout: 15_000,
+      timeout,
       maxBuffer: 8_192,
     });
     const events: WorkerMessage[] = [];
@@ -562,6 +596,7 @@ function readPaperPdf(output: string): WebPaperCompileOutput {
 }
 
 export class DockerWebRunner implements WebRunner {
+  readonly supportsBeforeStart = true;
   readonly analyzeFailure = askProvider;
   private cached?: {
     at: number;
@@ -574,6 +609,8 @@ export class DockerWebRunner implements WebRunner {
   private active = new Set<string>();
   private readonly activeChecks = new Set<Promise<WebPrecheckOutput>>();
   private readonly checkRemovals = new Set<Promise<void>>();
+  private checkSweep?: Promise<void>;
+  private readonly owner?: string;
   private readonly ownerArgs: string[];
   constructor(
     private readonly config: Pick<
@@ -583,7 +620,8 @@ export class DockerWebRunner implements WebRunner {
       Partial<Pick<WebConfig, 'texImage' | 'dataRoot'>>,
     private readonly checkCleanupLimit = 0,
   ) {
-    this.ownerArgs = config.dataRoot ? ['--label', `${workerOwnerLabel}=${ensureWorkerOwner(config.dataRoot)}`] : [];
+    this.owner = config.dataRoot && ensureWorkerOwner(config.dataRoot);
+    this.ownerArgs = this.owner ? ['--label', `${workerOwnerLabel}=${this.owner}`] : [];
   }
 
   private mathlibMounts(): string[] {
@@ -767,6 +805,55 @@ export class DockerWebRunner implements WebRunner {
   async drainChecks() {
     await Promise.allSettled(this.activeChecks);
     await Promise.all(this.checkRemovals);
+    await this.checkSweep;
+  }
+
+  pruneChecks() {
+    if (!this.owner || this.checkSweep) return;
+    this.checkSweep = this.removeStaleChecks(this.owner)
+      .catch(() => console.error('[web_check_cleanup_failed] sweep'))
+      .finally(() => {
+        this.checkSweep = undefined;
+      });
+  }
+
+  private async removeStaleChecks(owner: string) {
+    const { stdout } = await execute(
+      'docker',
+      [
+        'ps',
+        '--all',
+        '--no-trunc',
+        '--filter',
+        `label=${workerOwnerLabel}=${owner}`,
+        '--filter',
+        'name=^/theoremos-check-',
+        '--filter',
+        'status=created',
+        '--filter',
+        'status=exited',
+        '--format',
+        `{{.ID}}\t{{.Names}}\t{{.State}}\t{{.Label "${workerOwnerLabel}"}}\t{{.CreatedAt}}`,
+      ],
+      { timeout: 10_000 },
+    );
+    // Older than the longest project check, its review, and normal Docker teardown combined.
+    const cutoff = Date.now() - 20 * 60_000;
+    const expired: string[] = [];
+    for (const row of stdout.trim().split('\n')) {
+      const [id, name, state, label, created] = row.split('\t');
+      if (label !== owner || (state !== 'created' && state !== 'exited') || !/^[a-f0-9]{64}$/u.test(id)) continue;
+      if (!name.startsWith('theoremos-check-') || !workerOwnerPattern.test(name.slice('theoremos-check-'.length)))
+        continue;
+      // Docker prints local time with a numeric offset followed by a zone abbreviation.
+      const stamp = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) ([+-]\d\d)(\d\d) /u.exec(created);
+      if (stamp && Date.parse(`${stamp[1]}T${stamp[2]}${stamp[3]}:${stamp[4]}`) < cutoff) expired.push(id);
+    }
+    if (!expired.length) return;
+    // Use immutable IDs and never force removal: a concurrent start must win the race.
+    const batch = expired.slice(-32);
+    await execute('docker', ['rm', ...batch], { timeout: 15_000 });
+    console.info('[web_check_cleanup_recovered]', batch.length);
   }
 
   /**
@@ -901,6 +988,12 @@ export class DockerWebRunner implements WebRunner {
         compilePack +
         "'"
       : 'cat > /tmp/Submission.lean && ' + pathSetup + 'exec lean --json /tmp/Submission.lean';
+    const checkSeconds = projectCheck
+      ? Math.min(900, 90 + 10 * ordered.length + Math.floor(bytes / 4096))
+      : mathlib
+        ? 90
+        : 30;
+    const deadlineSeconds = checkSeconds + (review ? 18 : 0);
     const remove = async () => {
       const args = ['rm', '--force', name];
       try {
@@ -937,9 +1030,13 @@ export class DockerWebRunner implements WebRunner {
             '--tmpfs',
             `${hidden}:ro,noexec,nosuid,nodev,size=4096,mode=0555`,
           ]),
+          // The check must also expire if the Web process dies with Docker still running.
           '--entrypoint',
-          'sh',
+          '/usr/bin/timeout',
           this.config.workerImage,
+          '--signal=KILL',
+          String(deadlineSeconds + 15),
+          'sh',
           '-c',
           script,
         ],
@@ -958,7 +1055,6 @@ export class DockerWebRunner implements WebRunner {
         });
         let output = '',
           projectOutputBytes = 0,
-          timedOut = false,
           settled = false;
         const finish = (result?: WebPrecheckOutput, error?: unknown) => {
           if (settled) return;
@@ -972,34 +1068,31 @@ export class DockerWebRunner implements WebRunner {
           child.kill('SIGKILL');
           finish(undefined, signal.reason);
         };
-        const timer = setTimeout(
-          () => {
-            timedOut = true;
-            child.kill('SIGKILL');
-          },
-          ((projectCheck ? Math.min(900, 90 + 10 * ordered.length + Math.floor(bytes / 4096)) : mathlib ? 90 : 30) +
-            (review ? 18 : 0)) *
-            1_000,
-        );
+        const stop = (timedOut: boolean) => {
+          child.kill('SIGKILL');
+          finish(result(output, null, timedOut));
+        };
+        const timer = setTimeout(() => stop(true), deadlineSeconds * 1_000);
         signal.addEventListener('abort', abort, { once: true });
         child.stdout.setEncoding('utf8');
         child.stdout.on('data', chunk => {
+          if (settled) return;
           if (review) reviewOutput = (reviewOutput + chunk).slice(-192 * 1024);
           if (diagnostics) {
             projectOutputBytes += Buffer.byteLength(chunk);
-            if (projectOutputBytes > 16 * 1024 * 1024) {
-              child.kill('SIGKILL');
-              finish(result('', null, false));
-            } else diagnostics.write(chunk);
+            if (projectOutputBytes > 16 * 1024 * 1024) stop(false);
+            else diagnostics.write(chunk);
             return;
           }
           output += chunk;
           // `#eval` can print without bound; what came before the limit still describes the statement.
-          if (output.length > 1024 * 1024) child.kill('SIGKILL');
+          if (output.length > 1024 * 1024) stop(false);
         });
         child.stdin.on('error', () => {});
         child.once('error', error => finish(undefined, error));
-        child.once('close', code => finish(result(output, code, timedOut)));
+        child.once('close', code => {
+          if (!settled) finish(result(output, code, false));
+        });
         child.stdin.end(payload);
       });
       success = checked.exitCode === 0 && !checked.timedOut;
@@ -1066,7 +1159,12 @@ export class DockerWebRunner implements WebRunner {
     if (directory) await fs.promises.rm(directory, { recursive: true, force: true, maxRetries: 2 });
   }
 
-  async run(input: WorkerInput, onMessage: (message: WorkerMessage) => void, signal: AbortSignal): Promise<void> {
+  async run(
+    input: WorkerInput,
+    onMessage: (message: WorkerMessage) => void,
+    signal: AbortSignal,
+    beforeStart?: () => void,
+  ): Promise<void> {
     signal.throwIfAborted();
     if (retiredWebRunInputError(input.input)) throw new Error(retiredResearchCoordinationCode);
     let workerImage = this.config.workerImage;
@@ -1161,6 +1259,7 @@ export class DockerWebRunner implements WebRunner {
       signal.throwIfAborted();
     }
     try {
+      beforeStart?.();
       await new Promise<void>((resolve, reject) => {
         const child = spawn('docker', ['start', '--attach', '--interactive', name], {
           stdio: ['pipe', 'pipe', 'ignore'],
@@ -1242,12 +1341,14 @@ export class DockerWebRunner implements WebRunner {
           void (async () => {
             try {
               // Losing Docker's attach process says nothing about the solver's lifetime.
-              await execute('docker', ['wait', name], {
-                signal: recoverySignal,
-                maxBuffer: 8_192,
-                timeout: webWorkerDisconnectGraceMs + webWorkerShutdownMs + 10_000,
-              });
-              for (const message of await readProofJournal(name, input.id, recoverySignal)) {
+              const waitMs = webWorkerDisconnectGraceMs + webWorkerShutdownMs + 10_000;
+              await retryDockerRead(recoverySignal, waitMs, timeout =>
+                execute('docker', ['wait', name], { signal: recoverySignal, maxBuffer: 8_192, timeout }),
+              );
+              const journal = await retryDockerRead(recoverySignal, 15_000, timeout =>
+                readProofJournal(name, input.id, recoverySignal, timeout),
+              );
+              for (const message of journal) {
                 if (signal.aborted || stopping) break;
                 messages.forward(message);
               }

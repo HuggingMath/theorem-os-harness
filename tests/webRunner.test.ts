@@ -176,7 +176,7 @@ else if (args[0] === 'create') {
     }
   });
 
-  it('reads the candidate and terminal receipt after Docker attach exits while the worker is still alive', async () => {
+  it.each([false, true])('reads a detached worker journal (transient failures = %s)', async transient => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-docker-detached-proof-'));
     const journal = path.join(root, 'journal'),
       callsPath = path.join(root, 'calls.jsonl');
@@ -193,13 +193,24 @@ async function main() {
     process.stdout.write(JSON.stringify({ type: 'result', result: {} }) + '\\n');
     process.exitCode = 137;
   } else if (args[0] === 'wait') {
+    if (${transient} && !fs.existsSync(path.join(root, 'wait-failed'))) {
+      fs.writeFileSync(path.join(root, 'wait-failed'), 'once');
+      process.exit(1);
+    }
     while (!fs.existsSync(path.join(root, 'journal', 'terminal.json'))) await new Promise(resolve => setTimeout(resolve, 10));
     process.stdout.write('0\\n');
   } else if (args[0] === 'exec') {
     let input = ''; for await (const chunk of process.stdin) input += chunk;
     if (JSON.parse(input).type !== 'capture' || !args.includes('--observation-source-refs')) process.exit(1);
     process.stdout.write(fs.readFileSync(path.join(root, 'capture.json')));
-  } else if (args[0] === 'cp') fs.cpSync(path.join(root, 'journal'), args[2], { recursive: true });
+  } else if (args[0] === 'cp') {
+    if (${transient} && !fs.existsSync(path.join(root,'cp-failed'))) {
+      fs.writeFileSync(path.join(root,'cp-failed'),args[2]);
+      fs.mkdirSync(args[2]);
+      process.exit(1);
+    }
+    fs.cpSync(path.join(root, 'journal'), args[2], { recursive: true });
+  }
   else if (args[0] !== 'create' && args[0] !== 'rm') process.exitCode = 1;
 }
 main().catch(() => process.exit(1));
@@ -291,7 +302,17 @@ main().catch(() => process.exit(1));
         .trim()
         .split('\n')
         .map(line => JSON.parse(line) as string[]);
-      expect(calls.map(args => args[0])).toEqual(['create', 'start', 'wait', 'exec', 'exec', 'cp', 'rm']);
+      expect(calls.filter(args => args[0] === 'wait')).toHaveLength(transient ? 2 : 1);
+      const copies = calls.filter(args => args[0] === 'cp');
+      expect(new Set(copies.map(args => args[2])).size).toBe(transient ? 2 : 1);
+      for (const args of copies) expect(fs.existsSync(args[2])).toBe(false);
+      expect(calls.map(args => args[0]).filter(name => name !== 'wait' && name !== 'cp')).toEqual([
+        'create',
+        'start',
+        'exec',
+        'exec',
+        'rm',
+      ]);
       expect(calls[0]).toContain('type=volume,destination=/var/theoremos-proof');
       expect(calls[0]).toContain('THEOREMOS_WORKER_JOURNAL=/var/theoremos-proof');
     } finally {
@@ -844,6 +865,23 @@ main().catch(() => process.exit(1));
         },
       ]);
       expect(JSON.stringify({ calls, metadata, messages })).not.toContain(request.input.apiKey);
+
+      const runner = new DockerWebRunner(config);
+      expect(runner.supportsBeforeStart).toBe(true);
+      await expect(
+        runner.run(
+          request,
+          () => {},
+          new AbortController().signal,
+          () => {
+            expect(fs.existsSync(path.join(root, 'container'))).toBe(true);
+            throw new Error('handoff failed');
+          },
+        ),
+      ).rejects.toThrow('handoff failed');
+      const cleanup = fs.readFileSync(path.join(root, 'calls.jsonl'), 'utf8').trim().split('\n').slice(calls.length);
+      expect(cleanup.map(line => JSON.parse(line)[0])).toEqual(['create', 'rm']);
+      expect(fs.existsSync(path.join(root, 'container'))).toBe(false);
     } finally {
       vi.unstubAllEnvs();
       fs.rmSync(root, { recursive: true, force: true });
@@ -913,6 +951,7 @@ if (args[0] === 'start') {
         expect(calls[0]).toContain('--network=none');
         expect(calls[0]).toContain('--read-only');
         expect(calls[0]).toContain('--pids-limit=128');
+        if (projectCheck) expect(calls[0].slice(-5, -1)).toEqual(['--signal=KILL', '915', 'sh', '-c']);
         expect(calls[0].at(-1)?.includes('-DElab.async=false')).toBe(projectCheck);
       } finally {
         vi.unstubAllEnvs();
@@ -1012,6 +1051,76 @@ if (args[0] === 'start') {
     },
   );
 
+  it('reclaims only old stopped checks for this data root and drains one bounded sweep at a time', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-check-sweep-'));
+    const runner = new DockerWebRunner({ workerImage: 'fixture', dataRoot: root });
+    const owner = readWorkerOwner(root)!;
+    const name = 'theoremos-check-' + crypto.randomUUID();
+    const old = '2026-11-07 11:39:59 +0800 CST';
+    const id = (index: number) => index.toString(16).padStart(64, '0');
+    const rows = [
+      [id(1), name, 'created', owner, old],
+      [id(2), name, 'exited', owner, old],
+      [id(3), name, 'running', owner, old],
+      [id(4), name, 'exited', crypto.randomUUID(), old],
+      [id(5), name, 'exited', '', old],
+      [id(6), name.replace('check', 'web'), 'exited', owner, old],
+      [id(7), name, 'created', owner, '2026-11-06 22:40:01 -0500 EST'],
+      [id(8), name, 'exited', owner, 'invalid'],
+      [id(9), name + '-other', 'exited', owner, old],
+      ['short-id', name, 'created', owner, old],
+    ];
+    const listing = path.join(root, 'listing');
+    fs.writeFileSync(listing, rows.map(row => row.join('\t')).join('\n'));
+    fs.writeFileSync(
+      path.join(root, 'docker'),
+      `#!${process.execPath}
+const fs = require('node:fs'), path = require('node:path'), args = process.argv.slice(2);
+fs.appendFileSync(path.join(__dirname, 'calls'), JSON.stringify(args) + '\\n');
+if (args[0] === 'ps') process.stdout.write(fs.readFileSync(path.join(__dirname, 'listing')));
+`,
+      { mode: 0o700 },
+    );
+    const calls = () =>
+      fs
+        .readFileSync(path.join(root, 'calls'), 'utf8')
+        .trim()
+        .split('\n')
+        .map(line => JSON.parse(line) as string[]);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-07T04:00:00Z'));
+    vi.stubEnv('PATH', root);
+    try {
+      const unowned = new DockerWebRunner({ workerImage: 'fixture' });
+      unowned.pruneChecks();
+      await unowned.drainChecks();
+      runner.pruneChecks();
+      runner.pruneChecks();
+      await runner.drainChecks();
+      const [list, remove] = calls();
+      expect(calls()).toHaveLength(2);
+      expect(list).toEqual(
+        expect.arrayContaining([
+          'ps',
+          '--all',
+          '--no-trunc',
+          `label=${workerOwnerLabel}=${owner}`,
+          'status=created',
+          'status=exited',
+        ]),
+      );
+      expect(remove).toEqual(['rm', id(1), id(2)]);
+      const backlog = Array.from({ length: 40 }, (_, i) => [id(i + 10), name, 'exited', owner, old].join('\t'));
+      fs.writeFileSync(listing, backlog.join('\n'));
+      runner.pruneChecks();
+      await runner.drainChecks();
+      expect(calls().at(-1)).toEqual(['rm', ...backlog.slice(-32).map(row => row.split('\t')[0])]);
+    } finally {
+      clock.mockRestore();
+      vi.unstubAllEnvs();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('bounds background cleanup, awaits unsuccessful checks and drains the last removal on shutdown', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'theoremos-check-drain-'));
     const file = (name: string) => path.join(root, name);
@@ -1102,6 +1211,8 @@ if (args[0] === 'start') process.stdin.on('data', () => {}).on('end', () => proc
       const mounts = create.flatMap((arg, index) => (arg === '--tmpfs' ? [create[index + 1]!.split(':')[0]] : []));
       expect(mounts).toEqual(['/tmp', ...webPrivateImagePaths]);
       expect(create).toContain('--network=none');
+      expect(create[create.indexOf('--entrypoint') + 1]).toBe('/usr/bin/timeout');
+      expect(create.slice(-5, -1)).toEqual(['--signal=KILL', environment === 'mathlib' ? '105' : '45', 'sh', '-c']);
       expect(create.at(-1)!.includes('/opt/theoremos-library/.lake/build/lib/lean')).toBe(environment === 'mathlib');
     } finally {
       vi.unstubAllEnvs();

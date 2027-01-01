@@ -46,13 +46,19 @@ export type WebConfig = {
   fairQueue?: boolean;
   formalizationConcurrency?: number;
   explanationConcurrency?: number;
+  generationBurstSlots?: number;
   precheckConcurrency?: number;
+  precheckBurstConcurrency?: number;
   workerScratchRoot?: string;
   workerRecoveryRoot?: string;
   ownerWorkerLimit?: number;
   proofSpareSlot?: boolean;
+  proofApprovalSpare?: boolean;
+  proofQueueSpareMinutes?: number;
   minAvailableGiB?: number;
   maxCpuPressure?: number;
+  maxIoPressure?: number;
+  maxMemoryPressure?: number;
   minRootFreeGiB?: number;
   minScratchFreeGiB?: number;
   concurrency: number;
@@ -304,6 +310,7 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
         ),
       }
     : undefined;
+  const proofSpares = integer(env.THEOREMOS_WEB_PROOF_SPARE_SLOT, 0, 0, 2, 'THEOREMOS_WEB_PROOF_SPARE_SLOT');
   return {
     host,
     port,
@@ -322,13 +329,37 @@ export function readWebConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     fairQueue: integer(env.THEOREMOS_WEB_FAIR_QUEUE, 0, 0, 1) === 1,
     formalizationConcurrency: integer(env.THEOREMOS_WEB_FORMALIZATION_CONCURRENCY, 1, 1, 8),
     explanationConcurrency: integer(env.THEOREMOS_WEB_EXPLANATION_CONCURRENCY, 1, 1, 8),
+    generationBurstSlots: integer(
+      env.THEOREMOS_WEB_GENERATION_BURST_SLOTS,
+      0,
+      0,
+      2,
+      'THEOREMOS_WEB_GENERATION_BURST_SLOTS',
+    ),
     precheckConcurrency: integer(env.THEOREMOS_WEB_PRECHECK_CONCURRENCY, 2, 1, 8),
+    precheckBurstConcurrency: integer(
+      env.THEOREMOS_WEB_PRECHECK_BURST_CONCURRENCY,
+      0,
+      0,
+      8,
+      'THEOREMOS_WEB_PRECHECK_BURST_CONCURRENCY',
+    ),
     workerScratchRoot: env.THEOREMOS_WEB_WORKER_SCRATCH_ROOT || undefined,
     workerRecoveryRoot: env.THEOREMOS_WEB_WORKER_RECOVERY_ROOT || undefined,
     ownerWorkerLimit: integer(env.THEOREMOS_WEB_OWNER_WORKER_LIMIT, 0, 0, 8, 'THEOREMOS_WEB_OWNER_WORKER_LIMIT'),
-    proofSpareSlot: integer(env.THEOREMOS_WEB_PROOF_SPARE_SLOT, 0, 0, 1, 'THEOREMOS_WEB_PROOF_SPARE_SLOT') === 1,
+    proofSpareSlot: proofSpares > 0,
+    proofApprovalSpare: proofSpares === 2,
+    proofQueueSpareMinutes: integer(
+      env.THEOREMOS_WEB_PROOF_QUEUE_SPARE_MINUTES,
+      0,
+      0,
+      60,
+      'THEOREMOS_WEB_PROOF_QUEUE_SPARE_MINUTES',
+    ),
     minAvailableGiB: integer(env.THEOREMOS_WEB_MIN_AVAILABLE_GIB, 0, 0, 65536, 'THEOREMOS_WEB_MIN_AVAILABLE_GIB'),
     maxCpuPressure: integer(env.THEOREMOS_WEB_MAX_CPU_PRESSURE, 0, 0, 100, 'THEOREMOS_WEB_MAX_CPU_PRESSURE'),
+    maxIoPressure: integer(env.THEOREMOS_WEB_MAX_IO_PRESSURE, 0, 0, 100, 'THEOREMOS_WEB_MAX_IO_PRESSURE'),
+    maxMemoryPressure: integer(env.THEOREMOS_WEB_MAX_MEMORY_PRESSURE, 0, 0, 100, 'THEOREMOS_WEB_MAX_MEMORY_PRESSURE'),
     minRootFreeGiB: integer(env.THEOREMOS_WEB_MIN_ROOT_FREE_GIB, 0, 0, 65536),
     minScratchFreeGiB: integer(env.THEOREMOS_WEB_MIN_SCRATCH_FREE_GIB, 0, 0, 65536),
     concurrency: integer(env.THEOREMOS_WEB_CONCURRENCY, 1, 1, 8),
